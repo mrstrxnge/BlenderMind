@@ -173,15 +173,22 @@ def build_reflection_input(mind, tick, boredom, recent_ticks):
     return "\n".join(lines)
 
 
-def _hint(act_hist, pos_hist, last_collided, boredom):
+def _hint(act_hist, pos_hist, last_collided, boredom, last_msg=""):
     hint = ""
+    if str(last_msg).startswith("Nicht abgelegt"):
+        hint = ("Hinweis: „ablegen\" ging nicht — du bist nicht am Tisch. Geh zuerst zum Tisch (gehen), "
+                "bis er direkt vor dir steht, dann ablegen.")
+    elif str(last_msg).startswith("Du hältst bereits"):
+        hint = "Hinweis: Du trägst den Ball schon. Geh zum Tisch und leg ihn dort ab — oder trag ihn weiter."
     repeat = (len(act_hist) >= 3 and len(set(act_hist[-3:])) == 1 and act_hist[-1][0] in ("gehen", "drehen"))
     circle = False
     if len(pos_hist) >= 5:
         xs = [p[0] for p in pos_hist[-5:]]
         ys = [p[1] for p in pos_hist[-5:]]
         circle = max(xs) - min(xs) < 0.6 and max(ys) - min(ys) < 0.6
-    if repeat:
+    if hint:
+        pass
+    elif repeat:
         hint = ("Hinweis: Du wiederholst seit 3 Ticks dieselbe Aktion ohne Erfolg. "
                 "Wechsle die Aktion oder die Richtung (z. B. drehen ±90 und umschauen).")
     elif last_collided:
@@ -468,7 +475,8 @@ def main(argv):
                     state_text = O.build_life_state_text(
                         state, world, tick_no, mind.format_self_lines(), M.boredom_text(boredom),
                         mind.memory_lines(tick_no, kw=kw, k=2), gate.state_lines(), last_result, recent, notebook,
-                        _hint(act_hist, pos_hist, last_collided, boredom), observer_line(state, obs))
+                        _hint(act_hist, pos_hist, last_collided, boredom, last_result.get("message", "")),
+                        observer_line(state, obs))
                     last_tick_start = now
                     inflight = True
                     threading.Thread(target=_decide_worker, args=(brain, frame, state_text, result_q), daemon=True).start()
