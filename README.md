@@ -1,134 +1,108 @@
 # BlenderMind
 
-Ein kleines Sprachmodell (**Qwen3.5 4B**, ≤ 9 B, Apache 2.0) **lebt** als kleine Low-Poly-Figur (Quaternius Worker, 1,75 m) in einem fertigen kleinen Waldlager (16,8 × 16,8 m, Kenney Mini Forest/Dungeon, CC0). Es sieht die Welt durch seine eigene Kamera, entscheidet in Echtzeit selbst, was es tut (kein Spieler, kein Skript, keine Aufgaben), lernt Vorlieben, Abneigungen und kleine Vorhaben, erinnert sich für immer und redet über Chat mit dir. Du bist der **Beobachter** — eine zweite kleine Figur (Ritter, orange), mit der du in **First Person** (WASD + Maus) durchs Waldlager läufst.
+Ein kleines Sprachmodell (**Qwen3.5 4B**, multimodal, lokal über llama.cpp) **lebt** als 1,75-m-Figur in einer 3D-Welt und entscheidet selbst: es sieht nur sein eigenes Kamerabild (POV), läuft mit relativen Zügen (`gehen`, `drehen`, `warten`), hat Bedürfnisse (Müdigkeit, Neugier, Gesellschaft, Ruhe), ein Langzeitgedächtnis mit Context-Handoffs und redet per Chat mit dir. **Nichts ist hartcodiert** — keine Objektlisten, keine Ziele, keine Hobbys, keine Bälle. Du bist der **Beobachter**: eine zweite Figur in First Person (WASD + Maus).
 
-Ausgeliefert als **DMG mit macOS-App**: Doppelklick startet alles (Welt, Modell, Schleife) — die App beenden (⌘Q oder Fenster schließen) beendet alles wieder, es bleibt kein Prozess im Hintergrund.
+Ausgeliefert als **macOS-App + DMG** (SwiftUI + SceneKit; Blender 5.3 + llama-server laufen als Kindprozesse und werden beim Beenden sauber mitgestoppt).
 
-## Benutzen
+## Features
 
-1. `BlenderMind-35-4b.dmg` öffnen, `BlenderMind.app` nach *Programme* ziehen.
-2. App starten. Sie lädt das Modell (~5–30 s), startet die Welt und legt los — das Wesen lebt sofort weiter (wo es zuletzt war, mit seinen Erinnerungen und seinem Selbst).
-3. **Du bist der Beobachter (First Person):**
-   - `W A S D` — laufen (relativ zur Blickrichtung, Kollision mit Häusern, Mauer, Ständen, Brunnen),
-   - **Maus bewegen** — umschauen (Cursor ist versteckt und vom Zeiger entkoppelt),
-   - `Esc` — Maus frei für Buttons/Chat; **Klick ins 3D-Bild** holt den Maus-Blick zurück.
-4. **Overlays** (ein-/ausklappbar über die Leiste unten):
-   - **Bewusstsein** (links oben): POV-Bild des Wesens, Langeweile-Balken, Selbstbild, Eigenschaften, „Mag / Mag nicht", Interessen, Vorhaben, Tick;
-   - **Chat** (rechts): mit dem Wesen reden — es antwortet bei seiner nächsten Entscheidung (2–6 s) und erinnert sich daran;
-   - **Gedanken** (unten): was es dachte, sagte, sich merkte, getan hat;
-   - **Leiste unten:** Start/Stopp · Pause/Weiter · Neu beginnen (archiviert das bisherige Leben als `mind_alt_<ts>/` und startet ein frisches Selbst) · Modell-Picker (wenn mehrere Modelle gebündelt sind) · Status, fps, s/Entscheidung.
-5. Beenden: **⌘Q** oder Fenster schließen — das Wesen speichert noch (Zustand + letzte Reflexion + Handoff, typisch 12–20 s), dann werden Modell-Server und Blender mit beendet.
+- **Startmenü „Karte wählen"**: mitgeliefert ist **Creek Village** (Dorf am Bach aus einem Asset-Pack, Z-Höhe ×0,6, ohne Gras/Kleinkram, Bach als einfache Fläche); eigene Karten liegen als Ordner in `~/Library/Application Support/BlenderMind/maps/<Name>/`.
+- **Live-Bearbeitung**: `source.blend` der Karte in Blender ändern und speichern → die App baut Physik + Anzeige automatisch neu und lädt die Szene **sofort** neu (Hot-Reload, ~3 s). Kein manuelles Konvertieren.
+- **Blender-Live-Ansicht**: `live.blend` zeigt KI und Beobachter in Originalgröße; ein Script (`world/blender_live_view.py`, Timer in der GUI) bewegt beide live mit (10 Hz über `live_view.json`) und eine Kamera folgt der KI.
+- **Pino-Prinzip**: Bedürfnisse/Angebote ohne Modell, 1–3 Züge pro Aufruf (`plan`), Autopilot ohne Modellaufruf, DELTA-Kontext (nur Geändertes wird gesendet), CLASSIFY (fast/quality), EXPLORE (Repetitions-Wächter), ADAPT (Herzschlag).
+- **Gedächtnis**: Context-Handoff alle 100 Ticks, Remarkable Memory, Memory Consolidation, Chat-Verlauf; alles in `mind/` (JSON/JSONL).
+- **Chat**: das Wesen antwortet inhaltlich auf deine Nachrichten (Floskel-/Wiederholungsfilter, „AUFGABE JETZT"-Hinweis im Zustand).
+- **Physik**: aus der Map per Raycast berechnet (0,5-m-Raster, Höhenkarte, Blocker). Überhänge (Baumkronen, Dachtraufen) blockieren nicht; Objekte 0,45–1,35 m blockieren, flache (≤0,45 m) sind steigbar.
+- **Render on Demand**: SceneKit zeichnet nur bei Bewegung → GPU bleibt frei fürs Modell (~120 fps, gemessen).
 
-Alles, was das Wesen ist, liegt in `~/Library/Application Support/BlenderMind/`:
-`mind/` (`self.json` Persönlichkeit, `memory.jsonl` Erinnerungen, `chat.jsonl` Gespräche, `world.json` Position/Bälle/Langeweile, `chat_in.jsonl` deine Chat-Eingänge) und `runs/<zeit>-leben/` (`log.jsonl`, `live.json`, `frames/tick_XXXX.png`, `current.png`, `observer.json`, `meta.json`, `server.log`, `blender.log`).
+## Schnellstart (App)
 
-## Wie es funktioniert
+1. `dist/BlenderMind-35-4b.dmg` öffnen, App nach *Programme* ziehen.
+2. App starten → **Karte wählen** (Creek Village oder eigene Karte).
+3. Bewegen: `W A S D`, Maus = umschauen (`Esc` gibt den Cursor frei, Klick ins Bild holt den Maus-Blick zurück). Overlays: Bewusstsein/POV links, Chat rechts, Gedanken unten.
+4. Beenden: ⌘Q — das Wesen speichert Zustand/Reflexion/Handoff, dann enden llama-server und Blender mit.
 
-```
-App (SwiftUI + SceneKit) ── startet / überwacht / beendet ──┬─ llama-server (Kindprozess, Modell auf 127.0.0.1)
-   │   First Person: WASD + Maus (SceneKit: city.usdz + char_robot.usdz)   └─ Blender -b (Kindprozess, agent/live.py)
-   │                                                                    │  Echtzeit-Schleife, POV-Render (EEVEE),
-   ├── liest 10 Hz live.json  ◄─────────────────────────────────────────┤  Entscheidung im Worker-Thread, Playback
-   ├── liest log.jsonl / chat.jsonl / self.json / current.png           │
-   └── schreibt observer.json (deine Position) + chat_in.jsonl + CONTROL┘  schreibt mind/* + live.json + log.jsonl
-```
+Daten: `~/Library/Application Support/BlenderMind/` — `mind/` (Persönlichkeit, Erinnerungen, Chat), `runs/<ts>-leben/` (Ticks, POV-Bilder, Logs), `maps/<Name>/` (Kartenpakete), `active_map.txt`, `live_view.json`.
 
-**Ein Tick (alle ~2–4 s, die Bewegung läuft dazwischen flüssig in Echtzeit):** POV-Bild rendern → **Context Manager** baut den Zustandstext (Selbst, **Handoff-Block „Dein Stand"**, **Unverlierbar-Erinnerungen**, Position/Blick, 5 Boden-Raycasts, **Im Blickfeld: Objekt (links/Mitte/rechts, Meter)**, Beobachter-Zeile, Langeweile, Erinnerungen, **Chatverlauf**, offene Chat-Nachricht, letzte Aktion, Notizbuch, Hinweis) → an llama-server → JSON-Aktion (`gehen`, `drehen`, `warten`, **`gehe_nach`** + `denken`, `sagen`, `merk`, `notiz`; Schema-erzwungen) → Aktion läuft als Echtzeit-Playback mit Kollision → Ergebnis + Erlebnis in `memory.jsonl` → alle 15 Ticks **Reflexion** (Selbstbild/Vorlieben/Vorhaben → `self.json`).
+## Eigene Karte / Karte bearbeiten
 
-**Gedächtnis (v3):** **Context Handoff** alle 100 Ticks (+ beim Beenden): ein Text-Aufruf an das Modell fasst zusammen, was seit dem letzten Handoff passiert ist — `stand`, `ereignisse`, `entwicklungen`, `entscheidungen`, `aufgaben`, `fakten` → `handoff.json` + `handoffs/`; der neueste Handoff steht als „Dein Stand (Handoff von Tick N)" in jedem Zustandstext. **Remarkable Memory:** außergewöhnliche Erinnerungen (`remarkable_neu` je Handoff → `remarkable.jsonl`, max. 12, dedupliziert) werden passend zum Kontext als „Unverlierbar: …" geladen. **Memory Consolidation:** deterministisch alle 50 Ticks (Duplikate verschmelzen mit Zähler/`zuletzt`, alte unintuitive Erinnerungen ins `memory_archiv.jsonl`) plus LLM-Vorschläge im Handoff-Aufruf (`zusammenfassen` → `konsolidiert`, `veraltet` → entfernt, `beziehungen` → `beziehung`); Zuordnung über stabile Memory-IDs. **Kein Greifen/Ablegen** mehr — Bälle sind Beobachtungs-Objekte.
+Paketordner `maps/<Name>/` braucht:
 
-**Welt & Figuren (v6):** Die Umwelt ist ein **kleines Waldlager** (16,8 × 16,8 m) aus Kenney Mini Forest + Mini Dungeon (CC0, Faktor 2,4): Gras-Kacheln, Dirt-Pfad, Hütte, 2 Zelte, Feuerstelle, Tisch, Fass, Kiste, Zielscheibe, Fahne, Fels, Bäume, Zaun. Das Wesen ist die Quaternius-Figur `Worker_Male` (1,75 m, Idle-Pose), der Beobachter `character-knight` (orange, 1,65 m). `world/build_camp.py` baut alles und exportiert `world/world.blend`, `world/city.usdz` (Y-up, SceneKit), `world/char_robot.usdz` und `world/city.json` (16 Objekte, 16 Blocker, Spawn, Bälle).
+| Datei | Zweck |
+|---|---|
+| `source.blend` | **bearbeitbare Map** (in Blender öffnen, ändern, speichern) |
+| `world.blend` | Welt für die KI (Blender headless, POV) — wird automatisch gebaut |
+| `city.json` | Physik: `name`, `bounds`, `ground_z`, `heightmap`, `spawn`, `blockers` |
+| `city.usdz` | Spiel-Ansicht (SceneKit, Y-up) |
+| `char_robot.usdz` | KI-Figur (1,75 m) |
+| `live.blend` | Live-Ansicht in Blender (beide Figuren, `live_camera`) |
 
-**Navigation:** Kleine Modelle können mehrstufige Wege nicht planen (sie drehen sich im Kreis). Deshalb gibt es die High-Level-Aktion **`gehe_nach`** mit `ziel` aus der Objektliste (`brunnen, taverne, rathaus, laden, bank, kirche, schmiede, kueche, kaserne, haus_gross, haus_mittel, haus_klein_1, haus_klein_2, huette, wachturm, pfeilmacher, tor, markt_1, markt_2, markt_3, tisch, sitzbank, kiste, fass, karre, amboss, red_ball, blue_ball`): der Loop berechnet einen **A\*-Pfad** auf dem 0,5-m-Raster (Kollision mit `blockers` aus city.json), läuft bis 9 m pro Schritt, dreht zum Ziel und das Playback folgt dem Pfad. Ankunftspunkte: 0,6 m vor der Objekt-Box (16 Richtungen, Blick zum Objekt) bzw. 0,55 m um einen Ball. Dazu deterministische Hinweise bei Dreh-Schleifen und Hindernis voraus.
-
-**Langeweile** ist deterministisch (steigt pro Tick/Warten, sinkt bei neuer Zelle, neuem Objekt, Interaktion, Chat) und steht als Antriebs-Zeile im Zustandstext. Das Wesen „sieht" nur sein POV-Bild plus die Text-Sensoren (wie ein Körpergefühl) — Entfernungen stehen im Text, nicht im Bild.
-
-Details: `docs/superpowers/specs/2026-12-24-v4-staedtchen-design.md` (v4: Figur & Map), `docs/superpowers/specs/2026-12-24-v3-kontext-design.md` (v3: Kontext/Gedächtnis), `docs/superpowers/specs/2026-12-24-leben-design.md` (v2-Spec inkl. Beobachter §9a), `docs/superpowers/specs/2026-12-24-blendermind-design.md` (v1-Spec), `docs/ACCEPTANCE.md` (Abnahme mit Messwerten).
-
-## Modell & Tempo
-
-Standard ist **Qwen3.5 4B** (Q4_K_M, 2,7 GB) — die stärkste 4B-Klasse Ende 2026 (MMMU/MMMU-Pro deutlich über Qwen3-VL bei gleicher Größe, starkes Deutsch). Gemessen mit echtem Prompt/Bild/Schema (`tools/speed_bench.py`, M4 Pro 24 GB, llama-server, 4-bit):
-
-| Modell | p50 sauber (Basis-Prompt) | p50 sauber (schneller Prompt + Flags) | p50 im Lebens-Loop | Qualität (10-Tick-Probe) |
-|---|---|---|---|---|
-| Qwen3-VL 8B (alt) | 2,47 s | 1,70 s | 4,49 s | gut, langsam |
-| **Qwen3.5 4B (Standard)** | 2,43 s | 1,35 s | **2,34 s** | gut: abwechslungsreich, sinnvolle Gedanken |
-| Qwen3-VL 4B | 1,66 s | 1,23 s | 2,07 s | ok, etwas wiederholend |
-| Qwen3.5 2B | 0,95 s | 0,60 s | 1,19 s | schwach: „greifen"-Schleifen |
-| LFM3-VL 2B (Liquid AI) | 0,83 s | 0,67 s | 1,17 s | schwach: „greifen"-Schleifen |
-| Gemma 4 E2B / E4B | 1,09 / 1,76 s | – | – | – |
-
-Tempo-Hebel (alle eingebaut; im Städtchen-Lauf `runs/v4test`: p50 2,16 s, 17,8 m in 10 Ticks, 0 Kollisionen):
-1. **Kurzer Output** — Systemprompt: „denken ≤ 10 Wörter, sagen/notiz/merk meist leer"; `max_tokens 140` (vorher 300); Output 95–150 → 65–75 Tokens.
-2. **Kompakter Systemprompt** — 3000 → 2000 Zeichen (~750 → ~450 Tokens), Prompt gesamt 1550 → 1200 Tokens.
-3. **llama-server-Flags** — `--reasoning off` (Qwen3.5/LFM3 denken sonst erst lange englisch), `-np 2` (Slot-Wechsel vermeiden → Prompt-Cache-Treffer), `--cache-reuse 256`.
-4. **Kleineres Modell** — 4B statt 8B (~1,6×), 2B als „Turbo"-Build (`packaging/build_app.sh 35-2b`).
-
-Weitere Option für später: MLX als Engine (Berichte: ~2–2,5× schneller als llama.cpp auf Apple Silicon bei Qwen3-VL-4B) — verlangt einen Python-MLX-Stack im Bundle. MTP-Speculative-Decoding für Qwen3.5-4B wurde getestet: kein Gewinn (2,33 s vs 2,43 s).
-
-## Entwicklung
-
-Voraussetzungen: Blender 5.3.1 (`/Applications`), llama.cpp (`llama-server`), Xcode + `xcodegen`, Modelle in `models/` (GGUF + mmproj, Qwen3-VL 4B/8B Instruct).
+Neu bauen (nach `source.blend`-Änderung): automatisch beim App-Start bzw. beim Speichern während die App läuft, oder manuell:
 
 ```bash
-# Tests (ohne LLM)
-python3 -m unittest tests.test_pure tests.test_brain tests.test_mind tests.test_live_pure tests.test_nav tests.test_context -v
-python3 -m unittest tests.test_live_blender -v                    # Blender headless, Fake-Brain, 6 Tests
-blender -b world/world.blend -P tests/test_blender.py             # Szene, Render, Kamera (6 Tests)
-
-# Welt neu bauen (deterministisch, aus assets/city + assets/chars)
-blender -b --python-exit-code 1 -P world/build_camp.py            # → world.blend, city.usdz, char_robot.usdz, city.json
-
-# Lauf im Terminal (headless, echter Server)
-llama-server -m models/qwen35-4b-q4.gguf --mmproj models/qwen35-4b-mmproj.gguf --port 8099 -ngl 99 -c 8192 --no-warmup &
-blender -b --python-exit-code 1 world/world.blend -P agent/live.py -- \
-    --server http://127.0.0.1:8099 --mind-dir runs/mind_demo --run-dir runs/demo --model-label 35-4b --test-ticks 12
-
-# Modell-Latenz messen (echter Prompt/Bild/Zustandstext, startet Server selbst)
-python3 tools/speed_bench.py --state-from runs/life_t1/log.jsonl --tick 3 --runs 5 \
-    --cand "qwen35-4b|models/qwen35-4b-q4.gguf|models/qwen35-4b-mmproj.gguf|--cache-reuse 256"
-python3 tools/life_stats.py runs/<run-dir>                       # Kennzahlen + Autonomie-Fenster
-
-# App bauen → BlenderMind.app (+ DMG, optional nach /Applications)
-packaging/build_app.sh 35-4b --dmg --install      # weitere Modelle: 35-2b, lfm3-2b, 8b, 4b
-
-# Abnahme der installierten App: 3× starten → erster Tick → quit → Prozess-Check
-tools/acceptance_app.sh 75
+tools/rebuild_map.sh "$HOME/Library/Application Support/BlenderMind/maps/Map_200x200"
 ```
 
-### App im Entwicklungsmodus (ohne Bundle)
+Quell-Formate: Blender `.blend` (Z-up, Meter; Boden = größtes Mesh, Name darf `ground/terrain/map/floor` enthalten) und optional `.glb` (glTF 2.0, Y-up) für die Anzeige — siehe `world/convert_glb.py`. Für Creek: `world/build_creek.py` (Terrain-/Whitelist-Namen, Spawn, Z-Skalierung 0,6, Gras/Details entfernt, Bach als einfache Fläche).
 
-`BM_RESOURCES=~/Desktop/BlenderMind BM_LLAMA_SERVER=/opt/homebrew/bin/llama-server` setzen und die gebaute App aus `xcodebuild` starten — Blender fällt auf `/Applications/Blender.app` zurück, der Rest kommt aus dem Repo. `BM_SNAPSHOT=/tmp/shot.png` schreibt 12 s nach Start einen Snapshot der 3D-Ansicht (+ `.ui.png` des Fensters). `BM_NO_AUTOSTART=1` verhindert den Auto-Start.
+## Architektur
 
-## Aufbau
+```
+App (SwiftUI + SceneKit) ── startet / überwacht / beendet ──┬─ llama-server (Kindprozess, 127.0.0.1)
+   │  First Person WASD+Maus, Hot-Reload, Kartenmenü         └─ Blender -b (agent/live.py, EEVEE-POV 448×336)
+   ├── liest 10 Hz live.json / 0,5 Hz UI-Dateien  ◄────────────── schreibt mind/*, live.json, log.jsonl
+   ├── schreibt observer.json, chat_in.jsonl, CONTROL, live_view.json
+   └── SceneKit rendert worldDir/city.usdz + char_robot.usdz
+```
 
-| Pfad | Zweck |
-|---|---|
-| `agent/worlddata.py` | lädt `world/city.json`: Objekte, Blocker, `World`-Zustand, `target_points`/`find_path`, `freilauf`, `describe_objects` (pure) |
-| `agent/geometry.py` | Raycast, Kreis-Kollision, `five_rays` (pure) |
-| `agent/act.py` | Aktionsausführung `gehen/drehen/gehe_nach/warten` (pure) + `CharState` |
-| `agent/contextmem.py` | Kontext- & Gedächtnissystem: Handoff, Remarkable Memory, Konsolidierung, Chatverlauf, `build_memory_input` (pure) |
-| `agent/mind.py` | Leben-Store: `self.json`, `memory.jsonl`, `world.json`, `chat.jsonl`, Langeweile, Retrieval, Reflektions-Merge |
-| `agent/livecore.py` | `Playback` (Echtzeit-Bewegung), `tick_due`, `ChatGate` (pure) |
-| `agent/observe.py` | `build_life_state_text` (pure), `visible_objects`, POV-Render (bpy) |
-| `agent/brain.py` | JSON-Schema, Leben-Prompt, Reflektions-Prompt, Handoff-/Memory-Prompt (`memory_update`), Validierung, llama-server-Client |
-| `agent/scene.py` | Zustand → Blender-Objekte (Roboter-Figur, Bälle, Beobachter-Figur an/aus) |
-| `agent/live.py` | Lebens-Schleife (headless, wall clock): Playback, Worker-Thread, Chat, Reflexion, `live.json`, CONTROL, `observer.json` |
-| `agent/log.py` | `log.jsonl`, `meta.json`, `frames/`, `current.png` |
-| `world/build_camp.py`, `world/world.blend`, `world/city.usdz`, `world/char_robot.usdz`, `world/city.json` | Waldlager bauen + Szene/Assets/Daten |
-| `assets/forest/`, `assets/dungeon/`, `assets/chars/` | CC0-Kits (Kenney Mini Forest/Dungeon), Quaternius Worker + Kenney-Ritter (siehe `assets/README.md`) |
-| `app/BlenderMind/Sources/` | `GameScene.swift` (Szene + Beobachter-First-Person), `Engine.swift` (Prozesse/Dateien), `ContentView.swift` (HUD), `BlenderMindApp.swift` |
-| `packaging/build_app.sh` | Xcode-Build, Bundling (Blender, llama-server, Modell, agent/, world/), Signatur, DMG |
-| `tools/` | `speed_bench.py` (Modell-Latenz), `life_stats.py` (Kennzahlen/Autonomie), `show_episode.py`, `inspect_tick.py`, `acceptance_app.sh` |
-| `tests/` | pure Tests, `test_live_pure`, `test_nav`, `test_context`, `test_live_blender`, `test_blender` |
-| `runs/`, `dist/`, `models/` | Lauf-Ergebnisse, Builds, Modellgewichte (gitignored) |
+Ein Tick: POV rendern → Zustandstext bauen (Selbst, Handoff, Unverlierbar, Bedürfnisse/Angebot, Physik-Abstände, Chat, Hinweise) → JSON-Aktion vom Modell (Schema-erzwungen) → Playback in Echtzeit → Erlebnis ins Gedächtnis.
+
+```
+agent/       KI-Schleife & Logik (live.py, brain.py, act.py, pino.py, mind.py, contextmem.py, observe.py, worlddata.py, livecore.py, scene.py, log.py)
+app/         SwiftUI-App (Engine.swift, GameScene.swift, ContentView.swift, BlenderMindApp.swift, project.yml)
+world/       Map-Builder & Daten: build_creek.py, build_flatmap.py, convert_glb.py, blender_live_view.py, world.blend, city.json, city.usdz
+packaging/   build_app.sh (Xcode-Build, Signierung, DMG, /Applications)
+tools/       acceptance_app.sh, rebuild_map.sh, life_stats.py, speed_bench.py
+tests/       pure, nav, brain, mind, context, pino, live_pure, blender, live_blender
+docs/        Specs, ACCEPTANCE.md, HANDOFF.md, BESCHREIBUNG.md
+assets/      chars/ (Worker, Ritter), forest/, dungeon/, creek/ (Creek Village Quellen + Lizenzen)
+```
+
+## Bauen & Testen
+
+```bash
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+(cd app && xcodegen generate)                  # XcodeGen 2.49
+bash packaging/build_app.sh 35-4b --dmg --install
+
+python3 -m unittest tests.test_pure tests.test_nav tests.test_brain tests.test_mind \
+  tests.test_context tests.test_pino tests.test_live_pure                      # 88 Tests
+blender -b world/world.blend -P tests/test_blender.py                          # 6 Szene-Tests
+python3 -m unittest tests.test_live_blender                                    # 7 Live-Tests (Fake-Modell)
+bash tools/acceptance_app.sh 75                                                # 3× Start/Tick/Quit, FAILS=0
+```
+
+Test-Haken der App (Umgebungsvariablen): `BM_SKIP_MENU=1` (ohne Startmenü starten), `BM_NO_FOREGROUND=1` (nicht in den Vordergrund holen), `BM_NO_AUTOSTART=1`, `BM_SNAPSHOT=<pfad>` (3D+UI-Snapshot nach 12 s), `BM_FORCE_PLAY=1`/`BM_FPS_FILE=<pfad>` (fps-Messung), `BM_AA=4x|2x|none`, `BM_SHADOW=1`, `BM_RELOAD_LOG=<pfad>` (Hot-Reload-Log).
+
+## Abhängigkeiten & Lizenzen
+
+- **Modelle**: Qwen3.5 4B (Q4_K_M + mmproj, Apache 2.0) — nicht im Repo (`models/`), siehe `models/manifest.json`.
+- **Blender** 5.3 (GPL, in der App gebündelt), **llama.cpp** `llama-server` (MIT).
+- **Assets**: Kenney Mini Characters, Quaternius Worker (CC0); Creek Village (JadeRealms Commercial-1.0 — Nutzung im Werk erlaubt, kein Roh-Weiterverkauf, siehe `assets/creek/`). Eine einfache Test-Ebene (`Map_200x200.blend`) liegt nur im Kartenpaket, nicht im Repo.
+- **Code**: eigenes Projekt (SwiftUI-App, Python-Agent), keine externen Skripte/Addons.
 
 ## Bekannte Grenzen
 
-- **Entscheidungs-Tempo:** mit Qwen3.5 4B dauert eine Entscheidung ~1,5–3,5 s (Bild-Encoding + ~70 Output-Tokens, teils parallel zu Blender-Render ~180 ms und SceneKit); dazwischen läuft die Bewegung flüssig als Playback. 2B-Modelle sind ~2× schneller, folgen aber Text-Feedback schlechter.
-- **Kleine Modelle sind begrenzt eigeninitiativ** (pendeln, wiederholen, laufen gegen Hindernisse): Hebel sind Langeweile-Zeile, Selbst/Vorhaben, Erinnerungen, `merk` und die Hinweis-Zeilen; die Abnahme prüft nur, dass das Verhalten vielfältig genug ist und Langeweile wirksam wird.
-- **Beobachter:** kollidiert nur mit den Blockern der Stadt (Häuser, Mauer, Stände, Brunnen), nicht mit dem Wesen oder den Bällen. Das Wesen „sieht" ihn als kleine orange Figur und als Zeile im Zustandstext.
-- **Maus-Blick** braucht ein fokussiertes App-Fenster; `Esc` gibt die Maus frei.
-- **Gatekeeper:** Die App ist nur ad-hoc signiert. Auf diesem Mac (lokal gebaut) startet sie ohne Rückfrage; auf fremden Macs erscheint eine Gatekeeper-Warnung.
-- **Kontext:** POV-Bild ~400 Tok + Zustand/Selbst/Erinnerungen ~450 Tok → passt in `-c 8192`; `merk` und Chat wachsen nur im Store, nicht im Kontext (Retrieval kappt auf 3 Erinnerungen + 2 Stichwort-Treffer).
-- Modell weitergeben: Qwen3-VL Instruct (Apache 2.0), Blender (GPL) — Weitergabe mit Lizenztexten erlaubt.
+- Entscheidung mit Qwen3.5 4B dauert ~1,5–3,5 s; dazwischen läuft die Bewegung als Echtzeit-Playback.
+- Kleine Modelle sind begrenzt eigeninitiativ (pendeln, wiederholen) — Hebel: Langeweile, Selbst/Vorhaben, Erinnerungen, Hinweise.
+- Beobachter kollidiert mit den Blockern der Karte, nicht mit dem Wesen.
+- Maus-Blick braucht ein fokussiertes App-Fenster; `Esc` gibt die Maus frei.
+- Gatekeeper: App ist nur ad-hoc signiert; auf fremden Macs erscheint eine Warnung.
+- Blender hat keine eingebaute Live-Sync-Funktion zu fremden Apps — die Live-Ansicht ist ein kleines Script + JSON-Datei.
+
+## Dokumentation
+
+- `docs/HANDOFF.md` — chronologischer Projektstand (v1 → v6.8) mit Messwerten
+- `docs/ACCEPTANCE.md` — Abnahme je Version
+- `docs/BESCHREIBUNG.md` — Beschreibung der Entwicklung
+- `docs/superpowers/specs/` — Designs (v1 Leben, v3 Kontext/Gedächtnis, v4 Stadt, v5 Pino, v6 Creek)
