@@ -87,6 +87,35 @@ if w and w.use_nodes:
         bg.inputs[0].default_value = (0.55, 0.72, 0.95, 1.0)
         bg.inputs[1].default_value = 1.0
 
+# Low-Poly-Look optional (BM_LOWPOLY=1): flache Flächen + Planar-Dissolve + Decimate
+LOWPOLY = os.environ.get("BM_LOWPOLY") == "1"
+if LOWPOLY:
+    _lp = 0
+    for _o in meshes:
+        _me = _o.data
+        try:
+            _me.polygons.foreach_set("use_smooth", [False] * len(_me.polygons))
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            _a = _me.attributes.get("custom_normal")
+            if _a is not None:
+                _me.attributes.remove(_a)
+        except Exception:  # noqa: BLE001
+            pass
+        _me.update()
+        if len(_me.polygons) > 2:
+            _m1 = _o.modifiers.new("lp_dissolve", "DECIMATE")
+            _m1.decimate_type = "DISSOLVE"
+            _m1.angle_limit = math.radians(6.0)
+            _m2 = _o.modifiers.new("lp_collapse", "DECIMATE")
+            _m2.decimate_type = "COLLAPSE"
+            _m2.ratio = 0.15
+            _m2.use_collapse_triangulate = True
+            _lp += 1
+    bpy.context.view_layer.update()
+    log("LOWPOLY", _lp, "meshes ratio 0.15")
+
 # Große Karten: Raster automatisch gröber halten (max ~420 Zellen pro Achse, sonst zu groß)
 _longest = max(X1 - X0, Y1 - Y0)
 if _longest / STEP > 420:
@@ -179,6 +208,13 @@ wset = set(best)
 log("WALKABLE", len(wset), "of", gw * gh)
 
 tx, ty = 0.0, 0.0
+_bs = os.environ.get("BM_SPAWN")            # optional: Startpunkt erzwingen, z. B. BM_SPAWN="24.5,2.5"
+if _bs:
+    try:
+        tx, ty = [float(v) for v in _bs.split(",")[:2]]
+        log("SPAWN_WUNSCH", tx, ty)
+    except Exception:  # noqa: BLE001
+        pass
 if not (X0 < tx < X1 and Y0 < ty < Y1):
     tx, ty = (X0 + X1) / 2.0, (Y0 + Y1) / 2.0
 sp = None
