@@ -271,3 +271,12 @@ Kein `Aufgabe:`-Feld mehr; der Spruch „Arbeite an der Aufgabe…" entfällt.
 - **Tempo-Hebel:** Systemprompt kompakt (2000 statt 3000 Zeichen) + „denken ≤ 10 Wörter, sagen/notiz/merk meist leer"; `max_tokens` 140 (vorher 300); llama-server `--reasoning off`, `-np 2`, `--cache-reuse 256` (sonst Slot-Wechsel → Prompt-Cache-Miss; Qwen3.5/LFM3 denken sonst englisch).
 - **Messung:** `tools/speed_bench.py` (echter Prompt, echtes Bild, echtes Schema, 4–5 Läufe, sauberer Server) + `tools/life_stats.py` (echter Loop); Tabellen in README „Modell & Tempo".
 - **Verworfen:** MTP-Speculative-Decoding für Qwen3.5-4B (kein Gewinn), Gemma 4 E4B/E2B (langsamer/ähnlich, schwächeres Deutsch). **Offen:** MLX-Engine (~2–2,5× schneller laut Berichten, braucht Python-MLX-Stack im Bundle).
+
+## 14. Navigation & Affordanzen (v2.3, 24.12.2026)
+
+- **Problem:** Mit „gehen/drehen" müssen kleine Modelle jeden Schritt selbst planen; 4B drehte sich im Kreis („Tisch zentrieren"), statt zum Tisch zu laufen, und der Zustandstext sagte nicht, wo Objekte sind.
+- **Fix 1 — `gehe_nach`:** neue Aktion mit `ziel`; `worlddata.find_path` (A* auf 0,5-m-Raster, 8 Nachbarn, kein Ecken-Schneiden, Sichtlinien-Glättung), `act._navigate` läuft bis 9 m/Schritt, `target_points` liefert freie Annäherungspunkte (Tisch 0,58 m vor der Kante, Blick auf die Platte; Bälle 0,55 m; Tür 0,9 m davor), `Playback` folgt dem Pfad in Echtzeit.
+- **Fix 2 — `Im Blickfeld`-Zeile:** visible_objects mit Seite (links/Mitte/rechts) und Entfernung; frühere v1-Zeile war beim v2-Umbau entfallen.
+- **Fix 3 — Affordanzen:** „Ablegen: JETZT möglich — ablegen ziel=table" (wenn 0,6 m voraus auf der Platte) und „Greifen: JETZT möglich — greifen ziel=…".
+- **Fix 4 — Hinweise:** bei 3× drehen in Folge → Hinweis auf gehe_nach; bei „Nicht abgelegt" → Hinweis auf gehe_nach ziel=table + ablegen; bei „Du hältst bereits" → Tisch-Hinweis.
+- **Wirkung (12-Tick-Loop mit Kopie des App-Minds, Ball in der Hand, an der Wand):** gehe_nach table 9,0 m → gehe_nach table angekommen → ablegen table „auf dem Tisch abgelegt" → greifen → ablegen ✓. 61-Tick-Endloslauf: 73,9 m, 0 Kollisionen, p50 2,74 s.
