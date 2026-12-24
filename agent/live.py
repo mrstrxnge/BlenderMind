@@ -1,0 +1,484 @@
+"""Lebensmodus-Schleife (Blender headless, wall clock).
+
+blender -b world/world.blend -P agent/live.py -- --server URL --mind-dir DIR --run-dir DIR
+        [--model-label 8b] [--fake-brain FILE] [--test-ticks N] [--min-tick-s 1.0] [--reflect-every 15]
+
+Steuerung: <run-dir>/CONTROL (`pause`, `resume`, `stop`) · Chat-Eingang: <mind-dir>/chat_in.jsonl
+Ausgaben: <run-dir>/live.json (10 Hz), log.jsonl (je Tick), live_log.jsonl (Takt/Render),
+          frames/tick_XXXX.png, current.png, meta.json (am Ende), mind/ (self, memory, world, chat)
+"""
+import argparse
+import json
+import os
+import queue
+import sys
+import threading
+import time
+import traceback
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from agent import act as A        # noqa: E402
+from agent import brain as B      # noqa: E402
+from agent import livecore as LC  # noqa: E402
+from agent import log as L        # noqa: E402
+from agent import mind as M       # noqa: E402
+from agent import observe as O    # noqa: E402
+from agent import scene as S      # noqa: E402
+from agent import worlddata as W  # noqa: E402
+
+ACC = {"red_ball": "den roten Ball", "blue_ball": "den blauen Ball"}
+LOOP_HZ = 60
+
+
+def parse_args(argv):
+    p = argparse.ArgumentParser(prog="live.py")
+    p.add_argument("--server", default=None)
+    p.add_argument("--mind-dir", required=True)
+    p.add_argument("--run-dir", default=None)
+    p.add_argument("--model-label", default="unknown")
+    p.add_argument("--fake-brain", default=None)
+    p.add_argument("--test-ticks", type=int, default=0)
+    p.add_argument("--min-tick-s", type=float, default=1.0)
+    p.add_argument("--reflect-every", type=int, default=15)
+    return p.parse_args(argv)
+
+
+def iso_now():
+    return time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def write_atomic(path, obj):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False)
+    os.replace(tmp, path)
+
+
+def read_control(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except FileNotFoundError:
+        return None
+    except Exception:  # noqa: BLE001
+        return None
+    for line in reversed(text.splitlines()):
+        line = line.strip().lower()
+        if line:
+            return line
+    return None
+
+
+def health_ok(server, timeout=1.5):
+    try:
+        with urllib.request.urlopen(server.rstrip("/") + "/health", timeout=timeout) as r:
+            return r.status == 200
+    except Exception:  # noqa: BLE001
+        return False
+
+
+class FakeBrain:
+    """Antwortet aus einer Datei (ohne LLM) — für Tests und Trockenläufe."""
+
+    def __init__(self, path):
+        with open(path, encoding="utf-8") as f:
+            blob = json.load(f)
+        self.actions = blob.get("actions", [])
+        self.reflection = blob.get("reflection") or {
+            "zusammenfassung": "Test-Reflexion.", "mag_neu": [], "mag_nicht_neu": [], "eigenschaft": "",
+            "interessen": [], "vorhaben": [], "selbstbild": "",
+        }
+        self._idx = 0
+
+    def decide(self, png_path, state_text, task_text=""):
+        raw = self.actions[self._idx] if self._idx < len(self.actions) else {"aktion": "warten"}
+        self._idx += 1
+        action, warnings = B.validate_action(raw)
+        return {"raw": json.dumps(raw, ensure_ascii=False), "action": action, "warnings": warnings,
+                "latency_s": 0.0, "prompt_tokens": 0, "out_tokens": 0, "tok_per_s": 0.0}
+
+    def reflect(self, summary_text, timeout=None):
+        return dict(self.reflection)
+
+
+def _decide_worker(brain, frame, state_text, q):
+    try:
+        dec = brain.decide(frame, state_text, "")
+        q.put({"state_text": state_text, **dec})
+    except Exception as e:  # noqa: BLE001
+        q.put({"state_text": state_text, "error": f"{type(e).__name__}: {e}"})
+
+
+def _reflect_worker(brain, text, q):
+    try:
+        q.put({"result": brain.reflect(text)})
+    except Exception as e:  # noqa: BLE001
+        q.put({"error": f"{type(e).__name__}: {e}"})
+
+
+def build_reflection_input(mind, tick, boredom, recent_ticks):
+    lines = ["Dein bisheriges Selbst:"] + mind.format_self_lines()
+    lines.append("Deine letzten Erlebnisse:")
+    for t in recent_ticks[-15:]:
+        s = f"- Tick {t['tick']}: {t['aktion']} → {t['message']}"
+        if t.get("sagen"):
+            s += f" | gesagt: {t['sagen']}"
+        if t.get("merk"):
+            s += f" | gemerkt: {t['merk']}"
+        lines.append(s)
+    if not recent_ticks:
+        lines.append("- (noch keine)")
+    lines.append(f"Jetzt: Tick {tick}, Langeweile {int(round(boredom))}/100.")
+    lines.append("Halte kurz inne und antworte mit dem Reflexions-JSON.")
+    return "\n".join(lines)
+
+
+def _hint(act_hist, pos_hist, last_collided, boredom):
+    hint = ""
+    repeat = (len(act_hist) >= 3 and len(set(act_hist[-3:])) == 1 and act_hist[-1][0] in ("gehen", "drehen"))
+    circle = False
+    if len(pos_hist) >= 5:
+        xs = [p[0] for p in pos_hist[-5:]]
+        ys = [p[1] for p in pos_hist[-5:]]
+        circle = max(xs) - min(xs) < 0.6 and max(ys) - min(ys) < 0.6
+    if repeat:
+        hint = ("Hinweis: Du wiederholst seit 3 Ticks dieselbe Aktion ohne Erfolg. "
+                "Wechsle die Aktion oder die Richtung (z. B. drehen ±90 und umschauen).")
+    elif last_collided:
+        hint = ("Hinweis: Vor dir ist ein Hindernis. Wechsle die Richtung (rückwärts 180 oder seitlich ±90) — "
+                "nicht nochmal geradeaus.")
+    elif circle:
+        hint = "Hinweis: Du kommst nicht von der Stelle. Such dir etwas anderes zu tun (z. B. umdrehen und neue Richtung)."
+    bh = M.boredom_hint(boredom)
+    if bh:
+        hint = (hint + " " + bh).strip()
+    return hint
+
+
+def main(argv):
+    args = parse_args(argv)
+    run_dir = os.path.abspath(args.run_dir or os.path.join(ROOT, "runs", time.strftime("%Y%m%d-%H%M%S") + "-leben"))
+    logger = L.EpisodeLogger(run_dir)
+    live_path = os.path.join(run_dir, "live.json")
+    control_path = os.path.join(run_dir, "CONTROL")
+    live_log_path = os.path.join(run_dir, "live_log.jsonl")
+    live_log = open(live_log_path, "a", encoding="utf-8")
+    started = time.time()
+    meta = {"mode": "leben", "model": args.model_label, "scripted": bool(args.fake_brain),
+            "started_at": iso_now(), "ticks": 0, "ticks_dieser_lauf": 0, "gestoppt": False, "error": None}
+
+    def evt(d):
+        d = dict(d)
+        d["t"] = round(time.time() - started, 2)
+        live_log.write(json.dumps(d, ensure_ascii=False) + "\n")
+        live_log.flush()
+
+    try:
+        mind = M.MindStore(args.mind_dir)
+        world = W.World()
+        state = A.CharState()
+        if mind.world:
+            w = mind.world
+            state = A.CharState(float(w.get("x", W.SPAWN[0])), float(w.get("y", W.SPAWN[1])), float(w.get("yaw", 0.0)))
+            for name, b in (w.get("balls") or {}).items():
+                if name in world.balls and isinstance(b, dict):
+                    for k in ("x", "y", "z", "support"):
+                        if k in b:
+                            world.balls[name][k] = b[k]
+            world.held = w.get("held") or None
+            world.door_open = bool(w.get("door_open", False))
+            tick = int(w.get("tick", 0))
+        else:
+            tick = 0
+        if world.held and world.held in world.balls:
+            world.balls[world.held]["support"] = "held"
+            if world.balls[world.held].get("support") != "held":
+                world.held = None
+        boredom = float(mind.boredom)
+        if args.fake_brain:
+            brain = FakeBrain(args.fake_brain)
+        else:
+            if not args.server:
+                raise ValueError("ohne --fake-brain wird --server gebraucht")
+            brain = B.Brain(args.server, args.model_label, timeout=25)
+
+        playback = LC.Playback(state, world)
+        gate = LC.ChatGate()
+        result_q = queue.Queue()
+        refl_q = queue.Queue()
+        inflight = False
+        refl_inflight = False
+        last_tick_start = -1e18
+        cooldown_until = 0.0
+        notebook = ""
+        last_result = {"message": "noch keine"}
+        recent = []
+        recent_ticks = []          # Zusammenfassung seit letzter Reflexion
+        ticks_since_reflect = 0
+        act_hist = []
+        pos_hist = [(state.x, state.y)]
+        last_collided = False
+        paused = False
+        pause_started = None
+        pending_stop = False
+        ticks_run = 0
+        last_live_write = 0.0
+        last_world_write = 0.0
+        last_cadence = time.time()
+        last_health = -1e18
+        server_dead_logged = False
+        iters = 0
+        render_ms_last = 0.0
+        current_action = ""
+        last_vis = None  # sichtbare Objekte (für Debug/Logs)
+
+        evt({"evt": "start", "tick": tick, "x": round(state.x, 2), "y": round(state.y, 2), "yaw": round(state.yaw, 1),
+             "boredom": boredom, "model": args.model_label})
+
+        def save_world_now():
+            write_atomic(mind.world_path if False else os.path.join(mind.dir, "world.json"), {
+                "tick": tick, "x": round(state.x, 3), "y": round(state.y, 3), "yaw": round(state.yaw, 1),
+                "balls": world.balls, "held": world.held, "door_open": world.door_open, "boredom": boredom,
+                "t": round(time.time(), 1),
+            })
+            mind.world = {"tick": tick, "boredom": boredom}
+
+        def write_live(now):
+            dx, dy, dyaw = playback.display(now)
+            write_atomic(live_path, {
+                "tick": tick, "x": round(dx, 3), "y": round(dy, 3), "yaw": round(dyaw, 1),
+                "balls": world.balls, "held": world.held, "door_open": world.door_open,
+                "boredom": boredom, "aktion": current_action,
+                "aktion_bis": round(playback.end_t, 2) if playback.busy else 0,
+                "pause": paused, "ts": round(now, 2),
+            })
+
+        while True:
+            now = time.time()
+            iters += 1
+
+            # --- Steuerung ---
+            cmd = read_control(control_path)
+            if cmd == "pause" and not paused:
+                paused = True
+                pause_started = now
+                evt({"evt": "pause"})
+            elif cmd == "resume" and paused:
+                paused = False
+                if pause_started is not None:
+                    playback.shift(now - pause_started)
+                    pause_started = None
+                evt({"evt": "resume"})
+            elif cmd == "stop":
+                pending_stop = True
+
+            # --- Chat-Eingang ---
+            new_msgs = mind.read_chat_in()
+            if new_msgs:
+                gate.receive(new_msgs, mind, tick)
+                boredom = M.update_boredom(boredom, chat=len(new_msgs))
+                evt({"evt": "chat_in", "n": len(new_msgs)})
+
+            if pending_stop:
+                break
+
+            if paused:
+                time.sleep(0.05)
+                continue
+
+            # --- Ergebnis vom Entscheidungs-Worker ---
+            try:
+                item = result_q.get_nowait()
+                inflight = False
+                llm_fehler = None
+                if item.get("error"):
+                    llm_fehler = str(item.get("error"))[:300]
+                    action, warnings = B.validate_action({"aktion": "warten"})
+                    warnings = [f"llm_fehler: {llm_fehler}"] + warnings
+                    raw, lat, ptok, otok, tps = "", 0.0, 0, 0, 0.0
+                    cooldown_until = now + 5.0
+                else:
+                    action, warnings, raw = item["action"], item["warnings"], item["raw"]
+                    lat, ptok, otok, tps = item["latency_s"], item["prompt_tokens"], item["out_tokens"], item["tok_per_s"]
+
+                tick += 1
+                ticks_run += 1
+                akt = action["aktion"]
+
+                # Aktion ausführen (Playback läuft ab jetzt in Echtzeit)
+                prev_cells = set(world.visited_cells)
+                coords_before = (state.x, state.y, state.yaw)
+                res = playback.start(action, now)
+                msg = res["message"]
+                new_cells = world.visited_cells - prev_cells
+                new_cell = bool(new_cells)
+                current_action = akt
+                last_vis = O.visible_objects(state, world)
+                new_objs = mind.note_seen(last_vis)
+
+                interacted = ((akt == "greifen" and "gegriffen" in msg and not msg.startswith("Nichts"))
+                              or (akt == "ablegen" and "abgelegt" in msg)
+                              or (akt == "oeffnen" and "geöffnet" in msg))
+                erlebnis = None
+                if akt == "greifen" and interacted:
+                    erlebnis = f"Ich habe {ACC.get(world.held, 'den Ball')} gegriffen."
+                elif akt == "ablegen" and interacted:
+                    wo = "auf dem Tisch" if "Tisch" in msg else "auf dem Boden"
+                    erlebnis = f"Ich habe den Ball {wo} abgelegt."
+                elif akt == "oeffnen" and interacted:
+                    erlebnis = "Ich habe die Tür geöffnet."
+                if erlebnis:
+                    mind.add_memory("erlebnis", erlebnis, tick)
+                elif new_cell:
+                    cx, cy = sorted(new_cells)[0]
+                    mind.add_memory("erlebnis", f"Neue Ecke bei (x={int(cx + 0.5)}, y={int(cy + 0.5)}) entdeckt.", tick)
+                if action["merk"].strip():
+                    mind.add_memory("erkenntnis", action["merk"], tick, wichtig=True)
+
+                boredom = M.update_boredom(boredom, waited=(akt == "warten"), new_objects=len(new_objs),
+                                           new_cell=new_cell, interacted=interacted)
+                chat_antwort = gate.answer_with(action["sagen"], tick, mind) if gate.pending else False
+
+                if action["notiz"].strip():
+                    notebook = action["notiz"].strip()
+                recent = (recent + [f"{akt}: {msg}"])[-2:]
+                last_result = {"message": msg}
+                act_hist.append((akt, int(action["richtung_grad"])))
+                pos_hist.append((state.x, state.y))
+                last_collided = bool(res.get("collided"))
+                recent_ticks.append({"tick": tick, "aktion": akt, "message": msg,
+                                     "sagen": action["sagen"], "merk": action["merk"]})
+                ticks_since_reflect += 1
+
+                entry = {"tick": tick, "t": round(now, 2), "x": round(coords_before[0], 3), "y": round(coords_before[1], 3),
+                         "yaw": round(coords_before[2], 1), "state_text": item.get("state_text", ""),
+                         "raw": raw, "action": action, "warnings": warnings, "result": res,
+                         "latency_s": lat, "prompt_tokens": ptok, "out_tokens": otok, "tok_per_s": tps,
+                         "render_ms": round(render_ms_last, 1), "boredom": boredom,
+                         "neue_zelle": new_cell, "neues_objekt": len(new_objs), "chat_antwort": chat_antwort,
+                         "merk": action["merk"] or None, "llm_fehler": llm_fehler,
+                         "beschreibung": W.World.describe_objects(action["denken"] + " " + action["sagen"])}
+                logger.log_tick(entry)
+                save_world_now()
+                evt({"evt": "tick", "tick": tick, "aktion": akt, "render_ms": round(render_ms_last, 1),
+                     "decide_s": lat, "boredom": boredom, "collided": bool(res.get("collided"))})
+
+                # Reflexion fällig?
+                if ticks_since_reflect >= max(1, args.reflect_every) and not refl_inflight:
+                    refl_inflight = True
+                    threading.Thread(target=_reflect_worker,
+                                     args=(brain, build_reflection_input(mind, tick, boredom, recent_ticks), refl_q),
+                                     daemon=True).start()
+
+                if args.test_ticks and ticks_run >= args.test_ticks:
+                    pending_stop = True
+            except queue.Empty:
+                pass
+
+            # --- Reflexions-Ergebnis ---
+            try:
+                ritem = refl_q.get_nowait()
+                refl_inflight = False
+                if ritem.get("error"):
+                    evt({"evt": "reflexion_fehler", "error": ritem["error"][:200]})
+                else:
+                    changes = mind.merge_reflection(ritem.get("result"), tick)
+                    ticks_since_reflect = 0
+                    recent_ticks = []
+                    evt({"evt": "reflexion", "changes": sorted(changes.keys())})
+            except queue.Empty:
+                pass
+
+            # --- Neuen Tick starten? ---
+            if now >= cooldown_until:
+                due = LC.tick_due(now, playback.done(now), inflight, last_tick_start, args.min_tick_s, paused,
+                                  forced=gate.force)
+                if due and args.server and not args.fake_brain and now - last_health >= 1.5:
+                    last_health = now
+                    if not health_ok(args.server):
+                        due = False
+                        if not server_dead_logged:
+                            server_dead_logged = True
+                            evt({"evt": "health_fail"})
+                            cooldown_until = now + 2.0
+                    else:
+                        server_dead_logged = False
+                if due:
+                    tick_no = tick + 1
+                    S.setup_world_objects(state, world)
+                    S.use_char_camera()
+                    frame = logger.frame_path(tick_no)
+                    t0 = time.time()
+                    O.render_pov(frame)
+                    render_ms_last = (time.time() - t0) * 1000.0
+                    logger.copy_current(frame)
+                    kw = mind.keywords(" ".join(gate.pending)) if gate.pending else None
+                    state_text = O.build_life_state_text(
+                        state, world, tick_no, mind.format_self_lines(), M.boredom_text(boredom),
+                        mind.memory_lines(tick_no, kw=kw, k=2), gate.state_lines(), last_result, recent, notebook,
+                        _hint(act_hist, pos_hist, last_collided, boredom))
+                    last_tick_start = now
+                    inflight = True
+                    threading.Thread(target=_decide_worker, args=(brain, frame, state_text, result_q), daemon=True).start()
+
+            # --- Anzeige/Live-Zustand ---
+            if now - last_live_write >= 0.1:
+                write_live(now)
+                last_live_write = now
+            if now - last_world_write >= 0.25:
+                save_world_now()
+                last_world_write = now
+
+            if now - last_cadence >= 1.0:
+                evt({"evt": "cadence", "hz": round(iters / (now - last_cadence), 1), "tick": tick})
+                iters = 0
+                last_cadence = now
+
+            time.sleep(1.0 / LOOP_HZ)
+
+        # --- Abschluss (stop) ---
+        if ticks_since_reflect > 0:
+            try:
+                res_ref = brain.reflect(build_reflection_input(mind, tick, boredom, recent_ticks))
+                mind.merge_reflection(res_ref, tick)
+                ticks_since_reflect = 0
+                evt({"evt": "reflexion", "changes": ["final"]})
+            except Exception as e:  # noqa: BLE001
+                evt({"evt": "reflexion_fehler", "error": f"{type(e).__name__}: {e}"[:200]})
+        save_world_now()
+        write_live(time.time())
+        meta.update({"ticks": tick, "ticks_dieser_lauf": ticks_run, "gestoppt": True, "error": None,
+                     "dauer_s": round(time.time() - started, 1), "boredom": boredom,
+                     "final": {"x": round(state.x, 3), "y": round(state.y, 3), "yaw": round(state.yaw, 1)},
+                     "finished_at": iso_now()})
+        logger.write_meta(meta)
+        evt({"evt": "stop", "tick": tick})
+        logger.close()
+        live_log.close()
+        print("LIVE_OK", json.dumps({k: meta[k] for k in ("ticks", "ticks_dieser_lauf", "dauer_s", "gestoppt")}))
+        return 0
+    except Exception as e:  # noqa: BLE001
+        err = traceback.format_exc()
+        meta.update({"error": err[-2000:], "ticks": meta.get("ticks", 0), "dauer_s": round(time.time() - started, 1)})
+        try:
+            logger.write_meta(meta)
+        except Exception:  # noqa: BLE001
+            pass
+        print("LIVE_ERROR", e)
+        print(err)
+        try:
+            logger.close()
+            live_log.close()
+        except Exception:  # noqa: BLE001
+            pass
+        return 1
+
+
+if __name__ == "__main__":
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    sys.exit(main(argv))
