@@ -1,19 +1,21 @@
-"""Baut die v6-Welt „Creek Village" aus dem fertigen Quell-Blend (assets/creek/Creek_Village_V5.blend).
+"""Baut die v6.1-Welt „Creek Village" 1:1 aus dem Quell-Blend (assets/creek/Creek_Village_V5.blend).
 
   blender -b assets/creek/Creek_Village_V5.blend --python-exit-code 1 -P world/build_creek.py
 
-Nutzt die Map wie geliefert (nichts umgestaltet, keine Objektliste, keine Bälle):
-Dorfkern (52×50 m) ausschneiden, Gras-Büschel (V5_*) entfernen, Geometrie je Material zusammenfassen,
-begehbare Zellen + Bodenhöhen per Raycast messen (Physik) und exportieren:
-world/world.blend, world/city.usdz (Y-up), world/char_robot.usdz, world/city.json (name, bounds,
-ground_z, heightmap, spawn, blockers).
+Es wird NICHTS an der Map verändert: ganzer Download-Stand (110×100 m, alle 19 630 Objekte inkl. Gras,
+Quell-Materialien, Quell-Licht, Quell-Himmel, Quell-Kameras) bleibt wie geliefert; nichts wird
+zugeschnitten, gelöscht oder verschmolzen. Hinzu kommen nur die KI-Figur (Worker), der Beobachter
+(Ritter, versteckt) und die POV-Kamera (char_root/char_model/char_camera/god_camera).
+
+Physik wird über die GANZE Map gemessen (Raycasts 1 m-Raster): Höhenkarte + begehbare Zellen
+(Terrain/Stege/Brücke, Neigung begrenzt, Wasser/Dächer/Hänge blockiert) → world/city.json.
+SceneKit bekommt world/city.usdz separat via world/convert_glb.py (aus der gelieferten GLB, 1:1).
 """
 import json
 import math
 import os
 import re
 import time
-from collections import defaultdict
 
 import bpy
 from mathutils import Vector
@@ -22,19 +24,17 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 WORKER_FBX = os.path.join(ROOT, "assets", "chars", "worker.fbx")
 KNIGHT_GLB = os.path.join(ROOT, "assets", "chars", "character-knight.glb")
 OUT_BLEND = os.path.join(ROOT, "world", "world.blend")
-OUT_USDZ = os.path.join(ROOT, "world", "city.usdz")
 OUT_ROBOT_USDZ = os.path.join(ROOT, "world", "char_robot.usdz")
 OUT_JSON = os.path.join(ROOT, "world", "city.json")
 
-X0, X1, Y0, Y1 = -15.0, 37.0, -18.0, 32.0
-STEP_W = 0.5
-STEP_H = 1.0
+STEP = 1.0                      # Raster für Höhenkarte, Begehbarkeit, Blocker
 CHAR_H = 1.75
 KNIGHT_H = 1.65
 WALK_WHITELIST = ("V4_Terrain", "Inner bend rounded gravel", "Bridge individual worn plank",
                   "Bridge approach stone tread", "Mill waterside boardwalk plank",
-                  "Worn porch approach step", "Mill porch lower stair")
-SLOPE_MAX = 0.70
+                  "Worn porch approach step", "Mill porch lower stair", "Worn stone threshold")
+SLOPE_MAX = 0.9                 # max. Höhendifferenz zwischen 1-m-Nachbarn
+TERRAIN_NAME = "V4_Terrain_110x100m_Excavated_S_creek"
 
 sc = bpy.context.scene
 t_start = time.time()
@@ -57,56 +57,30 @@ def obj_box(o):
     return [min(xs), max(xs), min(ys), max(ys), min(zs), max(zs)]
 
 
-def bbox_world(o):
-    xs, ys, zs = [], [], []
-    for c in o.bound_box:
-        w = o.matrix_world @ Vector(c)
-        xs.append(w.x); ys.append(w.y); zs.append(w.z)
-    return min(xs), max(xs), min(ys), max(ys), min(zs), max(zs)
+# ------------------------------------------------------------------ 1) Kartenfläche aus dem Terrain (nichts verändern!)
+terrain = bpy.data.objects[TERRAIN_NAME]
+tb = obj_box(terrain)
+X0, X1, Y0, Y1 = int(round(tb[0] + 0.5)), int(round(tb[1] - 0.5)), int(round(tb[2] + 0.5)), int(round(tb[3] - 0.5))
+log("BOUNDS", X0, X1, Y0, Y1, "terrain", [round(v, 1) for v in tb], "objects", len(bpy.data.objects))
 
-
-# ------------------------------------------------------------------ 1) Aufräumen: nur Dorfkern, ohne Gras-Büschel
-objs = list(bpy.data.objects)
-kept = []
-for o in objs:
-    if o.type not in ("MESH", "EMPTY"):
-        continue
-    if o.name.startswith("V5_"):
-        continue
-    b = bbox_world(o)
-    cx, cy = (b[0] + b[1]) / 2, (b[2] + b[3]) / 2
-    if not (X0 - 3 <= cx <= X1 + 3 and Y0 - 3 <= cy <= Y1 + 3):
-        continue
-    kept.append(o)
-log("KEEP", len(kept), "of", len(objs))
-
-# ------------------------------------------------------------------ 2) Höhenkarte + begehbare Zellen (Raycast)
+# ------------------------------------------------------------------ 2) Physik: Höhenkarte + Begehbarkeit (ganze Map, 1 m)
 dg = bpy.context.evaluated_depsgraph_get()
-name_by_obj = {}
-for o in kept:
-    if o.type == "MESH":
-        name_by_obj[o.name] = re.sub(r"\.\d+$", "", o.name)
-
-
-def ray_hit(x, y):
-    hit, loc, _n, _i, obj, _m = sc.ray_cast(dg, Vector((x, y, 80.0)), Vector((0, 0, -1)))
-    if not hit:
-        return None, None
-    return loc.z, name_by_obj.get(obj.name, obj.name)
-
-
-gw = int(round((X1 - X0) / STEP_W))
-gh = int(round((Y1 - Y0) / STEP_W))
+gw = int(round((X1 - X0) / STEP))
+gh = int(round((Y1 - Y0) / STEP))
 hz = [[None] * gw for _ in range(gh)]
 walk_raw = [[False] * gw for _ in range(gh)]
 t0 = time.time()
 for j in range(gh):
-    y = Y0 + (j + 0.5) * STEP_W
+    y = Y0 + (j + 0.5) * STEP
     for i in range(gw):
-        x = X0 + (i + 0.5) * STEP_W
-        z, nm = ray_hit(x, y)
+        x = X0 + (i + 0.5) * STEP
+        hit, loc, _n, _idx, obj, _m = sc.ray_cast(dg, Vector((x, y, 80.0)), Vector((0, 0, -1)))
+        if not hit:
+            continue
+        z = loc.z
         hz[j][i] = z
-        if z is not None and z < 9.0 and nm and any(k in nm for k in WALK_WHITELIST):
+        nm = re.sub(r"\.\d+$", "", obj.name)
+        if z < 9.0 and any(k in nm for k in WALK_WHITELIST):
             walk_raw[j][i] = True
 log("RAY", gw, gh, "sec", round(time.time() - t0, 1))
 
@@ -130,7 +104,6 @@ for j in range(1, gh - 1):
         if ok:
             walk[j][i] = True
 
-# größte Zusammenhangskomponente
 seen = [[False] * gw for _ in range(gh)]
 best_comp = []
 for j0 in range(gh):
@@ -153,82 +126,17 @@ wset = set(best_comp)
 log("WALKABLE", len(wset), "of", gw * gh)
 
 
-def cell_xy(i, j):
-    return X0 + (i + 0.5) * STEP_W, Y0 + (j + 0.5) * STEP_W
-
-
-def nearest_walk(tx, ty, max_r=12.0):
+def nearest_walk(tx, ty, max_r=14.0):
     best = None
     for (j, i) in wset:
-        x, y = cell_xy(i, j)
+        x, y = X0 + (i + 0.5) * STEP, Y0 + (j + 0.5) * STEP
         d = math.hypot(x - tx, y - ty)
         if d <= max_r and (best is None or d < best[0]):
-            best = (d, x, y, i, j, hz[j][i])
+            best = (d, x, y, hz[j][i])
     return best
 
 
-# ------------------------------------------------------------------ 3) Objekte säubern + je Material zusammenfassen
-for o in objs:
-    if o in kept:
-        continue
-    bpy.data.objects.remove(o, do_unlink=True)
-for o in kept:
-    o.select_set(False)
-    if o.type == "MESH":
-        for m in list(o.modifiers):
-            o.modifiers.remove(m)
-
-by_mat = defaultdict(list)
-for o in kept:
-    if o.type != "MESH":
-        continue
-    mat = o.data.materials[0].name if o.data.materials and o.data.materials[0] else "none"
-    by_mat[mat].append(o)
-joined = []
-for mat, lst in sorted(by_mat.items()):
-    if len(lst) > 1:
-        tgt = lst[0]
-        try:
-            with bpy.context.temp_override(active_object=tgt, object=tgt,
-                                           selected_objects=lst, selected_editable_objects=lst):
-                bpy.ops.object.join()
-        except Exception as e:  # noqa: BLE001
-            log("JOIN_ERR", mat, str(e)[:80])
-        merged = tgt
-    else:
-        merged = lst[0]
-    merged.name = "cv_" + re.sub(r"[^A-Za-z0-9]+", "_", mat)[:40]
-    joined.append(merged)
-log("JOINED", len(joined), "meshes from", sum(len(v) for v in by_mat.values()), "objects")
-
-# ------------------------------------------------------------------ 4) Licht, Himmel, Figuren, Kameras
-sc.render.engine = "BLENDER_EEVEE"
-sc.render.resolution_x, sc.render.resolution_y = 448, 336
-sc.render.resolution_percentage = 100
-try:
-    sc.eevee.taa_render_samples = 8
-except Exception:  # noqa: BLE001
-    pass
-sc.view_settings.view_transform = "Standard"
-for o in list(bpy.data.objects):
-    if o.type in ("LIGHT", "CAMERA"):
-        bpy.data.objects.remove(o, do_unlink=True)
-w = bpy.data.worlds.new("World")
-sc.world = w
-w.use_nodes = True
-bg = w.node_tree.nodes.get("Background")
-if bg:
-    bg.inputs[0].default_value = (0.55, 0.72, 0.95, 1.0)
-    bg.inputs[1].default_value = 0.6
-for nm, energy, rot, shadow in (("sun", 2.4, (0.8727, 0.0, 0.5236), True), ("fill", 0.4, (0.4363, 0.0, -2.0944), False)):
-    ld = bpy.data.lights.new(nm, "SUN")
-    ld.energy = energy
-    ld.use_shadow = shadow
-    lo = bpy.data.objects.new(nm, ld)
-    sc.collection.objects.link(lo)
-    lo.rotation_euler = rot
-
-
+# ------------------------------------------------------------------ 3) Figur, Beobachter, Kameras (Map bleibt unberührt)
 def import_char(path, height, kind):
     before = set(bpy.data.objects)
     if kind == "fbx":
@@ -294,13 +202,12 @@ cam_d = bpy.data.cameras.new("char_camera")
 cam_d.lens = 14.0
 cam_d.sensor_width = 36.0
 cam_d.clip_start = 0.05
-cam_d.clip_end = 300.0
+cam_d.clip_end = 400.0
 cam = bpy.data.objects.new("char_camera", cam_d)
 sc.collection.objects.link(cam)
 cam.parent = char_root
 cam.location = (0.0, 0.46, 1.6)
 cam.rotation_euler = (1.4312, 0.0, 0.0)
-sc.camera = cam
 
 god_d = bpy.data.cameras.new("god_camera")
 god_d.lens = 24.0
@@ -330,10 +237,20 @@ for _o in obs_root.children_recursive:
     _o.hide_render = True
     _o.hide_viewport = True
 
-# ------------------------------------------------------------------ 5) Spawn + Blocker (aus begehbaren Zellen)
-sp = nearest_walk(24.5, 2.5) or nearest_walk(27.0, 13.5, 20.0)   # offene Wiese südlich des Dorfes, Blick Norden zum Dorf
+# Render-Einstellungen für den Live-POV: EEVEE (schnell); Quell-Welt/Licht/Farblook bleiben unverändert
+sc.render.engine = "BLENDER_EEVEE"
+sc.render.resolution_x, sc.render.resolution_y = 448, 336
+sc.render.resolution_percentage = 100
+try:
+    sc.eevee.taa_render_samples = 8
+except Exception:  # noqa: BLE001
+    pass
+sc.camera = cam
+
+# ------------------------------------------------------------------ 4) Spawn + Blocker (aus begehbaren Zellen)
+sp = nearest_walk(24.5, 2.5) or nearest_walk(21.0, 12.0, 25.0)   # offene Wiese südlich des Dorfes, Blick Norden
 SPAWN = (round(sp[1], 2), round(sp[2], 2), 0.0) if sp else (0.0, 0.0, 0.0)
-log("SPAWN", SPAWN, "z", round(sp[5], 2) if sp else None)
+log("SPAWN", SPAWN, "z", round(sp[3], 2) if sp else None)
 
 blocked = [[(j, i) not in wset for i in range(gw)] for j in range(gh)]
 rects = []
@@ -344,41 +261,30 @@ for j in range(gh):
             i0 = i
             while i < gw and blocked[j][i]:
                 i += 1
-            rects.append([round(X0 + i0 * STEP_W, 2), round(Y0 + j * STEP_W, 2),
-                          round(X0 + i * STEP_W, 2), round(Y0 + (j + 1) * STEP_W, 2)])
+            rects.append([round(X0 + i0 * STEP, 2), round(Y0 + j * STEP, 2),
+                          round(X0 + i * STEP, 2), round(Y0 + (j + 1) * STEP, 2)])
         else:
             i += 1
 merged = {}
 for b in rects:
     key = (b[0], b[2])
-    if key in merged and abs(merged[key][3] - b[1]) < 1e-6 and merged[key][0] == b[0] and merged[key][2] == b[2]:
+    if key in merged and abs(merged[key][3] - b[1]) < 1e-6:
         merged[key][3] = b[3]
     elif key in merged and abs(merged[key][1] - b[3]) < 1e-6:
         merged[key][1] = b[1]
     else:
         merged[(key, b[1])] = b
 blockers = [list(v) for v in merged.values()]
-for b in ([-19.0, Y1, X1 + 4.0, Y1 + 6.0], [-19.0, Y0 - 6.0, X1 + 4.0, Y0],
-          [-19.0, Y0, X0, Y1], [X1, Y0, X1 + 4.0, Y1]):
+for b in ([X0 - 4, Y1, X1 + 4, Y1 + 6], [X0 - 4, Y0 - 6, X1 + 4, Y0],
+          [X0 - 4, Y0, X0, Y1], [X1, Y0, X1 + 4, Y1]):
     blockers.append(b)
 log("BLOCKERS", len(blockers))
 
-# ------------------------------------------------------------------ 6) Höhenkarte (1 m)
-hmw = int(round((X1 - X0) / STEP_H))
-hmh = int(round((Y1 - Y0) / STEP_H))
-hmap = []
-for j in range(hmh):
-    y = Y0 + (j + 0.5) * STEP_H
-    row = []
-    for i in range(hmw):
-        x = X0 + (i + 0.5) * STEP_H
-        z, _nm = ray_hit(x, y)
-        row.append(round(z, 2) if z is not None and z < 40 else -99.0)
-    hmap.append(row)
-log("HEIGHTMAP", hmw, hmh)
+# ------------------------------------------------------------------ 5) Höhenkarte (1 m; -99 = kein Boden)
+hmap = [[round(z, 2) if z is not None and z < 40 else -99.0 for z in row] for row in hz]
+log("HEIGHTMAP", gw, gh)
 
-
-# ------------------------------------------------------------------ 7) Exporte
+# ------------------------------------------------------------------ 6) Exporte (nur Figur-USDZ; city.usdz kommt 1:1 aus der GLB)
 def export_usdz(path, objects):
     for o in bpy.context.view_layer.objects:
         o.select_set(False)
@@ -407,14 +313,13 @@ def export_usdz(path, objects):
     log("USDZ", os.path.basename(path), res, os.path.getsize(path))
 
 
-export_usdz(OUT_USDZ, list(joined))
 export_usdz(OUT_ROBOT_USDZ, [worker_holder] + worker_parts + list(worker_holder.children_recursive))
 
 data = {
     "name": "Creek Village",
     "bounds": [X0, X1, Y0, Y1],
-    "ground_z": round(sp[5], 2) if sp else 0.0,
-    "heightmap": {"x0": X0, "y0": Y0, "step": STEP_H, "w": hmw, "h": hmh, "z": hmap},
+    "ground_z": round(sp[3], 2) if sp else 0.0,
+    "heightmap": {"x0": X0, "y0": Y0, "step": STEP, "w": gw, "h": gh, "z": hmap},
     "spawn": [SPAWN[0], SPAWN[1], SPAWN[2]],
     "blockers": blockers,
 }

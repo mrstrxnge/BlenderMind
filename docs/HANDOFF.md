@@ -2,6 +2,12 @@
 
 Alle Angaben waren beim Schreiben wahr; vor dem Handeln Git-Status/Dateien prüfen.
 
+## Stand v6.1 (Map 1:1 — 24.12.2026, Nachtrag)
+- Korrektur: v6 hatte die Map eigenmächtig beschnitten/verschmolzen (falsch). Jetzt **1:1**: `world/build_creek.py` öffnet `assets/creek/Creek_Village_V5.blend` und lässt alles (19 844 Objekte inkl. Gras, Quell-Licht „Warm late afternoon sun", Quell-Kameras, Animation); nur Worker/Ritter/char_camera/god_camera ergänzt. world.blend 69,7 MB. `world/convert_glb.py`: gelieferte `assets/creek/Creek_Village_V5_Static.glb` → `world/city.usdz` 42,8 MB (Y-up; BBox x ±55, y −4..25,65, z ±52).
+- Physik ganze Map (1 m-Raster 108×100): 2 571 begehbare Zellen, 259 Blocker, Höhenkarte 108×100, Spawn (24,5; 2,5) z 5,4 Blick Norden. pure 88 · Szene 6 · Live 7 OK; 4B-Lauf 10 Ticks: 7,2 m, latency 3,64 s, Render p50 1 275 ms (EEVEE volle Szene).
+- App still testen: `BM_NO_FOREGROUND=1` im AppDelegate + `open -g` in acceptance_app.sh (kein Fokusklau). Hintergrundjobs ohne notify.
+- Merke: Lukas will Map-Assets **unverändert** nutzen (kein Crop/Join/Delete); eigener kleiner Pino, keine 1:1-Kopie von Pino.
+
 ## Stand v6 (Creek Village, keine Objekte, Pino komplett — 24.12.2026, später Abend)
 - Welt: **Creek Village** aus `assets/creek/Creek_Village_V5.blend` (Lukas' Download) via `world/build_creek.py` (Dorfkern 52×50 m, 31 Material-Meshes `cv_*`, Höhenkarte, 6504 begehbare Zellen, 494 Blocker). `city.json`: nur name/bounds/ground_z/heightmap/spawn/blockers. Spawn (24,25; 2,25) z 5,37, Blick Norden.
 - **Nichts hartcodiert:** Aktionen nur gehen/drehen/warten/malen; `gehe_nach`, `OBJECTS`, `SIGHT`, Bälle, `seen`, `Im Blickfeld`, `beschreiben` entfernt (worlddata/act/observe/brain/mind/scene/GameScene.swift). KI sieht ihr Kamerabild + Physik-Abstände.

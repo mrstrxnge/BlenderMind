@@ -73,3 +73,11 @@ Bundle: `dist/BlenderMind-35-4b.dmg` (3,4 GB), installiert unter `/Applications/
 - Pino-Rest: DELTA (Kontextblöcke nur bei Änderung), CLASSIFY (`stufe` fast/quality/skip), EXPLORE (`rut_score`), ADAPT (`heartbeat_factor` im Takt).
 - Tests: pure 88 OK · Blender-Szene 6 OK · Live-Blender 7 OK (inkl. queue→autopilot, malen-PNG, DELTA).
 - Echter 4B-Lauf (10 Ticks): Tick 1 modell/quality `gehen 2.0 s` (motiv Neugier) + plan [drehen, warten] → T2/T3 queue → T4–10 autopilot; 2,4 m, 0 Kollisionen, latency 4,11 s, Render p50 434 ms.
+
+## v6.1 — Map 1:1 (Korrektur, 24.12.2026)
+
+- `world/build_creek.py`: Quell-Blend unverändert (19 844 Objekte, Gras, Licht, Kameras, Animation bleiben), nur Figur/Beobachter/POV-Kamera ergänzt → world.blend 69,7 MB.
+- `world/convert_glb.py`: gelieferte GLB → city.usdz 42,8 MB (Y-up, BBox x ±55, y −4..25,65, z ±52).
+- Physik ganze Map: 108×100 Raster, 2 571 begehbare Zellen, 259 Blocker, Spawn (24,5; 2,5) z 5,4.
+- Tests: pure 88 OK · Szene 6 OK · Live-Blender 7 OK (43 s). Echter 4B-Lauf: 10 Ticks, 7,2 m, 0 Kollisionen, latency p50 3,64 s, Render p50 1 275 ms.
+- App startet bei Abnahme still (`open -g`, `BM_NO_FOREGROUND=1`).

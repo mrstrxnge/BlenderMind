@@ -56,3 +56,25 @@ und entscheidet selbst.
 - pure: 88 OK (`test_pure`, `test_nav`, `test_brain`, `test_mind`, `test_live_pure`, `test_context`, `test_pino`).
 - Blender-Szene: 6 OK; Live-Blender (Fake-Brain): siehe Lauf.
 - Echter 4B-Lauf: siehe `docs/ACCEPTANCE.md` (Nachtrag v6).
+
+
+## Nachtrag v6.1 — Map 1:1 (Korrektur, 24.12.2026)
+
+Fehler in v6: Map eigenmächtig verändert (auf 52×50 m zugeschnitten, Gras gelöscht, Meshes verschmolzen,
+Quell-Licht/-Kameras/-Animation entfernt). Korrektur auf Wunsch: **Map 1:1 wie geliefert.**
+
+- `world/build_creek.py` v6.1: öffnet `assets/creek/Creek_Village_V5.blend` und lässt ALLES stehen
+  (19 844 Objekte inkl. Gras, Materialien, Quell-Welt/-Licht „Warm late afternoon sun", Quell-Kameras,
+  Frame-Range 1–96). Hinzu kommen nur `char_root`/`char_model` (Worker), `observer_root`/`observer_model`
+  (Ritter, versteckt), `char_camera`, `god_camera`. Render fürs Live-POV: EEVEE 448×336 (Quell-Look AgX
+  bleibt); SceneKit bekommt `city.usdz` 1:1 aus der gelieferten `Creek_Village_V5_Static.glb`
+  (`world/convert_glb.py`, nur Format GLB→USDZ, 42,8 MB, BBox x ±55, y −4..25,65, z ±52).
+- Physik über die ganze Map (1 m-Raster, 108×100): 2 571 begehbare Zellen (Dorf + Wege + Brücke),
+  Rest (Bach, Hänge, Wälder, Dächer) blockiert; 259 Blocker; Höhenkarte 108×100; Spawn (24,5; 2,5) z 5,4,
+  Blick Norden (freie Sicht 6,5 m). `heightmap`/`bounds` für App/Blender unverändert im Schema.
+- App: `BM_NO_FOREGROUND=1` (AppDelegate) + `open -g` (acceptance_app.sh) → Tests holen die App nicht
+  in den Vordergrund (Lukas' Serie bleibt vorn); Hintergrundaufgaben laufen still (kein notify).
+- Messung 1:1 (Qwen3.5 4B, 10 Ticks): moved 7,2 m, 0 Kollisionen, latency p50 3,64 s,
+  Render p50 1 275 ms (volle Szene), Aktionen: gehen/drehen/gehen/gehen/drehen/warten…
+- Tests: pure 88 OK · Szene 6 OK (prüft: >18 000 Meshes, V5_-Gras da, Quell-Licht/-Kamera da) ·
+  Live-Blender 7 OK (43 s).

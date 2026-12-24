@@ -4,7 +4,10 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        // Tests/Automation: nicht in den Vordergrund holen (BM_NO_FOREGROUND=1), sonst normal aktivieren
+        if ProcessInfo.processInfo.environment["BM_NO_FOREGROUND"] != "1" {
+            NSApp.activate(ignoringOtherApps: true)
+        }
         // Das Wesen lebt ab dem Start: automatisch starten (Fortsetzung aus mind/).
         if ProcessInfo.processInfo.environment["BM_NO_AUTOSTART"] != "1" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { Engine.shared.start() }

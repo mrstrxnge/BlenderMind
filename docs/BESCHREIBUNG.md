@@ -79,3 +79,11 @@ Spec: `docs/superpowers/specs/2026-12-24-v5-pino-design.md`. Tests: 90 pure + 7 
 - **Pino komplett:** Moves 1–3 (`plan`-Strings), Bedürfnisse/Angebot ohne Modell, Autopilot (skip), **DELTA** (unveränderte Kontextblöcke weglassen), **CLASSIFY** (fast/quality/skip), **EXPLORE** (Repetitions-Wächter), **ADAPT** (Herzschlag an Müdigkeit/Neugier).
 - **Tests:** pure 88 · Szene 6 · Live-Blender 7; echter 4B-Lauf: 1 Modellaufruf für 10 Ticks, 2,4 m, latency 4,1 s, Render 434 ms.
 - Spec: `docs/superpowers/specs/2026-12-24-v6-creek-pino-design.md`.
+
+
+## v6.1 — Map 1:1 (Korrektur, 24.12.2026)
+
+- Creek Village wird **1:1 wie geliefert** benutzt: voller Download-Stand (110×100 m, 19 844 Objekte inkl. Gras, Quell-Licht/-Himmel/-Kameras/-Animation bleiben); nichts zugeschnitten, gelöscht oder verschmolzen. Nur KI-Figur, Beobachter und POV-Kamera kommen dazu.
+- SceneKit: `city.usdz` = gelieferte `Creek_Village_V5_Static.glb` nur nach USDZ konvertiert (42,8 MB).
+- Physik über die ganze Map (Raycasts 1 m): 2 571 begehbare Zellen, 259 Blocker, Höhenkarte 108×100, Spawn (24,5; 2,5) Blick Norden.
+- App-Tests still: `BM_NO_FOREGROUND=1` + `open -g` (kein Fokusklau).

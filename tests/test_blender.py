@@ -26,10 +26,15 @@ class SceneTests(unittest.TestCase):
 
     def test_scene_objects_exist(self):
         for n in ("char_root", "char_model", "char_camera", "god_camera",
-                  "observer_root", "observer_model", "sun", "fill"):
+                  "observer_root", "observer_model"):
             self.assertIn(n, bpy.data.objects, f"Objekt fehlt: {n}")
-        cv = [o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("cv_")]
-        self.assertGreaterEqual(len(cv), 20)          # Map als Material-Meshes (cv_*)
+        # Map 1:1: alle Quellobjekte da (Gras, Licht, Kameras), nichts verschmolzen/entfernt
+        meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+        self.assertGreater(len(meshes), 18000)
+        self.assertTrue(any(o.name.startswith("V5_low") for o in meshes))        # Grasbüschel erhalten
+        self.assertIn("Warm late afternoon sun", bpy.data.objects)               # Quell-Licht
+        self.assertIn("01_bridge_eye", bpy.data.objects)                         # Quell-Kamera
+        self.assertIn("V4_Terrain_110x100m_Excavated_S_creek", bpy.data.objects)
         self.assertNotIn("red_ball", bpy.data.objects)
         self.assertNotIn("blue_ball", bpy.data.objects)
         self.assertIn("Body", bpy.data.objects)        # KI-Figur (Worker_Male)

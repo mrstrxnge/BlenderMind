@@ -36,7 +36,7 @@ fi
 for i in 1 2 3; do
   BEFORE=$(ls "$RUNS" 2>/dev/null | wc -l | tr -d ' ')
   T0=$(date +%s)
-  open -a "$APP"
+  open -g -a "$APP" --env BM_NO_FOREGROUND=1     # still starten: Serie/andere Apps bleiben im Vordergrund
   OK=0
   NEW=""
   for _ in $(seq 1 "$LIMIT"); do
