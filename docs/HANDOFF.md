@@ -2,6 +2,137 @@
 
 Alle Angaben waren beim Schreiben wahr; vor dem Handeln Git-Status/Dateien prüfen.
 
+
+## Architekturentwurf (24.12.2026) — Pino-inspirierte, weltbewusste Navigation
+**Status: Konzept / noch nicht implementiert.** Dieser Abschnitt hält die Architekturentscheidung aus dem Gespräch fest. Er ist kein Bericht über bereits vorhandene Funktionen und soll vor der Umsetzung gegen den aktuellen Code geprüft werden.
+
+### Leitgedanke
+Pinos relevante Architekturidee ist die klare Trennung zwischen Entscheidungsinstanz („Mind“) und Welt („World“): Die Mind formuliert eine Absicht bzw. wählt eine angebotene Möglichkeit; die Welt kennt ihren Zustand, führt die Aktion aus und meldet das Ergebnis zurück. Bedürfnisse und Teile des Autopiloten können deterministisch außerhalb des LLM laufen.
+
+Für BlenderMind übernehmen wir dieses **Prinzip der Zuständigkeitstrennung**, nicht Pinos unbekannte Implementierungsdetails. Öffentlich zugängliche Informationen belegen keine konkrete Pino-Wegfindung (z. B. A*, NavMesh oder Wegpunktgraph). Daher nicht behaupten oder voraussetzen, dass Pino einen bestimmten Pathfinder verwendet.
+
+### Ist-Zustand im BlenderMind-Repository
+- `agent/worlddata.py`: `city.json` liefert aktuell primär Physik-/Kartendaten: Bounds, Boden-/Höhenkarte, Spawn und Blocker. Der Modul-Docstring sagt ausdrücklich: keine Objektliste und keine festen Ziele.
+- `World.reachable_cells()` berechnet derzeit Rasterzellen für die Abdeckungsstatistik. Das ist **noch kein Navigationsgraph und kein Pathfinder**.
+- `agent/act.py`: `gehen` bewegt relativ zur Blickrichtung; bei Kollision wird angehalten. `zu_beobachter` läuft direkt auf die bekannte Beobachterposition zu und stoppt bei einem Hindernis. Es gibt dabei noch keine globale Umgehungsroute.
+- `agent/observe.py`: Das LLM erhält ein POV-Bild sowie Zustandstext und fünf Boden-Abstandsmessungen.
+- `agent/brain.py`: Das aktuelle Aktionsschema lässt das Modell niedrigstufige Aktionen wie `gehen`, `drehen`, `warten` und `zu_beobachter` wählen.
+- `agent/pino.py`: Bedürfnisse, Angebote, Übung/Skills und Wiederholungswächter laufen deterministisch. Der vorhandene `autopilot_ok`-Mechanismus ist noch kein allgemeiner Ziel-Autopilot, der selbstständig neue Weltziele auswählt.
+
+Wichtig: Die frühere `gehe_nach`-/Objektziel-Lösung wurde bewusst entfernt. Keine feste Objektliste und keine hartcodierten Interaktionen wieder einführen.
+
+### Zielarchitektur
+Die KI soll **Absichten** wählen, nicht Weltkoordinaten, Pfade oder einzelne Physikschritte berechnen. Die aktuelle Position kommt immer aus dem Simulationszustand (`CharState`), niemals aus einer Schätzung des Screenshots.
+
+```
+LLM / deterministischer Autopilot
+            │
+            ▼
+       Intent-Vertrag
+  (z. B. explore, wander, approach_observer, wait)
+            │
+            ▼
+        Goal Resolver
+  (Absicht → erreichbarer Weltzielpunkt)
+            │
+            ▼
+     Navigation / A*
+  (Start = CharState, Ziel = World-Koordinate)
+            │
+            ▼
+    Bewegungs-Controller
+  (Wegpunkte ablaufen, Fortschritt prüfen)
+            │
+            ▼
+   Kinematik + Kollision (act/geometry)
+            │
+            └── Ergebnis / Blockade / Ankunft
+                       zurück an World und Mind
+```
+
+**Zuständigkeiten**
+1. **Mind / LLM:** wählt eine verständliche Absicht und begründet sie knapp. Es muss weder XYZ-Koordinaten schätzen noch Wegfindung betreiben.
+2. **World / Simulation:** kennt Positionen, Kartenbegrenzungen, Höhen, Blocker, begehbare Flächen und den Beobachter. Sie validiert Ziele und Aktionen.
+3. **Goal Resolver:** übersetzt eine Absicht oder Ziel-ID in einen gültigen, erreichbaren Punkt. Ungültige/unerreichbare Ziele werden abgelehnt oder auf einen nahegelegenen gültigen Punkt abgebildet.
+4. **Pathfinder:** berechnet deterministisch eine Route. Als erster Kandidat A* auf einem aus den vorhandenen Kartendaten abgeleiteten Navigationsraster.
+5. **Controller:** läuft die Route ab, meldet Ankunft/Blockade/Stuck und fordert bei Bedarf eine Neuberechnung an.
+6. **Kollision/Physik:** bleibt normale Programmierung. Keine LLM-Aufrufe pro Bewegungsframe oder pro Navigationsrasterzelle.
+
+### Intent-Schnittstelle (Vorschlag)
+Zunächst nur wenige, hochrangige Intents. Beispiel für ein späteres, schema-validiertes LLM-Ergebnis:
+
+```json
+{
+  "intent": "explore",
+  "target_id": null,
+  "reason": "Ich möchte eine neue Gegend erkunden."
+}
+```
+
+Vorgeschlagene erste Intents:
+- `explore`: einen noch wenig erkundeten, erreichbaren Bereich ansteuern.
+- `wander`: selbstständig einen sinnvollen erreichbaren Zielpunkt wählen.
+- `approach_observer`: zur bekannten Position aus `observer.json` navigieren.
+- `wait`: stehen bleiben/ruhen.
+- `look_around`: vor Ort die Blickrichtung ändern, ohne einen Weg zu starten.
+
+Regeln:
+- Im LLM-Vertrag zunächst **keine freien XYZ-Koordinaten**.
+- `target_id` nur verwenden, wenn die World-Schicht diese ID tatsächlich angeboten hat.
+- Modellantwort strikt per JSON-Schema validieren; unbekannte Intents → sicherer Fallback (z. B. warten oder wander).
+- Die bestehende Aktions-/Plan-Warteschlange nicht blind entfernen. Migration schrittweise und rückwärtskompatibel durchführen.
+
+### Zielwahl ohne feste Objektliste
+Für den ersten Navigationsausbau braucht BlenderMind keine semantische Objektliste. Die World-Schicht kann Ziele aus der Karte selbst erzeugen:
+- erreichbare, noch nicht besuchte Rasterbereiche bzw. „Frontiers“ an der Grenze zwischen erkundetem und unbekanntem Bereich;
+- alternative erreichbare Punkte, wenn eine Frontier nicht mehr erreichbar ist;
+- den Beobachter als Sonderziel, weil dessen Position bereits bekannt ist.
+
+Ein deterministischer Autopilot kann Ziele gewichten, z. B. nach Neuheit/Erkundungswert, Entfernung bzw. Routenkosten, Wiederholungsvermeidung und aktuellem Bedürfnisdruck. Eine kleine Zufallskomponente mit festgehaltenem Seed ist für Abwechslung möglich. Der Autopilot soll nicht nur eine Warteaktion endlos fortsetzen, sondern bei passender Situation selbstständig ein neues erreichbares Ziel wählen. Das LLM wird nur bei sinnvollen Entscheidungsereignissen gefragt (z. B. neue Chatnachricht, Ziel erreicht, festgefahren, neue relevante Beobachtung oder Autopilot braucht eine Absichtsentscheidung).
+
+### Navigationstechnische Leitplanken
+- Navigationsraster aus `bounds`, `blockers` und `heightmap` ableiten; Rasterauflösung konfigurierbar halten (0,5 m als Startwert prüfen, nicht ungeprüft festschreiben).
+- Begehbarkeit mit Figurenradius plus Sicherheitsmarge prüfen (Hindernisse gedanklich um den Figurenradius erweitern / Clearance berücksichtigen).
+- Höhenunterschiede bzw. Steigungen anhand der Höhenkarte begrenzen.
+- Diagonales Durchschneiden von Hindernisecken verhindern.
+- Erreichbare Komponenten beim Kartenladen berechnen oder cachen; nach Karten-Hot-Reload neu aufbauen.
+- A* zunächst auf dem Raster; später bei Bedarf auf Navmesh oder hierarchischem Graphen optimieren. Keine vorzeitige komplexe Navigationsinfrastruktur.
+- Controller folgt Wegpunkten mit der vorhandenen Geschwindigkeit/Kollision. Bei Blockade, Stuck oder Kartenänderung Route neu berechnen; nicht das LLM zur Kollisionslösung befragen.
+- `livecore.Playback.start()` unterstützt bereits mehrteilige `result.path`-Segmente. Prüfen, ob diese bestehende Fähigkeit für die Animation einer A*-Route genutzt werden kann.
+
+### Verhältnis zur visuellen Wahrnehmung
+Das POV-Bild bleibt wichtig für Persönlichkeit, Orientierung und das Erkennen dessen, was der Agent sehen kann. Für **freie Erkundung** muss das LLM aber keine Bildpixel in Weltkoordinaten umrechnen: Die World-Schicht kann sichere Frontier-/Erkundungsziele bereitstellen.
+
+Ein späterer Sonderfall ist ein rein visuell erkanntes Ziel, das nicht in Kartendaten annotiert ist (z. B. „geh zu dem Baum links“). Dafür ist noch eine Grounding-Erweiterung nötig, etwa:
+- virtuelle Bildmarker, die auf gültige Navigationsziele abgebildet sind; oder
+- Bildkoordinate + Blender-Ray-Cast/Projektion + Suche nach einem nahen begehbaren Punkt.
+
+Diese Bild-zu-Welt-Abbildung ist **nicht Teil des ersten Navigations-MVPs**. Marker sind eine optionale Brücke für visuelle Zielauswahl, nicht die Grundlage der gesamten Navigation.
+
+### Abgrenzung / Nicht-Ziele
+- Keine KI-Interaktion mit Weltobjekten in diesem Schritt (kein Greifen, Öffnen, Benutzen, Sammeln o. Ä.).
+- Keine Rückkehr zu einer fest codierten Objektliste oder zu festen Spielaufgaben.
+- Bedürfnisse, Langeweile, Gedächtnis, Chat, Physik, Kollision, Wegfindung und Bewegungs-Playback bleiben deterministische Software, wo sinnvoll.
+- Nicht jeden Tick und nicht jeden Frame das LLM aufrufen.
+- Keine Behauptung, Pinos interner Pathfinder sei bekannt oder werde exakt nachgebaut.
+
+### Umsetzung in kleinen Schritten
+1. **Tests/Spezifikation:** Navigationsraster aus den aktuellen Kartendaten erzeugen; freie/gesperrte Zellen, Clearance, Höhenübergänge und Komponenten testen.
+2. **A* isoliert:** reinen Pathfinder ohne Blender-Abhängigkeit implementieren und mit künstlichen Karten testen (gerade Strecke, Hindernis-Umweg, Sackgasse, kein Pfad, Rand, diagonale Ecke).
+3. **Route ausführen:** Route als Wegpunktliste an `act.py`/Controller geben; Kollision und Stuck-Erkennung testen; `Playback`-Pfadsegmente prüfen.
+4. **World-Ziele:** Frontier-/Erkundungsziele deterministisch erzeugen; `wander` und `explore` zunächst ohne LLM testen.
+5. **Intent-Adapter:** erst danach das LLM-Schema um hochrangige Intents ergänzen und bestehende Aktionen schrittweise migrieren.
+6. **Evaluation:** auf Creek Village und Map_200x200 testen: erreichbare Ziele, Umwege um Blocker, kein Festfahren, sinnvolle Frontier-Abdeckung, reproduzierbare Entscheidungen, Karten-Hot-Reload.
+
+### Abnahmekriterien für den ersten Navigations-MVP
+- Startpunkt ist immer exakt der aktuelle `CharState`.
+- Ein gültiges Ziel wird über einen kollisionsfreien Pfad erreicht, sofern es in derselben erreichbaren Komponente liegt.
+- Bei nicht erreichbarem Ziel wird kein Endlosversuch gestartet; World liefert einen klaren Fehler/Fallback.
+- Blockaden und Stuck führen zu begrenzter Neuberechnung, anschließend zu einem sauberen Abbruch oder neuen Ziel.
+- Freie Erkundung funktioniert ohne Objektliste und ohne Modellaufruf pro Bewegungsframe.
+- Das bestehende POV-/Chat-/Gedächtnisverhalten bleibt erhalten.
+- Keine Weltobjekt-Interaktionen werden nebenbei eingeführt.
+
 ## Stand v6.9 (24.12.2026) — „Komm zu mir" funktioniert: Aktion zu_beobachter
 - Befund aus Lukas' Lauf: Wesen sagte „Ich komme sofort zu dir!", wählte aber nur relatives gehen in Zufallsrichtung — es gab keine Möglichkeit, zum Beobachter zu navigieren (nur Winkelwort „26 m hinter dir" + relative Züge); nach 1–2 Zügen verlor es das Ziel (Müdigkeit/Langeweile).
 - Fix: neue Aktion `zu_beobachter` (geht zielgerichtet bis dauer_s ≤3 s ≈3,6 m, dreht sich selbst zu ihm, stoppt bei 1,2 m; Kollision/Rand normal; ohne frisches observer.json → bleibt stehen). Observer-Zeile nennt jetzt auch Relativwinkel (z.B. „+0°") + Hinweis „Mit zu_beobachter läufst du zu ihm, plane weitere Züge"; Ergebnis: „… noch 4,4 m — weiter mit zu_beobachter"; ChatGate-AUFGABE + Prompt erwähnen zu_beobachter; Angebot bei Gesellschaft enthält zu_beobachter; plan-Strings „zu_beobachter 3" erlaubt; Playback animiert es.
