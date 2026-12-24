@@ -273,14 +273,14 @@ class Brain:
         return obj
 
 
-    def memory_update(self, summary_text, timeout=None):
+    def memory_update(self, summary_text, timeout=None, max_tokens=550):
         """Handoff + Konsolidierung (Text-only): Selbst, letzter Handoff, Erlebnisse, nummerierte Erinnerungen."""
         payload = {
             "messages": [
                 {"role": "system", "content": MEMORY_PROMPT},
                 {"role": "user", "content": summary_text},
             ],
-            "temperature": 0.3, "max_tokens": 550,
+            "temperature": 0.3, "max_tokens": int(max_tokens),
             "response_format": {"type": "json_schema",
                                 "json_schema": {"name": "handoff", "schema": HANDOFF_SCHEMA, "strict": True}},
         }

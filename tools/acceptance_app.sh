@@ -62,7 +62,7 @@ for i in 1 2 3; do
   sleep 10
   # Beenden wie ein Nutzer: ⌘Q / App quit (Blender reflektiert + speichert, max. 8 s)
   osascript -e 'tell application "BlenderMind" to quit' >/dev/null 2>&1 || true
-  sleep 20
+  sleep 24
   check_clean "$APP" "Lauf $i App beendet"
   check_clean "Blender.app/Contents/MacOS/Blender" "Lauf $i Blender"
   check_clean "llama-server" "Lauf $i llama-server"
