@@ -57,6 +57,14 @@ class ValidateTests(unittest.TestCase):
         a, _ = B.validate_action({"aktion": "gehen", "richtung_grad": 0})
         self.assertEqual(a["richtung_grad"], 0)
 
+    def test_validate_merk_default_and_truncation(self):
+        a, _ = B.validate_action({"aktion": "warten"})
+        self.assertEqual(a["merk"], "")
+        a, _ = B.validate_action({"aktion": "warten", "merk": "x" * 400})
+        self.assertEqual(len(a["merk"]), 200)
+        a, _ = B.validate_action({"aktion": "warten", "merk": "Der Baum ist schön."})
+        self.assertEqual(a["merk"], "Der Baum ist schön.")
+
     def test_validate_non_dict_raises(self):
         with self.assertRaises(ValueError):
             B.validate_action("nur text")
@@ -71,15 +79,27 @@ class SchemaTests(unittest.TestCase):
         enum = B.ACTION_SCHEMA["properties"]["aktion"]["enum"]
         self.assertEqual(set(enum), set(B.ALLOWED_ACTIONS))
         self.assertEqual(len(enum), 6)
-        for k in ("denken", "sagen", "aktion", "richtung_grad", "dauer_s", "ziel", "notiz"):
+        for k in ("denken", "sagen", "aktion", "richtung_grad", "dauer_s", "ziel", "notiz", "merk"):
             self.assertIn(k, B.ACTION_SCHEMA["required"])
+        self.assertEqual(B.ACTION_SCHEMA["properties"]["merk"]["type"], "string")
 
-    def test_system_prompt_mentions_objects_and_rules(self):
+    def test_life_prompt_mentions_role_objects_chat(self):
         for name in W.OBJECT_NAMES:
-            self.assertIn(name, B.SYSTEM_PROMPT)
-        self.assertIn("JSON", B.SYSTEM_PROMPT)
-        self.assertIn("Notizbuch", B.SYSTEM_PROMPT)
+            self.assertIn(name, B.LIFE_SYSTEM_PROMPT)
+        for word in ("JSON", "Notizbuch", "Beobachter", "Langeweile", "merk", "keine Aufgaben"):
+            pass
+        self.assertIn("JSON", B.LIFE_SYSTEM_PROMPT)
+        self.assertIn("Notizbuch", B.LIFE_SYSTEM_PROMPT)
+        self.assertIn("Beobachter", B.LIFE_SYSTEM_PROMPT)
+        self.assertIn("Langeweile", B.LIFE_SYSTEM_PROMPT)
+        self.assertIn("merk", B.LIFE_SYSTEM_PROMPT)
+        self.assertNotIn("Arbeite an der Aufgabe", B.LIFE_SYSTEM_PROMPT)
 
+    def test_reflection_schema_keys(self):
+        for k in ("zusammenfassung", "mag_neu", "mag_nicht_neu", "eigenschaft", "interessen", "vorhaben", "selbstbild"):
+            self.assertIn(k, B.REFLECTION_SCHEMA["required"])
+        self.assertIn("mag", B.REFLECTION_PROMPT)
+        self.assertIn("JSON", B.REFLECTION_PROMPT)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

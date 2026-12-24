@@ -217,56 +217,55 @@ class WeltTests(unittest.TestCase):
 
 
 class ZustandstextTests(unittest.TestCase):
-    def test_state_text_contains_fields(self):
-        w = W.World()
-        s = A.CharState()
-        txt = O.build_state_text(s, w, "Testaufgabe", 1, 40, {"message": "gewartet"}, [], "nichts gesehen")
-        for part in ("Aufgabe: Testaufgabe", "Tick 1/40", "Position: (x=0.00, y=-1.50)",
-                     "Blick: 0° (N)", "geradeaus", "Getragen: nichts", "Notizbuch: nichts gesehen",
-                     "Letzte Aktion: gewartet", "In Greifreichweite: nichts"):
+    SELF = ["Selbstbild: Ich bin neugierig.", "Du bist: neugierig, vorsichtig · magst: Ball · magst nicht: —",
+            "Interessen: — · Vorhaben: —"]
+
+    def _txt(self, hint="", chat=None, mem=None, state=None, world=None, last="gewartet", boredom=None):
+        w = world or W.World()
+        s = state or A.CharState()
+        return O.build_life_state_text(
+            s, w, 7, self.SELF, boredom or "Langeweile: 20/100 — es ist angenehm.",
+            mem if mem is not None else ["[vor 2 Ticks] Ball gegriffen"], chat or [],
+            {"message": last}, ["a: 1.2 m"], "nb", hint)
+
+    def test_life_state_text_contains_fields(self):
+        txt = self._txt()
+        for part in ("Du lebst im Hof. Niemand gibt dir Aufgaben", "Selbstbild: Ich bin neugierig.",
+                     "Du bist: neugierig, vorsichtig", "Tick 7 · Position: (x=0.00, y=-1.50)",
+                     "Blick: 0° (N)", "geradeaus (0°)", "In Greifreichweite: nichts",
+                     "Langeweile: 20/100", "Erinnerung: [vor 2 Ticks] Ball gegriffen",
+                     "Letzte Aktion: gewartet", "Getragen: nichts · Notizbuch: nb"):
             self.assertIn(part, txt)
+        self.assertNotIn("Aufgabe:", txt)
 
-    def test_state_text_stuck_hint(self):
-        w = W.World()
-        txt = O.build_state_text(A.CharState(), w, "T", 3, 40, {"message": "x"}, [], "", "Hinweis: Du steckst fest.")
-        self.assertIn("steckst fest", txt)
+    def test_life_state_text_chat_and_hint(self):
+        txt = self._txt(hint="Hinweis: Du steckst fest.", chat=["Beobachter sagt: „Hallo“"])
+        self.assertIn("Beobachter sagt: „Hallo“", txt)
+        self.assertIn("Hinweis: Du steckst fest.", txt)
 
-    def test_state_text_held_and_recent(self):
+    def test_life_state_text_held_and_obstacle(self):
         w = W.World()
-        w.held = "red_ball"
-        txt = O.build_state_text(A.CharState(), w, "T", 2, 40, {"message": "b"}, ["a: 1.2 m", "b: 0.0 m"], "nb")
-        self.assertIn("Getragen: roter Ball", txt)
-        self.assertIn("b: 0.0 m", txt)
-
-    def test_goal_objects_line(self):
-        w = W.World()
-        s = A.CharState()
-        task = "Finde den roten Ball und lege ihn auf den Tisch."
-        line = O.goal_objects_line(s, w, task)
-        self.assertIn("Im Blickfeld:", line)
-        self.assertIn("roter Ball (Mitte)", line)
-        self.assertIn("Tisch (rechts)", line)
-        # nach Umdrehen (Blick nach Süden) ist nichts mehr im Blickfeld
-        s.yaw = 180.0
-        line2 = O.goal_objects_line(s, w, task)
-        self.assertIn("NICHT im Blickfeld:", line2)
-        self.assertNotIn("Im Blickfeld: roter", line2)
-        # getragener Ball wird nicht als "nicht im Blickfeld" gemeldet
         w.held = "red_ball"
         w.balls["red_ball"]["support"] = "held"
-        line3 = O.goal_objects_line(A.CharState(), w, task)
-        self.assertNotIn("roter Ball", line3)
-        # Aufgaben ohne Objektnamen (beschreiben, freilauf) bekommen keine Zeile
-        self.assertIsNone(O.goal_objects_line(s, w, "Schau dich um und beschreibe, was du siehst."))
+        txt = self._txt(world=w, state=A.CharState(0.0, 11.0, 0.0))
+        self.assertIn("Getragen: roter Ball", txt)
+        self.assertIn("Achtung: vorne Hindernis", txt)
+        w2 = W.World()
+        txt2 = self._txt(world=w2, state=A.CharState(0.6, 0.8, 0.0))
+        self.assertIn("In Greifreichweite: roter Ball", txt2)
 
-    def test_state_text_reach_and_obstacle_warning(self):
+    def test_visible_objects(self):
         w = W.World()
-        s = A.CharState(0.6, 0.8, 0.0)  # 0.8 m vor dem roten Ball
-        txt = O.build_state_text(s, w, "T", 1, 40, {"message": "x"}, [], "")
-        self.assertIn("In Greifreichweite: roter Ball", txt)
-        s2 = A.CharState(0.0, 11.0, 0.0)  # 0.85 m vor der Nordwand
-        txt2 = O.build_state_text(s2, w, "T", 1, 40, {"message": "x"}, [], "")
-        self.assertIn("Achtung: vorne Hindernis", txt2)
+        vis = O.visible_objects(A.CharState(), w)
+        self.assertIn("red_ball", vis)
+        self.assertIn("table", vis)
+        self.assertIn("crate_1", vis)
+        self.assertNotIn("door", vis)          # Tür liegt im Süden, Blick nach Norden
+        self.assertNotIn("tree", vis)          # Baumstamm von der Tischplatte verdeckt (Boden-Raycast)
+        self.assertIn("tree", O.visible_objects(A.CharState(5.0, 2.0, 0.0), w))   # frei davor → sichtbar
+        vis_south = O.visible_objects(A.CharState(0.0, -1.5, 180.0), w)
+        self.assertIn("door", vis_south)
+        self.assertNotIn("red_ball", vis_south)
 
 
 if __name__ == "__main__":
