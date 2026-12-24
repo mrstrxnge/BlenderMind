@@ -42,7 +42,7 @@ struct GameView: NSViewRepresentable {
         v.pointOfView = controller.cameraNode
         v.allowsCameraControl = false
         v.autoenablesDefaultLighting = false
-        v.rendersContinuously = true
+        v.isPlaying = false          // render on demand; SceneController schaltet isPlaying bei Bewegung an
         v.antialiasingMode = .multisampling4X
         v.backgroundColor = NSColor(calibratedRed: 0.55, green: 0.72, blue: 0.95, alpha: 1)
         v.delegate = controller

@@ -1,32 +1,43 @@
 # BlenderMind
 
-Ein kleiner Sprachmodell-Roboter (Qwen3-VL, ≤ 9 B) lebt in einer 3D-Welt in Blender: Er **sieht** die Welt durch seine eigene Kamera, **entscheidet** selbstständig per JSON-Aktion (kein Spieler, kein Skript) und **bewegt** sich frei im Hof — er kann Bälle greifen, auf den Tisch legen und Türen öffnen.
+Ein kleines Sprachmodell (Qwen3-VL, ≤ 9 B) **lebt** als Roboterfigur in einer kleinen 3D-Welt, dem Hof (24 × 24 m). Es sieht die Welt durch seine eigene Kamera, entscheidet in Echtzeit selbst, was es tut (kein Spieler, kein Skript, keine Aufgaben), lernt Vorlieben, Abneigungen und kleine Vorhaben, erinnert sich für immer und redet über Chat mit dir. Du bist der **Beobachter** — und läufst als zweiter Charakter in **First Person** (WASD + Maus) durch den Hof.
 
 Ausgeliefert als **DMG mit macOS-App**: Doppelklick startet alles (Welt, Modell, Schleife) — die App beenden (⌘Q oder Fenster schließen) beendet alles wieder, es bleibt kein Prozess im Hintergrund.
 
 ## Benutzen
 
 1. `BlenderMind-8b.dmg` öffnen, `BlenderMind.app` nach *Programme* ziehen.
-2. App starten. Sie lädt zuerst das Modell („Modell lädt …", 5–30 s), startet dann die Hof-Welt und zeigt links das **Bild aus den Augen des Charakters**, rechts **was er denkt, sagt und tut** (Tick für Tick).
-3. Aufgabe wählen (`Freilauf`, `Beschreiben`, `Roter Ball auf den Tisch`), optional Text ändern, Max-Ticks und Modell (8B/4B, wenn gebündelt) einstellen, **Start**.
-4. **Weltansicht** öffnet ein normales Blender-Fenster mit dem Hof, falls du frei umherschauen willst (nur Zuschauen, steuert nichts).
-5. Beenden: **⌘Q** oder Fenster schließen — der Modell-Server und Blender werden mit beendet.
+2. App starten. Sie lädt das Modell (~5–30 s), startet die Welt und legt los — das Wesen lebt sofort weiter (wo es zuletzt war, mit seinen Erinnerungen und seinem Selbst).
+3. **Du bist der Beobachter (First Person):**
+   - `W A S D` — laufen (relativ zur Blickrichtung, mit Kollision),
+   - **Maus bewegen** — umschauen (Cursor ist versteckt und vom Zeiger entkoppelt),
+   - `Esc` — Maus frei für Buttons/Chat; **Klick ins 3D-Bild** holt den Maus-Blick zurück.
+4. **Overlays** (ein-/ausklappbar über die Leiste unten):
+   - **Bewusstsein** (links oben): POV-Bild des Wesens, Langeweile-Balken, Selbstbild, Eigenschaften, „Mag / Mag nicht", Interessen, Vorhaben, Tick;
+   - **Chat** (rechts): mit dem Wesen reden — es antwortet bei seiner nächsten Entscheidung (2–6 s) und erinnert sich daran;
+   - **Gedanken** (unten): was es dachte, sagte, sich merkte, getan hat;
+   - **Leiste unten:** Start/Stopp · Pause/Weiter · Neu beginnen (archiviert das bisherige Leben als `mind_alt_<ts>/` und startet ein frisches Selbst) · Modell-Picker (wenn mehrere Modelle gebündelt sind) · Status, fps, s/Entscheidung.
+5. Beenden: **⌘Q** oder Fenster schließen — das Wesen speichert noch (Zustand + letzte Reflexion), dann werden Modell-Server und Blender mit beendet.
 
-Die App legt pro Lauf einen Ordner an:
-`~/Library/Application Support/BlenderMind/runs/<zeit>-<aufgabe>/` mit `log.jsonl` (jede Entscheidung), `frames/` (POV-Bilder), `frames_god/` (Übersicht), `meta.json` (Erfolg, Ticks, Latenz).
+Alles, was das Wesen ist, liegt in `~/Library/Application Support/BlenderMind/`:
+`mind/` (`self.json` Persönlichkeit, `memory.jsonl` Erinnerungen, `chat.jsonl` Gespräche, `world.json` Position/Bälle/Langeweile, `chat_in.jsonl` deine Chat-Eingänge) und `runs/<zeit>-leben/` (`log.jsonl`, `live.json`, `frames/tick_XXXX.png`, `current.png`, `observer.json`, `meta.json`, `server.log`, `blender.log`).
 
 ## Wie es funktioniert
 
 ```
-App (SwiftUI) ─ startet/überwacht/beendet ── llama-server (Kindprozess, Modell auf 127.0.0.1)
-      │                └────────────────────── Blender -b (Kindprozess, agent/loop.py)
-      │                                              │
-      └── zeigt current.png + log.jsonl  ◄───────────┘  schreibt pro Tick Bild + Log
+App (SwiftUI + SceneKit) ── startet / überwacht / beendet ──┬─ llama-server (Kindprozess, Modell auf 127.0.0.1)
+   │   First Person: WASD + Maus (SceneKit-Szene aus layout.json)   └─ Blender -b (Kindprozess, agent/live.py)
+   │                                                                    │  Echtzeit-Schleife, POV-Render (EEVEE),
+   ├── liest 10 Hz live.json  ◄─────────────────────────────────────────┤  Entscheidung im Worker-Thread, Playback
+   ├── liest log.jsonl / chat.jsonl / self.json / current.png           │
+   └── schreibt observer.json (deine Position) + chat_in.jsonl + CONTROL┘  schreibt mind/* + live.json + log.jsonl
 ```
 
-**Ein Tick (2–6 s):** POV rendern (448×336, EEVEE ≈ 0,07 s) → Zustandstext bauen (Position, Blick, 5 Boden-Raycasts, Greifreichweite, Notizbuch) → Bild + Text an llama-server → JSON-Aktion (`gehen`, `drehen`, `greifen`, `ablegen`, `oeffnen`, `warten`, Schema-erzwungen) → Kinematik 30 Hz mit Kollision → Log → Erfolgsprädikat prüfen. Erfolg bewertet immer die Welt, nie die Behauptung des Modells.
+**Ein Tick (alle ~3–6 s, die Bewegung läuft dazwischen flüssig in Echtzeit):** POV-Bild rendern → Zustandstext bauen (Selbst, Position/Blick, 5 Boden-Raycasts, Greifreichweite, Beobachter-Zeile, Langeweile, Erinnerungen, Chat) → an llama-server → JSON-Aktion (`gehen`, `drehen`, `greifen`, `ablegen`, `oeffnen`, `warten` + `denken`, `sagen`, `merk`, `notiz`; Schema-erzwungen) → Aktion läuft als Echtzeit-Playback mit Kollision → Ergebnis + Erlebnis in `memory.jsonl` → alle 15 Ticks eine **Reflexion** (das Modell fasst zusammen, was es mag, was es über sich gelernt hat → `self.json`).
 
-Details: `docs/superpowers/specs/2026-12-24-blendermind-design.md` (Spec), `docs/superpowers/plans/2026-12-24-blendermind-plan.md` (Plan), `docs/ACCEPTANCE.md` (Abnahme).
+**Langeweile** ist deterministisch (steigt pro Tick/Warten, sinkt bei neuer Zelle, neuem Objekt, Interaktion, Chat) und steht als Antriebs-Zeile im Zustandstext. Das Wesen „sieht" nur sein POV-Bild plus die Text-Sensoren (wie ein Körpergefühl) — Entfernungen stehen im Text, nicht im Bild.
+
+Details: `docs/superpowers/specs/2026-12-24-leben-design.md` (v2-Spec inkl. Beobachter §9a), `docs/superpowers/specs/2026-12-24-blendermind-design.md` (v1-Spec), `docs/ACCEPTANCE.md` (Abnahme mit Messwerten).
 
 ## Entwicklung
 
@@ -34,53 +45,58 @@ Voraussetzungen: Blender 5.3.1 (`/Applications`), llama.cpp (`llama-server`), Xc
 
 ```bash
 # Tests (ohne LLM)
-python3 -m unittest tests.test_pure tests.test_brain -v          # Geometrie, Aktionen, Validierung
-blender -b world/world.blend -P tests/test_blender.py             # Szene, Render
-python3 -m unittest tests.test_loop_scripted -v                   # Scripted-Episoden in Blender
+python3 -m unittest tests.test_pure tests.test_brain tests.test_mind tests.test_live_pure tests.test_layout -v
+python3 -m unittest tests.test_live_blender -v                    # Blender headless, Fake-Brain, 5 Tests
+blender -b world/world.blend -P tests/test_blender.py             # Szene, Render, Kamera (7 Tests)
 
-# Welt neu bauen (deterministisch)
-blender -b --factory-startup -P world/build_world.py
+# Welt + Layout neu bauen (deterministisch)
+python3 tools/export_layout.py                                    # → world/layout.json (SceneKit + Blender)
+blender -b --factory-startup -P world/build_world.py              # → world/world.blend
 
-# Einzelne Episode im Terminal
+# Lauf im Terminal (headless, echter Server)
 llama-server -m models/qwen3vl-8b-q4.gguf --mmproj models/qwen3vl-8b-mmproj.gguf --port 8099 -ngl 99 -c 8192 --no-warmup &
-blender -b --python-exit-code 1 world/world.blend -P agent/loop.py -- --task-id ball_auf_tisch \
-    --server http://127.0.0.1:8099 --model-label 8b --run-dir runs/demo --godview
-python3 tools/show_episode.py runs/demo
+blender -b --python-exit-code 1 world/world.blend -P agent/live.py -- \
+    --server http://127.0.0.1:8099 --mind-dir runs/mind_demo --run-dir runs/demo --model-label 8b --test-ticks 12
 
-# Benchmark (startet llama-server je Modell selbst)
-python3 tools/benchmark.py --models 8b,4b --tasks freilauf,ball_auf_tisch,beschreiben --runs 3 --out runs/bench
-
-# App bauen → .app (+ DMG, optional nach /Applications)
+# App bauen → BlenderMind.app (+ DMG, optional nach /Applications)
 packaging/build_app.sh 8b --dmg --install
+
+# Abnahme der installierten App: 3× starten → erster Tick → quit → Prozess-Check
+tools/acceptance_app.sh 75
 ```
 
 ### App im Entwicklungsmodus (ohne Bundle)
 
-`BM_RESOURCES=~/Desktop/BlenderMind BM_LLAMA_SERVER=/opt/homebrew/bin/llama-server` setzen und die gebaute App aus `xcodebuild` starten — Blender fällt auf `/Applications/Blender.app` zurück, der Rest kommt aus dem Repo.
+`BM_RESOURCES=~/Desktop/BlenderMind BM_LLAMA_SERVER=/opt/homebrew/bin/llama-server` setzen und die gebaute App aus `xcodebuild` starten — Blender fällt auf `/Applications/Blender.app` zurück, der Rest kommt aus dem Repo. `BM_SNAPSHOT=/tmp/shot.png` schreibt 12 s nach Start einen Snapshot der 3D-Ansicht (+ `.ui.png` des Fensters). `BM_NO_AUTOSTART=1` verhindert den Auto-Start.
 
 ## Aufbau
 
 | Pfad | Zweck |
 |---|---|
-| `agent/worlddata.py` | Objekte, Kollider, `World`-Zustand, Erfolgsprädikate (pure) |
-| `agent/geometry.py` | Raycast, Kreis-Kollision (pure) |
-| `agent/act.py` | Aktionsausführung `gehen/drehen/greifen/ablegen/oeffnen/warten` (pure) |
-| `agent/observe.py` | `build_state_text` (pure) + POV-Render (bpy) |
-| `agent/brain.py` | JSON-Schema, Systemprompt, Validierung, llama-server-Client |
-| `agent/scene.py` | Zustand → Blender-Objekte |
-| `agent/loop.py` | Tick-Schleife, Watchdog, Episode |
-| `agent/log.py` | Log, Meta, Frames, MP4 |
-| `world/build_world.py` | erzeugt `world/world.blend` (Hof) |
-| `app/BlenderMind/` | SwiftUI-Hülle (Engine, Start/Stopp, POV + Log) |
-| `packaging/build_app.sh` | Xcode-Build, Bundling (Blender, llama-server, Modell), Signatur, DMG |
-| `tools/benchmark.py`, `tools/show_episode.py` | Benchmark / Episoden anzeigen |
-| `tests/` | pure Tests, Blender-Tests, Scripted-Loop-Tests |
+| `agent/worlddata.py` | Objekte, Kollider, `World`-Zustand, `freilauf`, `visited_cells`, `describe_objects` (pure) |
+| `agent/geometry.py` | Raycast, Kreis-Kollision, `five_rays` (pure) |
+| `agent/act.py` | Aktionsausführung `gehen/drehen/greifen/ablegen/oeffnen/warten` (pure) + `CharState` |
+| `agent/layout.py` | gemeinsame Welt-Quelle (27 Primitive, Farben, Tür, Char) → `layout.json` + `world.blend` |
+| `agent/mind.py` | Leben-Store: `self.json`, `memory.jsonl`, `world.json`, `chat.jsonl`, Langeweile, Retrieval, Reflektions-Merge |
+| `agent/livecore.py` | `Playback` (Echtzeit-Bewegung), `tick_due`, `ChatGate` (pure) |
+| `agent/observe.py` | `build_life_state_text` (pure), `visible_objects`, POV-Render (bpy) |
+| `agent/brain.py` | JSON-Schema, Leben-Prompt, Reflektions-Prompt, Validierung, llama-server-Client |
+| `agent/scene.py` | Zustand → Blender-Objekte (Char, Bälle, Tür, Beobachter-Kapsel) |
+| `agent/live.py` | Lebens-Schleife (headless, wall clock): Playback, Worker-Thread, Chat, Reflexion, `live.json`, CONTROL, `observer.json` |
+| `agent/log.py` | `log.jsonl`, `meta.json`, `frames/`, `current.png` |
+| `world/build_world.py`, `world/world.blend`, `world/layout.json` | Hof-Szene für Blender + Layout für SceneKit |
+| `app/BlenderMind/Sources/` | `GameScene.swift` (Szene + Beobachter-First-Person), `Engine.swift` (Prozesse/Dateien), `ContentView.swift` (HUD), `BlenderMindApp.swift` |
+| `packaging/build_app.sh` | Xcode-Build, Bundling (Blender, llama-server, Modell, agent/, world/), Signatur, DMG |
+| `tools/` | `export_layout.py`, `show_episode.py`, `inspect_tick.py`, `acceptance_app.sh` |
+| `tests/` | pure Tests, `test_live_pure`, `test_layout`, `test_live_blender`, `test_blender` |
 | `runs/`, `dist/`, `models/` | Lauf-Ergebnisse, Builds, Modellgewichte (gitignored) |
 
 ## Bekannte Grenzen
 
-- **Kein Echtzeit-Anspruch:** ein Tick dauert 2–6 s (Bild-Encoding + Denken + ~120 Tokens Ausgabe auf dem M4 Pro).
-- **Kleine Modelle bleiben unzuverlässig** bei mehrstufigen Aufgaben: Anlaufen und Greifen klappt, das Zielgedächtnis („wo stand der Tisch?") und das Wiederfinden sind die Schwachstellen — genau dafür gibt es Zustandstext (Abstände, Greifreichweite) und Hinweise (Hindernis / Wiederholung).
+- **Keine Echtzeit-Denke:** eine Entscheidung dauert 3–6 s (Bild-Encoding + ~120 Output-Tokens); dazwischen läuft die Bewegung flüssig als Playback.
+- **Kleine Modelle sind begrenzt eigeninitiativ** (pendeln, wiederholen, laufen gegen Hindernisse): Hebel sind Langeweile-Zeile, Selbst/Vorhaben, Erinnerungen, `merk` und die Hinweis-Zeilen; die Abnahme prüft nur, dass das Verhalten vielfältig genug ist und Langeweile wirksam wird.
+- **Beobachter:** kollidiert nur mit der statischen Welt (Wände, Möbel, Baum, geschlossene Tür), nicht mit dem Wesen oder Bällen; kann nichts greifen. Das Wesen „sieht" ihn als orange Kapsel und als Zeile im Zustandstext.
+- **Maus-Blick** braucht ein fokussiertes App-Fenster; `Esc` gibt die Maus frei.
 - **Gatekeeper:** Die App ist nur ad-hoc signiert. Auf diesem Mac (lokal gebaut) startet sie ohne Rückfrage; auf fremden Macs erscheint eine Gatekeeper-Warnung.
-- **MP4s** entstehen nur dort, wo `ffmpeg` installiert ist (Entwicklungs-Mac). Die App selbst braucht kein ffmpeg.
+- **Kontext:** POV-Bild ~400 Tok + Zustand/Selbst/Erinnerungen ~450 Tok → passt in `-c 8192`; `merk` und Chat wachsen nur im Store, nicht im Kontext (Retrieval kappt auf 3 Erinnerungen + 2 Stichwort-Treffer).
 - Modell weitergeben: Qwen3-VL Instruct (Apache 2.0), Blender (GPL) — Weitergabe mit Lizenztexten erlaubt.

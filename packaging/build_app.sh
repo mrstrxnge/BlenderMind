@@ -3,7 +3,7 @@
 # Aufruf: packaging/build_app.sh <8b|4b> [--dmg] [--install]
 set -euo pipefail
 
-MODEL="${1:-8b}"
+MODEL="${1:-35-4b}"
 shift || true
 DO_DMG=0
 DO_INSTALL=0
@@ -16,9 +16,12 @@ for a in "$@"; do
 done
 
 case "$MODEL" in
+  35-4b) M_FILE="qwen35-4b-q4.gguf"; MM_FILE="qwen35-4b-mmproj.gguf"; M_LABEL="Qwen3.5 4B" ;;
+  35-2b) M_FILE="qwen35-2b-q4.gguf"; MM_FILE="qwen35-2b-mmproj.gguf"; M_LABEL="Qwen3.5 2B (Turbo)" ;;
+  lfm3-2b) M_FILE="lfm3vl-2b-q4.gguf"; MM_FILE="lfm3vl-2b-mmproj.gguf"; M_LABEL="LFM3-VL 2B" ;;
   8b) M_FILE="qwen3vl-8b-q4.gguf"; MM_FILE="qwen3vl-8b-mmproj.gguf"; M_LABEL="Qwen3-VL 8B" ;;
   4b) M_FILE="qwen3vl-4b-q4.gguf"; MM_FILE="qwen3vl-4b-mmproj.gguf"; M_LABEL="Qwen3-VL 4B" ;;
-  *) echo "Modell muss 8b oder 4b sein" >&2; exit 2 ;;
+  *) echo "Modell: 35-4b | 35-2b | lfm3-2b | 8b | 4b" >&2; exit 2 ;;
 esac
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

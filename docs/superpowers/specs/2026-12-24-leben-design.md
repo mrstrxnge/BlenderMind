@@ -179,7 +179,7 @@ Kein `Aufgabe:`-Feld mehr; der Spruch „Arbeite an der Aufgabe…" entfällt.
 
 ## 9. App (SwiftUI + SceneKit) — ein Fenster, Game-Look
 
-- **Ein Fenster** „BlenderMind" ist die 3D-Ansicht (`SCNView`, `allowsCameraControl = true`) — der Hof, der Charakter, freie Maus-Kamera. Kein Blender-Fenster, kein Blender-UI.
+- **Ein Fenster** „BlenderMind" ist die 3D-Ansicht (`SCNView`) in der **First-Person-Perspektive des Beobachters** (Kamera = Augen des Beobachter-Charakters, Augenhöhe 1,6 m) — der Hof, das Wesen, die Bälle. Kein Blender-Fenster, kein Blender-UI. (Details: §9a.)
 - **Schlanke Overlays** über der Szene (ein-/ausklappbar, klein gehalten):
   - oben links **Selbst-Panel**: Langeweile-Balken (0–100), Eigenschaften, mag / mag nicht, Interessen, Vorhaben, Selbstbild, kleines POV-Bild (120 px, das, was der Charakter gerade sieht);
   - unten links die **letzte Denk-Zeile** (`💭 …`) und die letzte Aktion;
@@ -191,6 +191,16 @@ Kein `Aufgabe:`-Feld mehr; der Spruch „Arbeite an der Aufgabe…" entfällt.
 - **Server-Watchdog:** stirbt `llama-server` unerwartet, startet die App ihn neu (max. 3× in Folge, 2 s Abstand) und vermerkt es in `server.log`/Statuszeile; `live.py` wartet bei HTTP-Fehlern bis 20 s auf `/health` und macht dann mit dem nächsten Tick weiter (Episode läuft nicht ab).
 - **Chat senden:** Zeile an `chat_in.jsonl`; die eigene Nachricht erscheint sofort im Verlauf (grau), die Antwort, sobald `chat.jsonl` sie enthält (Timer 0,5 s).
 - Kein Aufgaben-Picker, kein „Weltansicht"-Knopf, keine Max-Ticks mehr.
+
+### 9a. Beobachter-Charakter (First Person, WASD)
+
+- Der Beobachter ist ein **zweiter Charakter** im Hof (orangene Figur, Kapsel 1,7 m); in der App ist er die **First-Person-Kamera**: Position `playerPos` (Blender-Koordinaten, Start (2, −7)), Blick `camYaw` (0 = N), `camPitch` (−5°), Sichtfeld 75° horizontal.
+- **Kamera-Rig (kein Roll):** `camYawNode` (Position = Augenhöhe, Rotation nur um Y) → `camPitchNode` (Rotation nur um X) → Kamera. Yaw/Pitch niemals per `look(at:)` — so bleibt der Horizont immer gerade.
+- **Steuerung:** `W/A/S/D` laufen (2,8 m/s) relativ zur Blickrichtung; Kreis-Kollision (r = 0,3 m) gegen Wände, Kammer, Tisch, Kisten, Baumstamm und die geschlossene Tür (Tür offen = durchgehbar); Achsen-Slide bei blockierter Diagonalen. Gemeinsame Kollisionsobjekte kommen aus `layout.json` (`primitives` + `dynamic.door`).
+- **Maus-Blick (Apple-Referenz Game-Porting-Toolkit `mouse-and-cursor.md`, „Cursor Confinement"):** `mouseMoved`-Events liefern `deltaX/deltaY` → Yaw/Pitch (`lookSensitivity` 0,15°/pt), Pitch geklemmt auf ±75°. Beim Eintritt in den Maus-Blick: Cursorposition merken, `CGAssociateMouseAndMouseCursorPosition(0)`, `CGDisplayHideCursor(kCGDirectMainDisplay)`, Cursor in die Fenstermitte warpen. Beim Verlassen: `CGAssociateMouseAndMouseCursorPosition(1)`, Cursor zurückwarpen, `CGDisplayShowCursor`.
+- **Maus-Blick an/aus:** automatisch an, wenn die App aktiv wird (Fenster key, kein Textfeld); Klick ins 3D-Bild aktiviert ihn wieder; **Esc** gibt die Maus frei (für Buttons/Chat); Fokusverlust (App inaktiv, Fenster nicht key, Chat-Textfeld) beendet ihn und räumt auf. `NSEvent`-lokaler Monitor fängt WASD + Esc ab; `window.acceptsMouseMovedEvents = true`.
+- **Das Wesen sieht den Beobachter:** Die App schreibt `observer.json` (`x`, `y`, `yaw`, `t`; Herzschlag ≤ 2 s, bei Bewegung sofort) in den Run-Ordner. `live.py` liest sie (frisch ≤ 10 s), setzt die orange Kapsel (`scene.set_observer`, im POV-Render sichtbar) und schreibt eine deterministische Zustandszeile: `Beobachter (zweiter Charakter, orange): 2.4 m schräg rechts.` (Sektoren vor dir / schräg rechts|links / rechts|links / schräg hinter dir rechts|links / hinter dir). Der Systemprompt erklärt dem Wesen, wer der Beobachter ist. Keine Kollision zwischen Wesen und Beobachter (sie laufen durcheinander hindurch).
+- **Hinweiszeile in der Leiste:** „WASD laufen · Maus umschauen · Esc Maus frei".
 
 ## 10. Tests (headless, ohne echtes LLM)
 
@@ -210,6 +220,7 @@ Kein `Aufgabe:`-Feld mehr; der Spruch „Arbeite an der Aufgabe…" entfällt.
   Prozess beendet sich nach `--test-ticks 4`. **Restart-Test:** zweiter Lauf mit demselben
   `--mind-dir` setzt bei Tick 5 fort und an der gespeicherten Position; Chat-Nachricht in
   `chat_in.jsonl` vor Start → Zustandstext des ersten Ticks enthält „Beobachter sagt".
+- **Beobachter (`tests/test_pure.py`, `tests/test_live_blender.py`):** `build_life_state_text(observer_line=…)` hängt die Zeile zwischen Greifreichweite und Langeweile ein (und nur dann); `--fake-brain`-Lauf mit `observer.json` (Position 1,5 m voraus) → Zustandstext Tick 1 enthält „Beobachter (zweiter Charakter, orange): 1.5 m vor dir.", keine Blender-Fehler beim Anlegen der Figur.
 - **Layout-Export (`tests/test_layout.py`):** `layout.json` (aus `worlddata.py` erzeugt) enthält genau Boden, 4 Wände + Kammer, Tür, Tisch, 2 Kisten, Baum, 2 Bälle, Charakter mit den Werten aus `worlddata` (Namen, Positionen, Maße) — das Game-Fenster baut dieselbe Welt wie `world.blend`.
 - **Abnahme v2 (alle Punkte):**
   1. Doppelklick auf `/Applications/BlenderMind.app`: **ein** App-Fenster mit der 3D-Ansicht des Hofs (kein Blender-Fenster), erster Tick ≤ 60 s, Charakter sichtbar in Bewegung; Maus-Orbit/Zoom/Pan funktioniert (Stichprobe).
@@ -230,6 +241,10 @@ Kein `Aufgabe:`-Feld mehr; der Spruch „Arbeite an der Aufgabe…" entfällt.
      leer, 3× reproduziert (Blender läuft headless, es gibt kein Blender-Fenster).
   9. DMG: `BlenderMind-8b.dmg` gebaut, App in `/Applications` ad-hoc signiert und startet;
      „Neu beginnen" archiviert `mind/`.
+  10. Beobachter: First-Person-Sicht (Augenhöhe, gerader Horizont); WASD bewegt frei mit Kollision;
+      Maus-Bewegung schaut um ohne Klicken (Cursor versteckt, keine Schräglage); Esc gibt die Maus
+      frei; `observer.json` im Run-Ordner; das Wesen bekommt die Zeile „Beobachter (zweiter
+      Charakter, orange): …" in den Zustandstext und sieht die orange Figur im POV-Frame.
 
 ## 11. Meilensteine
 
@@ -246,6 +261,6 @@ Kein `Aufgabe:`-Feld mehr; der Spruch „Arbeite an der Aufgabe…" entfällt.
 - **Eigeninitiative eines 8B-Modells** ist begrenzt (pendeln, wiederholen): Hebel sind Langeweile-Zeile, Selbst-Vorhaben, Erinnerungen, `merk`, v1-Hinweise; keine Garantie auf „Entdeckergeist". Abnahme prüft nur, dass Verhalten vielfältig genug und Langeweile wirksam sichtbar ist.
 - **llama-server-Absturz** (im v1-Benchmark einmal passiert): App-Watchdog startet neu; `live.py` wartet bis 20 s auf `/health` und überspringt den Tick, statt abzubrechen.
 - **Zwei Renderer** (Blender-EEVEE fürs Auge, SceneKit für den Beobachter) sehen leicht unterschiedlich aus (Licht, Farben): beide bauen auf denselben `worlddata`-Werten auf, müssen aber nicht pixelgleich sein. `world.blend` wird fürs Auge weiterverwendet; `layout.json` wird per Skript aus `worlddata` erzeugt (Test prüft die Objektliste).
-- **SceneKit-Kamera:** `allowsCameraControl` = Standard-Orbit/Zoom/Pan (kein WASD-Fliegen). Fürs Zuschauen reicht das; WASD wäre eine spätere Erweiterung.
+- **Beobachter-Charakter:** läuft nur in der App-Seite (SceneKit, Kollision aus `layout.json`); das Wesen kollidiert nicht mit ihm, und er kann keine Bälle greifen/Türen öffnen. Sein Bild in Blender ist ein einfacher Ersatz-Körper (Kapsel). Maus-Blick braucht ein fokussiertes App-Fenster; ohne Maus (Trackpad) funktioniert er genauso über `deltaX/deltaY`.
 - **Kontext:** Bild ~400 Tok + Zustand/Selbst/Erinnerungen ~450 Tok → ~900–1200 Prompt-Tok, passt in `-c 8192`. `merk` + Chat wachsen nur im Store, nicht im Kontext (Retrieval kappt).
 - **„Bewusstsein":** wird hier als persistenter Selbst- und Gedächtniszustand verstanden, der das Verhalten prägt — mehr behauptet die Spec nicht.

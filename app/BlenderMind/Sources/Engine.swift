@@ -208,6 +208,7 @@ final class Engine: ObservableObject {
             "-m", resourceURL("models/\(model.model)").path,
             "--mmproj", resourceURL("models/\(model.mmproj)").path,
             "--port", "\(port)", "-ngl", "99", "-c", "8192", "--no-warmup", "--host", "127.0.0.1",
+            "-np", "2", "--cache-reuse", "256", "--reasoning", "off",
         ]
         p.standardOutput = fh
         p.standardError = fh

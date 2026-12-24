@@ -111,6 +111,10 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
     private let lookSensitivity = 0.15
     private(set) var lookMode = false // Maus-Blick aktiv (Cursor unsichtbar + entkoppelt)
     private var savedCursor = CGPoint.zero
+    // Render-Bedarf: nur zeichnen, wenn sich etwas bewegt (das Wesen läuft oder der Spieler tippt/schaut)
+    // → SceneKit verbrennt nicht permanent GPU, llama-server bekommt die volle Metal-Leistung.
+    private var beingActiveUntil = 0.0
+    private var recentInputUntil = 0.0
     private var pressedKeys = Set<String>()
     private var keyMonitor: Any?
     private var moveTimer: Timer?
@@ -309,6 +313,7 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
 
     /// Maus-Bewegung (ohne Klicken, Cursor ist entkoppelt): rechts = Blick nach rechts, oben = hoch.
     func look(dx: Double, dy: Double) {
+        recentInputUntil = Date().timeIntervalSince1970 + 0.3
         camYaw += dx * lookSensitivity
         if camYaw > 180 { camYaw -= 360 }
         if camYaw < -180 { camYaw += 360 }
@@ -405,6 +410,7 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
         if pressedKeys.contains("d") { s += 1 }
         if pressedKeys.contains("a") { s -= 1 }
         if f != 0 || s != 0 {
+            recentInputUntil = Date().timeIntervalSince1970 + 0.3
             // Blickrichtung des Beobachters auf dem Boden (Blender-Koordinaten x ost, y nord)
             let rad = camYaw * .pi / 180.0
             let fx = sin(rad), fy = cos(rad)     // vorwärts (wobei die Kamera schaut)
@@ -431,12 +437,20 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
         playerNode.position = SCNVector3(playerPos.x, 0, -playerPos.y)
         playerNode.eulerAngles.y = CGFloat(-playerYaw * .pi / 180.0)
         updateCamera()
+        // isPlaying nur an, solange Bewegung läuft (Wesen unterwegs oder Eingabe frisch)
+        if let v = view {
+            let needed = Date().timeIntervalSince1970 < max(beingActiveUntil, recentInputUntil)
+            if v.isPlaying != needed { v.isPlaying = needed }
+        }
     }
 
     // MARK: - Live-Zustand übernehmen
 
     /// Live-Zustand in die Szene übernehmen (0,1 s Überblendung → flüssige Bewegung).
     func apply(_ live: LiveState) {
+        if let end = live.aktion_bis, end > 0, (live.pause ?? false) == false {
+            beingActiveUntil = max(beingActiveUntil, end + 0.4)   // Aktion läuft noch: Szene soll rendern
+        }
         SCNTransaction.begin()
         SCNTransaction.animationDuration = 0.12
         charNode.position = SCNVector3(CGFloat(live.x), 0, CGFloat(-live.y))
