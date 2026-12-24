@@ -236,6 +236,23 @@ for _o in [ground] + obstacles:
                        "r": round(_r, 2), "h": round(_dz, 2)})
 for _obj, _idx in _exported.items():
     _obj_items[_idx]["parent_id"] = _exported.get(_obj.parent)
+# Persist IDs in the generated blend. Linked read-only meshes retain a name fallback.
+import uuid
+_ids = {}
+_used = set()
+for _mesh in sorted(_exported, key=lambda obj: obj.name_full):
+    _uid = str(_mesh.get("bm_uuid") or uuid.uuid5(uuid.NAMESPACE_URL, "blendermind/"+_mesh.name_full))
+    if _uid in _used:
+        _uid = str(uuid.uuid5(uuid.NAMESPACE_URL, _uid+"/"+_mesh.name_full))
+    if _mesh.library is None:
+        _mesh["bm_uuid"] = _uid
+    _used.add(_uid)
+    _ids[_mesh] = _uid
+for _mesh, _index in _exported.items():
+    _obj_items[_index].update(uuid=_ids[_mesh], parent_uuid=_ids.get(_mesh.parent),
+                         z=round(_mesh.matrix_world.translation.z, 3),
+                         rotation=[round(a, 4) for a in _mesh.matrix_world.to_quaternion()],
+                         size=[round(a, 3) for a in _mesh.dimensions])
 _obj_items.sort(key=lambda d: (d["name"].lower(), d["x"], d["y"]))
 with open(OUT_OBJEKTE, "w", encoding="utf-8") as f:
     json.dump(_obj_items, f, ensure_ascii=False, separators=(",", ":"))

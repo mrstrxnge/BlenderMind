@@ -190,6 +190,22 @@ struct ContentView: View {
                     }
                 }
             }
+            if let life = engine.reading {
+                DisclosureGroup("Mind Inspector") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        row("Zustand", life.sleep ? "Schlaf" : "Wach")
+                        row("Fokus", life.focusName ?? "–")
+                        row("Stimmung", String(format: "%+.2f", life.mood))
+                        row("Aktivierung", String(format: "%.0f %%", life.arousal * 100))
+                        row("Selbstvertrauen", String(format: "%.0f %%", life.confidence * 100))
+                        row("Ereignisse", String(life.events))
+                        ForEach(engine.decisionScores.keys.sorted(), id: \.self) { key in
+                            row(key == "rest" ? "Ruhe" : "Erkunden",
+                                String(format: "%.2f", engine.decisionScores[key] ?? 0))
+                        }
+                    }
+                }
+            }
             if let s = engine.selfData {
                 Text(s.selbstbild).font(.callout).italic().fixedSize(horizontal: false, vertical: true)
                 row("Eigenschaften", s.eigenschaften.isEmpty ? "—" : s.eigenschaften.joined(separator: ", "))

@@ -32,6 +32,16 @@ def _apply():
     if cr is not None and being:
         cr.location = (float(being.get("x", 0.0)), float(being.get("y", 0.0)), float(being.get("z", 0.0) or 0.0))
         cr.rotation_euler = (0.0, 0.0, -math.radians(float(being.get("yaw", 0.0))))
+        body = d.get("body") or {}
+        cr.rotation_euler.x = body.get("lean",0.)
+        cr.rotation_euler.y = body.get("sway",0.)
+        for side in ("L","R"):
+            if not all(side+k in body for k in "xyz"):
+                continue
+            target = bpy.data.objects.get("bm_foot_"+side)
+            if target is not None and target.parent is None:
+                target.location = tuple(body[side+k] for k in "xyz")
+                target.location.z += target.get("ankle_height",.08)
     if orr is not None and obs:
         orr.location = (float(obs.get("x", 0.0)), float(obs.get("y", 0.0)), float(obs.get("z", 0.0) or 0.0))
         orr.rotation_euler = (0.0, 0.0, -math.radians(float(obs.get("yaw", 0.0))))

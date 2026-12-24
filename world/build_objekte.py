@@ -47,6 +47,23 @@ for o in sc.objects:
                   "r": round(r, 2), "h": round(dz, 2)})
 for obj, index in exported.items():
     items[index]["parent_id"] = exported.get(obj.parent)
+# Persist IDs in the generated blend. Linked read-only meshes retain a name fallback.
+import uuid
+_ids = {}
+_used = set()
+for _mesh in sorted(exported, key=lambda obj: obj.name_full):
+    _uid = str(_mesh.get("bm_uuid") or uuid.uuid5(uuid.NAMESPACE_URL, "blendermind/"+_mesh.name_full))
+    if _uid in _used:
+        _uid = str(uuid.uuid5(uuid.NAMESPACE_URL, _uid+"/"+_mesh.name_full))
+    if _mesh.library is None:
+        _mesh["bm_uuid"] = _uid
+    _used.add(_uid)
+    _ids[_mesh] = _uid
+for _mesh, _index in exported.items():
+    items[_index].update(uuid=_ids[_mesh], parent_uuid=_ids.get(_mesh.parent),
+                         z=round(_mesh.matrix_world.translation.z, 3),
+                         rotation=[round(a, 4) for a in _mesh.matrix_world.to_quaternion()],
+                         size=[round(a, 3) for a in _mesh.dimensions])
 items.sort(key=lambda d: (d["name"].lower(), d["x"], d["y"]))
 os.makedirs(os.path.dirname(os.path.abspath(OUT)), exist_ok=True)
 with open(OUT, "w", encoding="utf-8") as f:

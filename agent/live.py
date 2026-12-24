@@ -14,7 +14,6 @@ import os
 import queue
 import re
 import sys
-import threading
 import time
 import traceback
 import urllib.request
@@ -24,6 +23,7 @@ ROOT = os.path.dirname(HERE)
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+from agent import decision, perception, executive, planning
 from agent import autonomy as AU  # noqa: E402
 from agent import act as A        # noqa: E402
 from agent import brain as B      # noqa: E402
@@ -53,6 +53,9 @@ def parse_args(argv):
     p.add_argument("--handoff-every", type=int, default=100)
     p.add_argument("--intents", action="store_true", help="Zusätzlich explore/rest für freie Modellzüge anbieten")
     p.add_argument("--no-autopilot", action="store_true", help="Autopilot/Leerlauf-Modus aus (Tests)")
+    p.add_argument("--mind-python", help="Python für optionalen separaten Kognitionsprozess")
+    p.add_argument("--offline-rest", action="store_true")
+    p.add_argument("--background", action="store_true", help="Autonomer Lauf ohne POV und Modell")
     return p.parse_args(argv)
 
 
@@ -94,8 +97,10 @@ class FakeBrain:
     """Antwortet aus einer Datei (ohne LLM) — für Tests und Trockenläufe."""
 
     def __init__(self, path):
-        with open(path, encoding="utf-8") as f:
-            blob = json.load(f)
+        blob = {}
+        if path:
+            with open(path, encoding="utf-8") as f:
+                blob = json.load(f)
         self.actions = blob.get("actions", [])
         self.reflection = blob.get("reflection") or {
             "zusammenfassung": "Test-Reflexion.", "mag_neu": [], "mag_nicht_neu": [], "eigenschaft": "",
@@ -124,9 +129,15 @@ class FakeBrain:
         return dict(self.reflection)
 
 
-def _decide_worker(brain, frame, state_text, q, fast=False, intents=False):
+def _decide_worker(brain, frame, state_text, q, fast=False, intents=False, deadline=None):
     try:
+        if deadline and time.time() > deadline:
+            q.put({"expired": True})
+            return
         dec = brain.decide(frame, state_text, "", fast=fast, intents=intents)
+        if deadline and time.time() > deadline:
+            q.put({"expired": True})
+            return
         q.put({"state_text": state_text, **dec})
     except Exception as e:  # noqa: BLE001
         q.put({"state_text": state_text, "error": f"{type(e).__name__}: {e}"})
@@ -248,6 +259,7 @@ def main(argv):
         live_log.write(json.dumps(d, ensure_ascii=False) + "\n")
         live_log.flush()
 
+    engine = scheduler = None
     try:
         mind = M.MindStore(args.mind_dir)
         cm = CM.ContextMemory(mind)
@@ -260,10 +272,11 @@ def main(argv):
         else:
             tick = 0
         boredom = float(mind.boredom)
-        S.ensure_observer()
+        if not args.background:
+            S.ensure_observer()
         obs = None
         obs_read_at = -1e9
-        if args.fake_brain:
+        if args.background or args.fake_brain:
             brain = FakeBrain(args.fake_brain)
         else:
             if not args.server:
@@ -305,10 +318,32 @@ def main(argv):
         current_action = ""
         # --- Pino-Prinzip: Bedürfnisse, Plan-Warteschlange, Autopilot ---
         needs = P.Needs(mind.needs_data())
+        db = os.path.join(mind.dir, "life.sqlite")
+        engine = (decision.Remote(args.mind_python, db, W.NAME) if args.mind_python
+                  else decision.Mind(db, W.NAME))
+        saved = engine.call("restore")
+        if (saved["last_tick"] or 0) > tick:
+            tick = saved["last_tick"]
+            state.x, state.y, state.yaw = saved["pose"]
+            needs = P.Needs(saved["last_needs"])
+        scheduler = executive.Scheduler()
+        if args.offline_rest:
+            elapsed = engine.call("offline", now=time.time())
+            needs.step(elapsed, akt="warten")
+        eyes = perception.Eyes(W.OBJECTS, W.all_colliders())
+        known = engine.call("known")
+        summary = engine.call("inspect")
+        summary["question"] = None  # never resume motion directly after restart
+        pending_messages = []
+        scores = {}
+        last_scores = {}
+        elapsed = 0.
+        cancelled = False
         skills = mind.skills_data()
         plan_queue = []
         task = None          # Kommando-Aufgabe vom Beobachter (kommen/folgen/warten/geh_zu)
         pilot = AU.Pilot()
+        pilot.completed.update(W.cell_of(*xy) for xy in engine.call("completed"))
         stale_decision = False
         active_from = active_until = 0.0
 
@@ -331,11 +366,13 @@ def main(argv):
             mind.world = {"tick": tick, "boredom": boredom}
 
         def write_live(now):
-            dx, dy, dyaw = playback.lookahead(now)
+            dx, dy, dyaw = playback.visual_pose(now)
             write_atomic(live_path, {
                 "tick": tick, "x": round(dx, 3), "y": round(dy, 3), "yaw": round(dyaw, 1),
                 "boredom": boredom, "aktion": current_action,
                 "aktion_bis": round(playback.end_t, 2) if playback.busy else 0,
+                "mind": summary, "scores": last_scores,
+                "body": playback.body(now, needs.v["muedigkeit"], summary["arousal"]),
                 "pause": paused, "ts": round(now, 2),
             })
 
@@ -453,6 +490,7 @@ def main(argv):
             iters += 1
 
             if not paused:
+                elapsed += max(0, now-last_needs_t)
                 P.advance(needs, last_needs_t, now, last_akt, active_from, active_until)
                 last_needs_t = now
 
@@ -501,7 +539,10 @@ def main(argv):
                     _txt = str(_raw_msg).strip()[:500]
                     if not _txt:
                         continue
+                    pending_messages.append(["observer", _txt])
                     _cmd = KM.parse_command(_txt)
+                    if _cmd:
+                        cancelled = True
                     if _cmd is not None:
                         mind.add_chat("beobachter", _txt)
                         mind.add_memory("gespraech", "Beobachter: " + _txt, tick)
@@ -526,7 +567,7 @@ def main(argv):
             try:
                 item = result_q.get_nowait()
                 inflight = False
-                if stale_decision:
+                if stale_decision or item.get("expired"):
                     stale_decision = False
                     continue
                 llm_fehler = None
@@ -635,24 +676,48 @@ def main(argv):
                 if source in ("queue", "kommando", "autopilot"):
                     entry["render_ms"] = 0.0
                 entry.update(auto_log)
+                if item.get("check"):
+                    entry.update(check=item["check"],render_ms=0.,stufe="skip")
+                pose = [state.x, state.y, state.yaw]
+                check = item.get("check")
+                if check and check["kind"] == "inspect":
+                    known[check["key"]]["checking"] = True
+                seen, missing = eyes.scan(pose, known) if W.OBJECTS_READY else ({},[])
+                if check:
+                    known[check["key"]].pop("checking",None)
+                known.update(seen)
+                for key in missing:
+                    known[key]["missing"] = True
+                event = dict(type="step", tick=tick, dt=elapsed, pose=pose, action=akt,
+                             source=source, status=auto_log.get("auto_result"),
+                             target=auto_log.get("auto_goal_xy"), check=check, needs=needs.to_dict(),
+                             seen=seen, missing=missing, messages=list(pending_messages),
+                             cancel=cancelled, new=new_cell, raw=raw, scores=scores)
+                summary = engine.call("sense", event=event)
+                pending_messages.clear()
+                cancelled = False
+                elapsed = 0.
+                summary["focusName"] = known.get(summary["focus"], {}).get("name")
+                last_scores = scores
+                entry.update(mind=summary, scores=scores)
+                scores = {}
                 logger.log_tick(entry)
                 save_world_now()
                 evt({"evt": "tick", "tick": tick, "aktion": akt, "render_ms": entry["render_ms"],
                      "decide_s": lat, "boredom": boredom, "collided": bool(res.get("collided"))})
 
                 # Reflexion fällig?
-                if ticks_since_reflect >= max(1, args.reflect_every) and not refl_inflight:
+                if not args.background and ticks_since_reflect >= max(1, args.reflect_every) and not refl_inflight:
                     refl_inflight = True
-                    threading.Thread(target=_reflect_worker,
-                                     args=(brain, build_reflection_input(mind, tick, boredom, recent_ticks), refl_q),
-                                     daemon=True).start()
+                    scheduler.submit(20, _reflect_worker, brain,
+                                     build_reflection_input(mind, tick, boredom, recent_ticks), refl_q)
 
                 # Handoff + Konsolidierung fällig?
-                if ticks_since_handoff >= max(1, args.handoff_every) and not mem_inflight:
+                if not args.background and ticks_since_handoff >= max(1, args.handoff_every) and not mem_inflight:
                     mem_inflight = True
                     mem_text, mem_pending_ids = CM.build_memory_input(
                         mind, cm, tick, since_handoff, boredom, pos=(state.x, state.y))
-                    threading.Thread(target=_memory_worker, args=(brain, mem_text, mem_q), daemon=True).start()
+                    scheduler.submit(15, _memory_worker, brain, mem_text, mem_q)
                 if tick % CM.CONSOLIDATE_TICKS == 0:
                     try:
                         cm.consolidate(tick)
@@ -707,7 +772,7 @@ def main(argv):
                 if new_msgs and not gate.pending and not gate.force and task is None:
                     due = False
                 if due and not (gate.pending or gate.force or plan_queue):
-                    if task is None and now < pilot.rest_until:
+                    if task is None and (now < pilot.rest_until or (args.background and now < active_until)):
                         due = False
                     elif task and task["typ"] == "warten" and last_akt == "warten" and now < active_until:
                         due = False
@@ -727,16 +792,42 @@ def main(argv):
                             auto_item = {"action": dict(mv, denken="", sagen="", notiz="", merk="", plan=[]),
                                          "warnings": [], "raw": "", "latency_s": 0.0, "prompt_tokens": 0,
                                          "out_tokens": 0, "tok_per_s": 0.0, "state_text": "", "source": "queue"}
+                        if (auto_item is None and summary.get("question") and not cancelled
+                                and not args.no_autopilot and ticks_run and pilot.goal is None
+                                and needs.v["muedigkeit"] < .8 and pilot.still < 25):
+                            move, check = planning.next_action(summary["question"],
+                                (state.x,state.y,state.yaw),W.nav_grid(),W.cell_of,pilot.excluded)
+                            auto_item = dict(action=move,check=check,warnings=[],raw="",latency_s=0.,
+                                             prompt_tokens=0,out_tokens=0,tok_per_s=0.,
+                                             state_text="",source="investigation")
                         if auto_item is None:
                             if (args.no_autopilot or not ticks_run or boredom >= 70
                                     or last_new_objs or pilot.still >= 25):
                                 pilot.cancel()
                             else:
-                                move = pilot.select(needs.v, candidate, mind.explore_bonus)
+                                goal = candidate() if pilot.goal is None else None
+                                scores = engine.call("predict", needs=needs.v, goal=goal)
+                                weights = dict(needs.v, ruhe=scores["rest"])
+                                if goal:
+                                    weights["neugier"] = scores["explore"]+.02*goal[2]
+                                move = pilot.select(weights, lambda: goal, mind.explore_bonus)
+                                if pilot.goal is None or goal:
+                                    scores["rest"] -= .1*min(pilot.repeats,3)
+                                    if goal:
+                                        scores["explore"] += mind.explore_bonus
+                                else:
+                                    scores = {}
                                 if move:
                                     auto_item = dict(action=move, warnings=[], raw="", latency_s=0.0,
                                                      prompt_tokens=0, out_tokens=0, tok_per_s=0.0,
                                                      state_text="", source="autopilot")
+                    if args.background and auto_item is None:
+                        a = AU.action()
+                        if chat_open:
+                            a["sagen"] = "Im Hintergrund ist das Sprachmodell ausgeschaltet."
+                        auto_item = dict(action=a, warnings=[], raw="", latency_s=0.,
+                                         prompt_tokens=0, out_tokens=0, tok_per_s=0.,
+                                         state_text="", source="background")
                     if auto_item is not None:
                         result_q.put(auto_item)
                         last_tick_start = now
@@ -803,9 +894,16 @@ def main(argv):
                         last_tick_start = now
                         inflight = True
                         evt({"evt": "klassifiziert", "tick": tick_no, "stufe": stufe, "rut": rut["rut"], "heartbeat": heartbeat})
-                        threading.Thread(target=_decide_worker, args=(brain, frame, state_text, result_q, stufe == "fast",
-                                                                        args.intents and not chat_open),
-                                         daemon=True).start()
+                        focus = known.get(summary["focus"], {}).get("name", "")
+                        if summary.get("changes"):
+                            notices = [(known[k]["name"][:40],kind) for k,kind in summary["changes"] if kind!="noticed"]
+                            if notices:
+                                state_text += "\nGemessene Kartenänderungen: "+repr(notices[:3])
+                        state_text += ("\nSimulation: Stimmung %.2f, Aktivierung %.2f, Fokus %r."
+                                       % (summary["mood"], summary["arousal"], focus[:60]))
+                        scheduler.submit(100 if chat_open else 85, _decide_worker,
+                                         brain, frame, state_text, result_q, stufe == "fast",
+                                         args.intents and not chat_open, time.time()+55.)
 
             # --- Anzeige/Live-Zustand ---
             if now - last_live_write >= 0.1:
@@ -823,8 +921,10 @@ def main(argv):
             time.sleep(1.0 / LOOP_HZ)
 
         mind.save_needs(needs.v)
+        scheduler.close()
+        scheduler = None
         # --- Abschluss (stop): erst Handoff, dann Reflexion — seriell (GPU: parallel wäre langsamer) ---
-        if ticks_since_handoff > 0:
+        if not args.background and ticks_since_handoff > 0:
             cm.fallback_handoff(since_handoff, tick, (state.x, state.y))   # Not-Handoff schreiben, gleich ggf. überschreiben
             try:
                 mt, id_map = CM.build_memory_input(mind, cm, tick, since_handoff, boredom, pos=(state.x, state.y))
@@ -836,7 +936,7 @@ def main(argv):
                 evt({"evt": "handoff", "tick": tick, "final": True, "consolidate": cstats, "llm": applied})
             except Exception as e:  # noqa: BLE001
                 evt({"evt": "handoff_fehler", "error": f"{type(e).__name__}: {e}"[:200]})
-        if ticks_since_reflect > 0:
+        if not args.background and ticks_since_reflect > 0:
             try:
                 res_ref = brain.reflect(build_reflection_input(mind, tick, boredom, recent_ticks))
                 mind.merge_reflection(res_ref, tick)
@@ -871,6 +971,11 @@ def main(argv):
         except Exception:  # noqa: BLE001
             pass
         return 1
+    finally:
+        if scheduler:
+            scheduler.close()
+        if engine:
+            engine.call("close")
 
 
 if __name__ == "__main__":

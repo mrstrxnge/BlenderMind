@@ -52,6 +52,7 @@ class Pilot:
     """Nur für die aktuelle Welt und Sitzung. Auftrag und Plan bleiben separat."""
     def __init__(self):
         self.excluded = {}
+        self.completed = set()
         self.still = self.repeats = 0
         self.cancel()
 
@@ -62,7 +63,7 @@ class Pilot:
 
     def candidate(self, nav, state, world, cell_of, tick):
         self.excluded = {c: end for c, end in self.excluded.items() if end > tick}
-        return pick_goal(nav, state.x, state.y, world.visited_cells, cell_of, self.excluded)
+        return pick_goal(nav, state.x, state.y, world.visited_cells, cell_of, self.completed.union(self.excluded))
 
     def select(self, v, candidate, bonus):
         if self.goal is None:
@@ -91,6 +92,7 @@ class Pilot:
             self.repeats = 0
             self.moves += 1
             if result.get("arrived"):
+                self.completed.add(cell_of(*goal))
                 status = "arrived"
                 self.cancel()
             else:

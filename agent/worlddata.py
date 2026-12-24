@@ -32,8 +32,10 @@ def load_objects(path):
 
 try:
     OBJECTS = load_objects(_OBJ_PATH)
+    OBJECTS_READY = True
 except Exception:  # noqa: BLE001
     OBJECTS = []
+    OBJECTS_READY = False
 
 _NAV = None
 
@@ -110,9 +112,17 @@ def box_colliders(world=None):
     return [("box", b[0], b[2], b[1], b[3]) for b in BLOCKERS]
 
 
+_INDEX = None
+_INDEX_SOURCE = None
+
+
 def all_colliders(world=None):
+    global _INDEX, _INDEX_SOURCE
     from . import geometry as G
-    return G.ColliderIndex(box_colliders())
+    if BLOCKERS is not _INDEX_SOURCE or not isinstance(BLOCKERS, tuple):
+        _INDEX = G.ColliderIndex(box_colliders())
+        _INDEX_SOURCE = BLOCKERS
+    return _INDEX
 
 
 class World:

@@ -81,6 +81,30 @@ class Playback:
         yaw = A.normalize_yaw(self.a[2] + self.dyaw * frac)
         return (x, y, yaw)
 
+    def body(self, now, fatigue, arousal):
+        walking = bool(self.segs and now < self.end_t)
+        phase = (now-self.t0)*math.tau*1.6
+        x,y,yaw = self.visual_pose(now)
+        a = math.radians(yaw)
+        body = dict(sway=.014*math.sin(phase) if walking else 0.,
+                    lean=.045*fatigue + (.03*arousal if walking else 0.))
+        for side, sign in (("L",-1),("R",1)):
+            lateral = sign*.11
+            forward = sign*.20*math.cos(phase) if walking else 0.
+            fx = x + lateral*math.cos(a)+forward*math.sin(a)
+            fy = y - lateral*math.sin(a)+forward*math.cos(a)
+            lift = .08*max(0.,-sign*math.sin(phase)) if walking else 0.
+            body[side+"x"],body[side+"y"] = fx,fy
+            body[side+"z"] = W.height_at(fx,fy)+lift
+        return body
+
+    def visual_pose(self, now):
+        # Reparameterise along the checked polyline, never cut corners.
+        if self.segs and self.duration and self.t0 < now < self.end_t:
+            t = (now-self.t0)/self.duration
+            now = self.t0 + self.duration*t*t*(3-2*t)
+        return self.lookahead(now)
+
     def lookahead(self, now):
         """Nur die sichtbare Blickrichtung verändern, nie Bahn oder CharState."""
         x, y, yaw = self.display(now)

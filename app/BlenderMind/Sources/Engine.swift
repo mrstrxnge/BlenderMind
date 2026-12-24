@@ -84,6 +84,8 @@ final class Engine: ObservableObject {
     @Published var chat: [ChatRow] = []
     @Published var pendingChat: [String] = []
     @Published var selfData: SelfData?
+    @Published var reading: MindReading?
+    @Published var decisionScores: [String: Double] = [:]
     @Published var boredom: Double = 20
     @Published var tick: Int = 0
     @Published var lastLatency: Double = 0
@@ -104,6 +106,7 @@ final class Engine: ObservableObject {
     private var lastSourceMtime: TimeInterval = 0
     private var reloadingMap = false
     private var expectedBlenderRestart = false
+    private var liveBody: [String: Double] = [:]
     private var liveBeing = (x: 0.0, y: 0.0, yaw: 0.0)
     /// Aktive Welt-Dateien (city.json, city.usdz, world.blend, char_robot.usdz):
     /// mitgelieferte Map aus Resources/world oder eigene aus Application Support/maps/<Name>/
@@ -284,6 +287,7 @@ final class Engine: ObservableObject {
         let p = game.playerPos
         let d: [String: Any] = [
             "ts": Date().timeIntervalSince1970,
+            "body": liveBody,
             "being": ["x": liveBeing.x, "y": liveBeing.y, "yaw": liveBeing.yaw, "z": game.terrainHeight(liveBeing.x, liveBeing.y)],
             "observer": ["x": p.x, "y": p.y, "yaw": game.playerYaw, "z": game.terrainHeight(p.x, p.y)],
         ]
@@ -632,6 +636,8 @@ final class Engine: ObservableObject {
         chatOffset = 0
         selfData = nil
         boredom = 20
+        reading = nil
+        decisionScores = [:]
         tick = 0
         finishText = ""
         status = "Neu begonnen — frisches Selbst."
@@ -725,7 +731,12 @@ final class Engine: ObservableObject {
         writeObserver()
         let url = dir.appendingPathComponent("live.json")
         if let data = try? Data(contentsOf: url), let live = try? JSONDecoder().decode(LiveState.self, from: data) {
+            if reading?.events != live.mind?.events {
+                reading = live.mind
+                decisionScores = live.scores ?? [:]
+            }
             game.apply(live)
+            liveBody = live.body ?? [:]
             liveBeing = (live.x, live.y, live.yaw)
             writeLiveView()
             if live.tick != tick { tick = live.tick }

@@ -22,7 +22,18 @@ struct CityBlob: Codable {
     let heightmap: Heightmap?
 }
 
+struct MindReading: Codable {
+    let mood, arousal, control, confidence, mental, seconds: Double
+    let events: Int
+    let sleep: Bool
+    let focusName: String?
+    let changes: [[String]]
+}
+
 struct LiveState: Codable {
+    let mind: MindReading?
+    let scores: [String: Double]?
+    let body: [String: Double]?
     let tick: Int
     let x: Double
     let y: Double
@@ -435,7 +446,11 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
         SCNTransaction.begin()
         SCNTransaction.animationDuration = 0.12
         charNode.position = SCNVector3(CGFloat(live.x), CGFloat(groundHeight(live.x, live.y)), CGFloat(-live.y))
-        charNode.eulerAngles.y = CGFloat(-live.yaw * .pi / 180.0)
+        let heading = CGFloat(-live.yaw * .pi / 180.0)
+        let delta = heading - charNode.eulerAngles.y
+        charNode.eulerAngles.y += atan2(sin(delta), cos(delta))
+        charNode.eulerAngles.z = CGFloat(live.body?["sway"] ?? 0)
+        charNode.eulerAngles.x = CGFloat(live.body?["lean"] ?? 0)
         SCNTransaction.commit()
     }
 

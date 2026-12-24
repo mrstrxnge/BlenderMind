@@ -88,6 +88,7 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(self.record(2, moved_m=.05)["auto_result"], "moving")
         self.assertEqual(self.record(3, blocked=True)["auto_result"], "retry")
         self.assertEqual(self.record(4, arrived=True, collided=True)["auto_result"], "arrived")
+        self.assertIn((-4, 0), self.p.completed)
         self.p.goal = (2, 4)
         for t in range(5, 11):
             status = self.record(t, moved_m=.1)["auto_result"]
@@ -197,8 +198,11 @@ class LoopTests(unittest.TestCase):
                 return self.now
 
         class Inline:
-            def __init__(self, target, args, daemon):
-                self.start = lambda: target(*args)
+            def submit(self, priority, fn, *args):
+                fn(*args)
+
+            def close(self):
+                pass
 
         clock = Clock()
         messages = iter(inputs or [])
@@ -209,7 +213,7 @@ class LoopTests(unittest.TestCase):
             fake = d / "fake.json"
             fake.write_text(json.dumps({"actions": actions or [{"aktion": "warten"}]}))
             with (patch.object(live, 'S'), patch.object(live, 'time', clock),
-                  patch.object(live, 'threading', SimpleNamespace(Thread=Inline)),
+                  patch.object(live.executive, "Scheduler", Inline),
                   patch.object(live.O, 'render_pov', lambda path: Path(path).touch()),
                   patch.object(live.M.MindStore, 'read_chat_in', lambda m: next(messages, [])),
                   patch.object(live, 'read_control', lambda path: next(control, None))):
