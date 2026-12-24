@@ -6,10 +6,9 @@ wie bei Pino (pinos.world/facts): "The model doesn't decide his needs and feelin
 """
 import random
 
-NEEDS = ("muedigkeit", "neugier", "gesellschaft", "ausdruck", "ruhe")
-LABEL = {"muedigkeit": "Müdigkeit", "neugier": "Neugier", "gesellschaft": "Gesellschaft",
-         "ausdruck": "Ausdruck", "ruhe": "Ruhe"}
-START = {"muedigkeit": 0.25, "neugier": 0.55, "gesellschaft": 0.40, "ausdruck": 0.35, "ruhe": 0.35}
+NEEDS = ("muedigkeit", "neugier", "gesellschaft", "ruhe")
+LABEL = {"muedigkeit": "Müdigkeit", "neugier": "Neugier", "gesellschaft": "Gesellschaft", "ruhe": "Ruhe"}
+START = {"muedigkeit": 0.25, "neugier": 0.55, "gesellschaft": 0.40, "ruhe": 0.35}
 
 
 def _clamp(v):
@@ -23,7 +22,7 @@ class Needs:
         src = values or {}
         self.v = {k: _clamp(src.get(k, START[k])) for k in NEEDS}
 
-    def step(self, dt, akt="", new_cell=False, new_objects=0, chat=0, malen=False, sagte=False):
+    def step(self, dt, akt="", new_cell=False, new_objects=0, chat=0, sagte=False):
         dt = max(0.0, float(dt))
         v = self.v
         resting = akt == "warten"
@@ -32,7 +31,6 @@ class Needs:
         v["muedigkeit"] += dt * (-0.010 if resting else (0.0016 if walking else 0.0007))
         v["neugier"] += dt * 0.0009
         v["gesellschaft"] += dt * 0.0007
-        v["ausdruck"] += dt * 0.0008
         v["ruhe"] += dt * (-0.010 if resting else (0.0018 if walking else 0.0006))
         # Ereignisse
         if new_cell:
@@ -41,11 +39,8 @@ class Needs:
             v["neugier"] -= 0.04 * int(new_objects)
         if chat:
             v["gesellschaft"] -= 0.07 * int(chat)
-            v["ausdruck"] -= 0.01 * int(chat)
         if sagte:
             v["gesellschaft"] -= 0.02
-        if malen:
-            v["ausdruck"] -= 0.25
         for k in NEEDS:
             v[k] = _clamp(v[k])
         return self.v
@@ -79,8 +74,6 @@ def offers(needs, world=None):
             out.append("warten 3 s (ausruhen — Müdigkeit sinkt)")
         elif k == "neugier" and needs.v[k] >= 0.45:
             out.append("geh weiter und schau dich um (gehen 0 2 und drehen)")
-        elif k == "ausdruck" and needs.v[k] >= 0.45:
-            out.append('malen (motiv: z. B. "Wald" oder "Katze")')
         elif k == "gesellschaft" and needs.v[k] >= 0.45:
             out.append("sagen (dem Beobachter etwas erzählen)")
         elif k == "ruhe" and needs.v[k] >= 0.45:
@@ -99,7 +92,7 @@ def autopilot_ok(last_akt, new_objects, new_cell, pending_chat, boredom, still=0
     `still` = Anzahl der Autopilot-Runden in Folge (danach wird wieder das Modell gefragt)."""
     if pending_chat or int(new_objects or 0) > 0 or new_cell:
         return False
-    if last_akt not in ("warten", "malen"):
+    if last_akt != "warten":
         return False
     if float(boredom) >= 70.0:
         return False
@@ -113,8 +106,6 @@ def practice(skills, akt=None, new_cell=False, chat=False):
     def add(k, v):
         s[k] = round(min(1.0, float(s.get(k, 0.0)) + v), 3)
 
-    if akt == "malen":
-        add("malen", 0.05)
     if new_cell:
         add("erkunden", 0.02)
     if chat:

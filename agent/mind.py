@@ -14,7 +14,7 @@ def _seed():
     return {
         "eigenschaften": list(SEED_SAAT), "mag": [], "mag_nicht": [], "interessen": [],
         "vorhaben": [], "selbstbild": SEED_SELBSTBILD, "saat": list(SEED_SAAT),
-        "beduerfnisse": {}, "faehigkeiten": {}, "kunst": 0, "kunst_zuletzt": "",
+        "beduerfnisse": {}, "faehigkeiten": {},
     }
 
 
@@ -141,10 +141,6 @@ class MindStore:
                     for k in ("beduerfnisse", "faehigkeiten"):
                         if isinstance(loaded.get(k), dict):
                             d[k] = loaded[k]
-                    if isinstance(loaded.get("kunst"), int):
-                        d["kunst"] = loaded["kunst"]
-                    if isinstance(loaded.get("kunst_zuletzt"), str):
-                        d["kunst_zuletzt"] = loaded["kunst_zuletzt"][:200]
                     self.self_data = d
             except Exception:  # noqa: BLE001
                 self.self_data = _seed()
@@ -218,11 +214,6 @@ class MindStore:
 
     def save_skills(self, s):
         self.self_data["faehigkeiten"] = {k: round(float(x), 3) for k, x in s.items()}
-        self.save_self()
-
-    def add_artwork(self, tick, motiv, datei):
-        self.self_data["kunst"] = int(self.self_data.get("kunst", 0)) + 1
-        self.self_data["kunst_zuletzt"] = f"{motiv} (Tick {int(tick)}, {datei})"
         self.save_self()
 
     def save_self(self):

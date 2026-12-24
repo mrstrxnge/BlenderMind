@@ -2,6 +2,10 @@
 
 Alle Angaben waren beim Schreiben wahr; vor dem Handeln Git-Status/Dateien prüfen.
 
+## Stand v6.2 (24.12.2026) — Hobby „malen" entfernt (Pino-Klon)
+- Auf Lukas' Wunsch: kein hardcodiertes Hobby. Aktionen nur gehen/drehen/warten; `agent/art.py` gelöscht; `kunst/`-Ordner/Zähler/„malen"-Fähigkeit weg; Bedürfnis „Ausdruck" weg (4: Müdigkeit, Neugier, Gesellschaft, Ruhe); Angebot/Autopilot/Prompt/Schema/Validierung ohne malen.
+- Tests: 88 pure + 7 Live-Blender OK; echter 4B-Lauf OK (Chat-Antwort inhaltlich).
+
 ## Stand Chat-Fix (24.12.2026)
 - Chat-Bug: Wesen sagte nur „Hallo, wie geht es dir?“ statt zu antworten. Ursache: schwache Prompt-Regel („sagen meist ''“) + 4B-Modell grüßte; Floskel wiederholte sich.
 - Fix in `agent/livecore.py` (ChatGate: AUFGABE-JETZT-Zeile + Floskel-/Wiederholungsfilter bis 3 Versuche), `agent/brain.py` (Prompt-Regel). Echter 4B-Test: „Ich erkunde neue Ecken und male gerne.“

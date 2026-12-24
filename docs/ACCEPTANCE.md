@@ -85,3 +85,7 @@ Bundle: `dist/BlenderMind-35-4b.dmg` (3,4 GB), installiert unter `/Applications/
 ## Chat-Fix (24.12.2026)
 - Problem: Wesen antwortete auf Beobachter-Fragen immer „Hallo, wie geht es dir?“ (4B-Modell grüßte nur; Floskel wiederholt).
 - Fix: `ChatGate.state_lines` hängt „AUFGABE JETZT …“-Zeile an, Floskel-/Wiederholungsfilter (bis 3 Versuche, `_norm`), Prompt-Regel geschärft; Tests `test_chat_gate_rejects_generic_and_repeat`. Echter 4B-Lauf: Antwort „Ich erkunde neue Ecken und male gerne.“
+
+## v6.2 — Hobby „malen" entfernt (24.12.2026)
+- Kein hartcodiertes Hobby mehr: Aktionen nur `gehen|drehen|warten` (Schema/Prompt/Validierung/Playback), `agent/art.py` gelöscht, `kunst/`-Ordner + Zähler + Fähigkeit „malen" weg, Bedürfnis „Ausdruck" weg (4 Bedürfnisse: Müdigkeit, Neugier, Gesellschaft, Ruhe), Angebot ohne malen, Autopilot nur noch bei `warten`.
+- Tests: 88 pure OK (inkl. `test_malen_is_rejected`/`test_malen_is_rejected` in Nav/Pino, `malen` in removed_actions) · Live-Blender 7 OK. Echter 4B-Lauf (4 Ticks): gültige Aktionen, Chat-Antwort „Ich erkunde neue Ecken und beobachte die Natur."

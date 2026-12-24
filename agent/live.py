@@ -25,7 +25,6 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from agent import act as A        # noqa: E402
-from agent import art as ART      # noqa: E402
 from agent import brain as B      # noqa: E402
 from agent import contextmem as CM  # noqa: E402
 from agent import livecore as LC  # noqa: E402
@@ -398,21 +397,6 @@ def main(argv):
                 coords_before = (state.x, state.y, state.yaw)
                 res = playback.start(action, now)
                 msg = res["message"]
-                if akt == "malen":
-                    motiv = (action.get("motiv") or "etwas").strip() or "etwas"
-                    try:
-                        kdir = os.path.join(mind.dir, "kunst")
-                        os.makedirs(kdir, exist_ok=True)
-                        slug = re.sub(r"[^a-z0-9]+", "-", motiv.lower()).strip("-")[:24] or "bild"
-                        fn = f"tick_{tick:05d}_{slug}.png"
-                        ART.paint(os.path.join(kdir, fn), motiv=motiv, seed=tick * 7919 + int(boredom * 10),
-                                  mood=needs.v.get("ausdruck", 0.4))
-                        mind.add_artwork(tick, motiv, fn)
-                        msg = f"Gemalt: »{motiv}« → kunst/{fn}."
-                        res = dict(res)
-                        res["message"] = msg
-                    except Exception as e:  # noqa: BLE001
-                        evt({"evt": "malen_fehler", "error": str(e)[:160]})
                 new_cells = world.visited_cells - prev_cells
                 new_cell = bool(new_cells)
                 current_action = akt
@@ -429,7 +413,7 @@ def main(argv):
                                            new_cell=new_cell, interacted=interacted)
                 chat_antwort = gate.answer_with(action["sagen"], tick, mind) if gate.pending else False
                 needs.step(0.0, akt=akt, new_cell=new_cell, new_objects=0,
-                           malen=(akt == "malen"), sagte=bool(action["sagen"].strip()))
+                           sagte=bool(action["sagen"].strip()))
                 mind.save_needs(needs.v)
                 skills = P.practice(skills, akt=akt, new_cell=new_cell, chat=bool(chat_antwort))
                 mind.save_skills(skills)

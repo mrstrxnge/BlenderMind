@@ -30,19 +30,19 @@ FAKE = {
         act("gehen", 0, 1.0, notiz="Ein Stück nach Norden."),                  # T1: läuft los (oder stößt an)
         act("warten", 0, 0.5, merk="Der Bach ist schön.", sagen="Schön hier."),  # T2: erkenntnis + sagen
         act("drehen", 90, 0.5),                                                 # T3
-        act("malen", 0, 1.0, motiv="Wald", notiz="Ein Bild vom Wald."),         # T4: malt ein PNG
+        act("warten", 0, 1.0, notiz="Der Wald ist ruhig."),                     # T4: ruht aus
     ],
     "reflection": {
-        "zusammenfassung": "Ich bin ein Stück gelaufen und habe ein Bild gemalt.",
+        "zusammenfassung": "Ich bin ein Stück gelaufen und habe den Wald gesehen.",
         "mag_neu": ["Bach"], "mag_nicht_neu": [], "eigenschaft": "gemütlich",
-        "interessen": ["den Bach erkunden"], "vorhaben": ["Noch ein Bild malen"], "selbstbild": "",
+        "interessen": ["den Bach erkunden"], "vorhaben": ["Noch mehr vom Bach sehen"], "selbstbild": "",
     },
     "handoff": {
         "stand": "Ich stehe am Bach und schaue mich um.",
         "ereignisse": ["Ich bin ein Stück gelaufen."],
         "entwicklungen": [], "entscheidungen": [], "aufgaben": ["Den Bach weiter erkunden"],
         "fakten": ["Der Bach liegt neben dem Dorf."],
-        "remarkable_neu": ["Zum ersten Mal ein Bild gemalt."],
+        "remarkable_neu": ["Zum ersten Mal den Wald gesehen."],
         "zusammenfassen": [], "veraltet": [], "beziehungen": [],
     },
 }
@@ -90,7 +90,7 @@ class LiveBlenderTests(unittest.TestCase):
         self.assertIsNone(meta["error"])
         logs = read_lines(os.path.join(run_dir, "log.jsonl"))
         self.assertEqual(len(logs), 4)
-        self.assertEqual([l["action"]["aktion"] for l in logs], ["gehen", "warten", "drehen", "malen"])
+        self.assertEqual([l["action"]["aktion"] for l in logs], ["gehen", "warten", "drehen", "warten"])
         self.assertTrue(all(not l["warnings"] for l in logs))
         self.assertNotIn("ziel", logs[0]["action"])
         self.assertEqual(logs[0]["quelle"], "modell")
@@ -111,17 +111,12 @@ class LiveBlenderTests(unittest.TestCase):
         sd = read_json(os.path.join(self.mind_dir, "self.json"))
         self.assertEqual(sd["mag"], ["Bach"])
         self.assertIn("gemütlich", sd["eigenschaften"])
-        self.assertEqual(sd["vorhaben"], ["Noch ein Bild malen"])
+        self.assertEqual(sd["vorhaben"], ["Noch mehr vom Bach sehen"])
         self.assertNotIn("seen", sd)
-        # malen: PNG in mind/kunst + Zähler + Fähigkeiten + Bedürfnisse
-        kunst = os.listdir(os.path.join(self.mind_dir, "kunst"))
-        self.assertEqual(len(kunst), 1)
-        self.assertTrue(kunst[0].endswith(".png"))
-        self.assertGreater(os.path.getsize(os.path.join(self.mind_dir, "kunst", kunst[0])), 500)
-        self.assertEqual(sd["kunst"], 1)
-        self.assertGreater(sd["faehigkeiten"]["malen"], 0.0)
-        self.assertEqual(set(sd["beduerfnisse"].keys()), {"muedigkeit", "neugier", "gesellschaft", "ausdruck", "ruhe"})
-        self.assertIn("Gemalt", logs[3]["result"]["message"])
+        # keine Hobbys/Kunst mehr: kein kunst-Ordner, keine kunst-Zähler
+        self.assertFalse(os.path.exists(os.path.join(self.mind_dir, "kunst")))
+        self.assertNotIn("kunst", sd)
+        self.assertEqual(set(sd["beduerfnisse"].keys()), {"muedigkeit", "neugier", "gesellschaft", "ruhe"})
         # Handoff beim Beenden geschrieben + remarkable
         h = read_json(os.path.join(self.mind_dir, "handoff.json"))
         self.assertEqual(h["tick"], 4)
@@ -129,7 +124,7 @@ class LiveBlenderTests(unittest.TestCase):
         self.assertEqual(h["aufgaben"], ["Den Bach weiter erkunden"])
         self.assertTrue(os.path.exists(os.path.join(self.mind_dir, "handoffs", "handoff_00004.json")))
         rem = read_lines(os.path.join(self.mind_dir, "remarkable.jsonl"))
-        self.assertEqual(rem[0]["text"], "Zum ersten Mal ein Bild gemalt.")
+        self.assertEqual(rem[0]["text"], "Zum ersten Mal den Wald gesehen.")
         # Frames, current, live.json, live_log
         frames = sorted(f for f in os.listdir(os.path.join(run_dir, "frames")) if f.endswith(".png"))
         self.assertEqual(len(frames), 4)
@@ -161,7 +156,7 @@ class LiveBlenderTests(unittest.TestCase):
         for gone in ("Im Blickfeld", "Greifreichweite", "Getragen:", "gehe_nach"):
             self.assertNotIn(gone, st0)
         self.assertIn(logs[0]["stufe"], ("quality", "fast"))
-        self.assertEqual(len(logs[0]["beduerfnisse"]), 5)
+        self.assertEqual(set(logs[0]["beduerfnisse"]), {"muedigkeit", "neugier", "gesellschaft", "ruhe"})
 
     def test_restart_continues(self):
         run1 = os.path.join(self.tmp, "run1")
@@ -181,7 +176,7 @@ class LiveBlenderTests(unittest.TestCase):
         self.assertIn("Erinnerung:", st)                              # Erinnerungen wieder da
         self.assertIn("Der Bach ist schön.", st)
         self.assertIn("magst: Bach", st)                              # Selbstbild aus self.json
-        self.assertIn("Vorhaben: Noch ein Bild malen", st)
+        self.assertIn("Vorhaben: Noch mehr vom Bach sehen", st)
         self.assertIn("Dein Stand (Handoff von Tick 4): Ich stehe am Bach", st)   # Handoff im Kontext
         self.assertIn("Unverlierbar: ", st)                           # Remarkable-Memory geladen
         self.assertIn("Notizbuch:", st)
@@ -209,7 +204,7 @@ class LiveBlenderTests(unittest.TestCase):
         logs = read_lines(os.path.join(run_dir, "log.jsonl"))
         all_st = "\n".join(l["state_text"] for l in logs)
         self.assertIn("Dein Stand (Handoff von Tick", all_st)          # Handoff im späteren Zustandstext
-        self.assertIn("Unverlierbar: Zum ersten Mal ein Bild", all_st)
+        self.assertIn("Unverlierbar: Zum ersten Mal den Wald", all_st)
         evts = read_lines(os.path.join(run_dir, "live_log.jsonl"))
         self.assertTrue(any(e.get("evt") == "handoff" for e in evts))
 
@@ -263,7 +258,7 @@ class LiveBlenderTests(unittest.TestCase):
         self.assertEqual([l["action"]["aktion"] for l in logs], ["warten", "warten", "warten", "warten"])
         self.assertEqual([l["quelle"] for l in logs], ["modell", "queue", "autopilot", "autopilot"])
         self.assertIn("beduerfnisse", logs[0])
-        self.assertEqual(set(logs[0]["beduerfnisse"]), {"muedigkeit", "neugier", "gesellschaft", "ausdruck", "ruhe"})
+        self.assertEqual(set(logs[0]["beduerfnisse"]), {"muedigkeit", "neugier", "gesellschaft", "ruhe"})
         st = logs[0]["state_text"]
         self.assertIn("Bedürfnisse: ", st)
         self.assertIn("stärkster Drang:", st)

@@ -72,15 +72,14 @@ class KinematikTests(unittest.TestCase):
         self.assertEqual(A.normalize_yaw(190), -170.0)
         self.assertEqual(A.normalize_yaw(-190), 170.0)
 
-    def test_wait_and_malen(self):
+    def test_wait_only(self):
         r = A.apply_action(self.s, self.w, {"aktion": "warten", "dauer_s": 1.0})
         self.assertEqual(r["moved_m"], 0.0)
         self.assertEqual((self.s.x, self.s.y, self.s.yaw), W.SPAWN)
-        r = A.apply_action(self.s, self.w, {"aktion": "malen", "motiv": "Katze"})
-        self.assertIn("Katze", r["message"])
+        self.assertEqual(r["message"], "gewartet.")
 
     def test_removed_actions_become_wait(self):
-        for akt in ("greifen", "ablegen", "oeffnen", "gehe_nach", "fliegen"):
+        for akt in ("greifen", "ablegen", "oeffnen", "gehe_nach", "fliegen", "malen"):
             action, warn = B.validate_action({"aktion": akt})
             self.assertEqual(action["aktion"], "warten")
             self.assertTrue(warn)

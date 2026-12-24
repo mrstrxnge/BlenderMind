@@ -1,4 +1,4 @@
-"""Tests für Aktionen ohne Zielobjekte: gehen/drehen/warten/malen + Validierung (kein gehe_nach)."""
+"""Tests für Aktionen ohne Zielobjekte/Hobbys: gehen/drehen/warten + Validierung (kein gehe_nach)."""
 import os
 import sys
 import unittest
@@ -12,7 +12,7 @@ from agent import worlddata as W  # noqa: E402
 
 class ActionSetTests(unittest.TestCase):
     def test_allowed_actions(self):
-        self.assertEqual(set(B.ALLOWED_ACTIONS), {"gehen", "drehen", "warten", "malen"})
+        self.assertEqual(set(B.ALLOWED_ACTIONS), {"gehen", "drehen", "warten"})
         self.assertNotIn("gehe_nach", B.ALLOWED_ACTIONS)
         enum = B.ACTION_SCHEMA["properties"]["aktion"]["enum"]
         self.assertEqual(set(enum), set(B.ALLOWED_ACTIONS))
@@ -34,16 +34,14 @@ class ActionSetTests(unittest.TestCase):
         p = B.LIFE_SYSTEM_PROMPT
         for gone in ("gehe_nach", "huette", "brunnen", "red_ball", "blue_ball", "ziel:"):
             self.assertNotIn(gone, p)
-        for must in ("gehen", "drehen", "warten", "malen", "plan", "Kamerabild", "Creek Village", "Bedürfnisse"):
+        for must in ("gehen", "drehen", "warten", "plan", "Kamerabild", "Creek Village", "Bedürfnisse"):
             self.assertIn(must, p)
+        self.assertNotIn("malen", p)
 
-    def test_malen_action(self):
+    def test_malen_is_rejected(self):
         a, w = B.validate_action({"aktion": "malen", "motiv": "Katze", "dauer_s": 1.5})
-        self.assertEqual(a["aktion"], "malen")
-        self.assertEqual(a["motiv"], "Katze")
-        self.assertEqual(w, [])
-        r = A.apply_action(A.CharState(), W.World(), a)
-        self.assertIn("Katze", r["message"])
+        self.assertEqual(a["aktion"], "warten")
+        self.assertTrue(any("unbekannte Aktion" in x for x in w))
 
     def test_plan_strings(self):
         a, w = B.validate_action({"aktion": "warten", "plan": ["gehen 0 2", "drehen 90 0.5", "warten 3"]})
@@ -58,10 +56,11 @@ class ActionSetTests(unittest.TestCase):
         abad, wbad = B.validate_action({"aktion": "warten", "plan": ["quatsch", "drehen 90 0.5"]})
         self.assertEqual(len(abad["plan"]), 1)
         self.assertTrue(any("übersprungen" in x for x in wbad))
-        a2, _ = B.validate_action({"aktion": "warten", "plan": ["malen Katze", "warten 3"]})
-        self.assertEqual(a2["plan"][0]["motiv"], "Katze")
-        self.assertEqual(a2["plan"][1]["aktion"], "warten")
-        self.assertEqual(a2["plan"][1]["dauer_s"], 3.0)
+        a2, w2 = B.validate_action({"aktion": "warten", "plan": ["malen Katze", "warten 3"]})
+        self.assertEqual(len(a2["plan"]), 1)             # malen gibt es nicht mehr
+        self.assertTrue(any("übersprungen" in x for x in w2))
+        self.assertEqual(a2["plan"][0]["aktion"], "warten")
+        self.assertEqual(a2["plan"][0]["dauer_s"], 3.0)
 
     def test_plan_dict_items_still_work(self):
         a, _ = B.validate_action({"aktion": "warten",

@@ -76,7 +76,8 @@ class SchemaTests(unittest.TestCase):
     def test_schema_lists_all_actions(self):
         enum = B.ACTION_SCHEMA["properties"]["aktion"]["enum"]
         self.assertEqual(set(enum), set(B.ALLOWED_ACTIONS))
-        self.assertEqual(len(enum), 4)
+        self.assertEqual(len(enum), 3)
+        self.assertEqual(set(enum), {"gehen", "drehen", "warten"})
         for k in ("denken", "sagen", "aktion", "richtung_grad", "dauer_s", "motiv", "plan", "notiz", "merk"):
             self.assertIn(k, B.ACTION_SCHEMA["required"])
         self.assertEqual(B.ACTION_SCHEMA["properties"]["merk"]["type"], "string")
@@ -84,7 +85,7 @@ class SchemaTests(unittest.TestCase):
     def test_life_prompt_mentions_role_objects_chat(self):
         p = B.LIFE_SYSTEM_PROMPT
         for word in ("JSON", "Notizbuch", "Beobachter", "Langeweile", "merk", "keine Objektliste",
-                     "Kamerabild", "Creek Village", "malen", "plan", "Bedürfnisse"):
+                     "Kamerabild", "Creek Village", "plan", "Bedürfnisse"):
             self.assertIn(word, p)
         for gone in ("gehe_nach", "Arbeite an der Aufgabe"):
             self.assertNotIn(gone, p)

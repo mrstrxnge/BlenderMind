@@ -1,7 +1,7 @@
 """Weltdaten v6 „Creek Village": Kollider, Höhenkarte, Weltzustand — alles aus world/city.json. Kein bpy!
 
 Es gibt KEINE Objektliste und keine festen Ziele: die KI sieht ihr Kamerabild (POV) und bewegt sich
-frei (gehen/drehen/warten/malen). Die Welt liefert nur Physik: Kollider, Kartenrand, Bodenhöhe.
+frei (gehen/drehen/warten). Die Welt liefert nur Physik: Kollider, Kartenrand, Bodenhöhe.
 Koordinaten: x nach Osten, y nach Norden. yaw in Grad, 0 = +y, 90 = +x.
 """
 import copy

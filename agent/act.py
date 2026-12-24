@@ -1,7 +1,7 @@
 """Aktionsausführung: Kinematik, Kollision, freies Laufen. Kein bpy, keine Zielobjekte.
 
 Aktionen (alle selbstgewählt, nichts vorgegeben): gehen (vorwärts/rückwärts/seitlich relativ
-zum Blick), drehen, warten, malen (Hobby, wird in live.py gemalt).
+zum Blick), drehen, warten.
 """
 from dataclasses import dataclass
 
@@ -64,7 +64,4 @@ def apply_action(state, world, action):
     if akt == "drehen":
         state.yaw = normalize_yaw(state.yaw + richtung)
         return {"moved_m": 0.0, "collided": False, "message": f"gedreht auf {state.yaw:.0f}°."}
-    if akt == "malen":
-        motiv = (action.get("motiv") or "etwas").strip() or "etwas"
-        return {"moved_m": 0.0, "collided": False, "message": f"gemalt: »{motiv}«."}
     return {"moved_m": 0.0, "collided": False, "message": "gewartet."}

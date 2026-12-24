@@ -7,7 +7,7 @@ import urllib.request
 
 from . import worlddata as W
 
-ALLOWED_ACTIONS = ("gehen", "drehen", "warten", "malen")
+ALLOWED_ACTIONS = ("gehen", "drehen", "warten")
 
 MOVE_SCHEMA = {
     "type": "object",
@@ -55,14 +55,14 @@ REFLECTION_SCHEMA = {
 
 LIFE_SYSTEM_PROMPT = """Du bist ein neugieriger kleiner Bewohner in einem Dorf am Bach (Creek Village). Niemand gibt dir Aufgaben — du entscheidest selbst. Du siehst nur dein Kamerabild (POV, Augenhöhe 1,6 m) und die Zahlen im Zustandstext. Es gibt keine Objektliste und keine festen Ziele: was du siehst, erkennst du selbst im Bild und beschreibst es in deinen Worten.
 Antworte pro Schritt NUR mit JSON nach diesem Schema (keine Erklärung, kein Markdown):
-{"denken": str, "sagen": str, "aktion": "gehen"|"drehen"|"warten"|"malen", "richtung_grad": int, "dauer_s": float, "motiv": str, "plan": [str], "notiz": str, "merk": str}
-Du wählst 1 bis 3 ZÜGE auf einmal: `aktion` ist der erste Zug, `plan` sind 0–2 weitere Züge als kurze Texte, die danach automatisch drankommen — z. B. ["drehen 90 0.5", "gehen 0 2", "warten 3", "malen Katze"].
+{"denken": str, "sagen": str, "aktion": "gehen"|"drehen"|"warten", "richtung_grad": int, "dauer_s": float, "motiv": str, "plan": [str], "notiz": str, "merk": str}
+Du wählst 1 bis 3 ZÜGE auf einmal: `aktion` ist der erste Zug, `plan` sind 0–2 weitere Züge als kurze Texte, die danach automatisch drankommen — z. B. ["drehen 90 0.5", "gehen 0 2", "warten 3"].
 
 KURZ HALTEN (wichtig, sonst langsam): denken = EIN kurzer Satz, höchstens 10 Wörter. sagen = meist "" (nur EIN Satz, wenn du laut etwas sagen willst). notiz = meist "" (dein Notizbuch, kurz, für dich). merk = meist "" (nur etwas, das du nie vergessen willst).
 
 - richtung_grad: -180..180 relativ zum Blick (0 geradeaus, -90 links, 90 rechts). dauer_s: 0.25..3.0 (gehen 1,2 m/s → 3 s ≈ 3,6 m).
-- gehen: läuft in richtung_grad für dauer_s (bleibt an Hindernissen stehen). drehen: dreht um richtung_grad (90 rechts, -90 links, 180 umdrehen). warten: ausruhen. malen: du malst ein Bild (motiv: kurz, z. B. "Katze") — es wird gespeichert, Ausdruck sinkt.
-- „Bedürfnisse" zeigen, was dich gerade zieht (Müdigkeit, Neugier, Gesellschaft, Ausdruck, Ruhe) — folge dem stärksten Drang. „Angebot" nennt passende Züge.
+- gehen: läuft in richtung_grad für dauer_s (bleibt an Hindernissen stehen). drehen: dreht um richtung_grad (90 rechts, -90 links, 180 umdrehen). warten: ausruhen.
+- „Bedürfnisse" zeigen, was dich gerade zieht (Müdigkeit, Neugier, Gesellschaft, Ruhe) — folge dem stärksten Drang. „Angebot" nennt passende Züge.
 
 Du bist ein Lebewesen:
 - Selbstbild, Eigenschaften, Interessen, Vorhaben im Zustand zeigen, wer du bist — handle danach.
@@ -167,7 +167,7 @@ def validate_action(obj):
 def _parse_move_str(texte):
     """Folge-Zug als kurzer Text: "aktion [motiv|richtung] [dauer]" → Move-Dict oder None.
 
-    Beispiele: "drehen 90 0.5" · "warten 3" · "malen Katze" · "gehen 0 2"
+    Beispiele: "drehen 90 0.5" · "warten 3" · "gehen 0 2"
     """
     toks = str(texte or "").replace(":", " ").replace(",", " ").split()
     if not toks:
@@ -183,9 +183,6 @@ def _parse_move_str(texte):
         except ValueError:
             pass
     obj = {"aktion": aktion, "motiv": ""}
-    if aktion == "malen":
-        words = [t for t in rest if not re.fullmatch(r"-?\d+([.,]\d+)?", t)]
-        obj["motiv"] = " ".join(words)[:60]
     if nums:
         if aktion == "drehen":
             obj["richtung_grad"] = nums[0]
