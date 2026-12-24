@@ -183,3 +183,153 @@ class World:
     def describe_objects(text):
         low = text.lower()
         return sorted(key for key, words in DESCRIBE_KEYWORDS.items() if any(w in low for w in words))
+
+
+# --- Navigation (gehe_nach) --------------------------------------------------
+
+def target_points(name, world):
+    """Annäherungspunkte (x, y, yaw) für gehe_nach — frei, mit Blick aufs Objekt."""
+    import math
+    from . import geometry as G
+    cols = all_colliders(world)
+
+    def ok(x, y):
+        return not G.circle_blocked(x, y, CHAR_RADIUS, cols)
+
+    pts = []
+    if name == "table":
+        cx, cy = OBJECTS["table"]["pos"]
+        hx, hy = 0.8, 0.45
+        off = PLACE_DIST - 0.02   # 2 cm näher an die Platte → Ablagepunkt (0,6 m voraus) sicher auf dem Tisch
+        pts = [(cx, cy - hy - off, 0.0), (cx, cy + hy + off, 180.0),
+               (cx - hx - off, cy, 90.0), (cx + hx + off, cy, -90.0)]
+    elif name == "door":
+        pts = [(0.0, DOOR_Y + 0.9, 180.0)]
+    elif name in BALL_NAMES:
+        b = world.balls[name]
+        cx, cy = b["x"], b["y"]
+        if b["support"] == "table":
+            return target_points("table", world)
+        for k in range(8):
+            a = math.radians(k * 45.0)
+            x, y = cx + math.sin(a) * 0.55, cy + math.cos(a) * 0.55
+            pts.append((x, y, math.degrees(math.atan2(cx - x, cy - y))))
+    else:
+        o = OBJECTS[name]
+        cx, cy = o["pos"]
+        r = max(o.get("size", (0.6, 0.6, 0))[0], o.get("radius", 0.35)) / 2.0 + 0.65
+        for k in range(8):
+            a = math.radians(k * 45.0)
+            x, y = cx + math.sin(a) * r, cy + math.cos(a) * r
+            pts.append((x, y, math.degrees(math.atan2(cx - x, cy - y))))
+    return [(round(x, 3), round(y, 3), float(yaw)) for (x, y, yaw) in pts if ok(x, y)]
+
+
+def find_path(world, start, goal, cell=0.5, max_expand=4000):
+    """A*-Pfad auf 0,5-m-Raster (8 Nachbarn, kein Ecken-Schneiden).
+
+    Rückgabe: Liste (x, y) ab dem Startpunkt bis genau goal, oder None."""
+    import heapq
+    import math
+    from . import geometry as G
+
+    cols = all_colliders(world)
+    lim = ARENA_HALF - 0.3
+
+    def free(x, y):
+        return lim >= abs(x) and lim >= abs(y) and not G.circle_blocked(x, y, CHAR_RADIUS, cols)
+
+    def cell_of(x, y):
+        return int(round(x / cell)), int(round(y / cell))
+
+    def centre(ix, iy):
+        return ix * cell, iy * cell
+
+    sx, sy = cell_of(start[0], start[1])
+    gx, gy = cell_of(goal[0], goal[1])
+    if not free(*centre(gx, gy)):
+        best = None
+        for r in range(1, 5):
+            for ddx in range(-r, r + 1):
+                for ddy in range(-r, r + 1):
+                    if max(abs(ddx), abs(ddy)) != r:
+                        continue
+                    cx2, cy2 = centre(gx + ddx, gy + ddy)
+                    if free(cx2, cy2):
+                        d = (cx2 - goal[0]) ** 2 + (cy2 - goal[1]) ** 2
+                        if best is None or d < best[0]:
+                            best = (d, gx + ddx, gy + ddy)
+            if best:
+                break
+        if not best:
+            return None
+        gx, gy = best[1], best[2]
+    goal_cell = (gx, gy)
+    if (sx, sy) == goal_cell:
+        return [(float(goal[0]), float(goal[1]))]
+    nbrs = [(1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0),
+            (1, 1, 1.4142), (1, -1, 1.4142), (-1, 1, 1.4142), (-1, -1, 1.4142)]
+
+    def h(a, b):
+        dx, dy = abs(a[0] - b[0]), abs(a[1] - b[1])
+        return max(dx, dy) + 0.4142 * min(dx, dy)
+
+    openq = [(h((sx, sy), goal_cell), 0.0, (sx, sy))]
+    came = {}
+    gcost = {(sx, sy): 0.0}
+    seen = 0
+    found = False
+    while openq and seen < max_expand:
+        _, gc, cur = heapq.heappop(openq)
+        if cur == goal_cell:
+            found = True
+            break
+        seen += 1
+        for ddx, ddy, cost in nbrs:
+            nx, ny = cur[0] + ddx, cur[1] + ddy
+            if not free(*centre(nx, ny)):
+                continue
+            if ddx != 0 and ddy != 0:
+                if not (free(*centre(cur[0] + ddx, cur[1])) and free(*centre(cur[0], cur[1] + ddy))):
+                    continue
+            ng = gc + cost
+            if ng < gcost.get((nx, ny), 1e18):
+                gcost[(nx, ny)] = ng
+                came[(nx, ny)] = cur
+                heapq.heappush(openq, (ng + h((nx, ny), goal_cell), ng, (nx, ny)))
+    if not found:
+        return None
+    cells = []
+    cur = goal_cell
+    while cur != (sx, sy):
+        cells.append(cur)
+        cur = came[cur]
+    cells.reverse()
+    pts = [centre(ix, iy) for (ix, iy) in cells]
+    pts[-1] = (float(goal[0]), float(goal[1]))
+    # Sichtlinien-Glättung: weiteste sichtbare Wegpunkte anspringen
+    out = []
+    ax, ay = start[0], start[1]
+    i = 0
+    while i < len(pts):
+        j = len(pts) - 1
+        while j > i:
+            if _line_free(ax, ay, pts[j][0], pts[j][1], cols):
+                break
+            j -= 1
+        out.append(pts[j])
+        ax, ay = pts[j]
+        i = j + 1
+    return out
+
+
+def _line_free(x0, y0, x1, y1, cols):
+    import math
+    from . import geometry as G
+    d = math.hypot(x1 - x0, y1 - y0)
+    n = max(1, int(d / 0.15))
+    for k in range(1, n + 1):
+        t = k / n
+        if G.circle_blocked(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, CHAR_RADIUS, cols):
+            return False
+    return True

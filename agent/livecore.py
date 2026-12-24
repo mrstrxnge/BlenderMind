@@ -1,5 +1,6 @@
 """Echtzeit-Kern für den Lebensmodus (pur, ohne bpy): Playback, Tick-Fälligkeit, ChatGate."""
 from . import act as A
+from . import worlddata as W
 
 
 class Playback:
@@ -18,6 +19,7 @@ class Playback:
         self.duration = 0.0
         self.last_action = None
         self.last_result = None
+        self.segs = None
 
     @property
     def busy(self):
@@ -31,6 +33,20 @@ class Playback:
         dur = 0.0
         if action.get("aktion") in ("gehen", "drehen"):
             dur = float(action.get("dauer_s") or 0.0)
+        self.segs = None
+        path = result.get("path")
+        if path and len(path) >= 2:
+            segs = []
+            t = 0.0
+            for i in range(1, len(path)):
+                x0, y0, yaw0 = path[i - 1]
+                x1, y1, yaw1 = path[i]
+                d = ((x1 - x0) ** 2 + (y1 - y0) ** 2) ** 0.5
+                dt = d / W.SPEED if W.SPEED > 0 else 0.0
+                segs.append((t, t + dt, x0, y0, yaw0, x1, y1, yaw1))
+                t += dt
+            self.segs = segs
+            dur = t
         self.a, self.b = a, b
         self.dyaw = A.normalize_yaw(b[2] - a[2])
         self.t0 = float(now)
@@ -45,6 +61,15 @@ class Playback:
         """Sichtbare Position/Blick zum Zeitpunkt now (für Szene + live.json)."""
         if not self.active:
             return (self.state.x, self.state.y, self.state.yaw)
+        if self.segs:
+            el = min(self.duration, max(0.0, (now - self.t0)))
+            for (t0, t1, x0, y0, yaw0, x1, y1, yaw1) in self.segs:
+                if el <= t1 + 1e-9:
+                    f = 0.0 if t1 <= t0 else min(1.0, max(0.0, (el - t0) / (t1 - t0)))
+                    dyaw = A.normalize_yaw(yaw1 - yaw0)
+                    return (x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, A.normalize_yaw(yaw0 + dyaw * f))
+            last = self.segs[-1]
+            return (last[5], last[6], last[7])
         if self.duration <= 0.0:
             frac = 1.0
         else:

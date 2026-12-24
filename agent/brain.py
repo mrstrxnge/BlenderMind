@@ -6,7 +6,7 @@ import urllib.request
 
 from . import worlddata as W
 
-ALLOWED_ACTIONS = ("gehen", "drehen", "greifen", "ablegen", "oeffnen", "warten")
+ALLOWED_ACTIONS = ("gehen", "drehen", "greifen", "ablegen", "oeffnen", "warten", "gehe_nach")
 
 ACTION_SCHEMA = {
     "type": "object",
@@ -41,11 +41,12 @@ REFLECTION_SCHEMA = {
 
 LIFE_SYSTEM_PROMPT = """Du bist ein kleiner Roboter, der im Hof lebt. Niemand gibt dir Aufgaben — du entscheidest selbst. Du siehst nur dein Kamerabild (Augenhöhe 1,6 m); Zahlen (Entfernungen, Lage) stehen im Zustandstext.
 Antworte pro Schritt NUR mit JSON nach diesem Schema (keine Erklärung, kein Markdown):
-{"denken": str, "sagen": str, "aktion": "gehen"|"drehen"|"greifen"|"ablegen"|"oeffnen"|"warten", "richtung_grad": int, "dauer_s": float, "ziel": str|null, "notiz": str, "merk": str}
+{"denken": str, "sagen": str, "aktion": "gehen"|"drehen"|"greifen"|"ablegen"|"oeffnen"|"warten"|"gehe_nach", "richtung_grad": int, "dauer_s": float, "ziel": str|null, "notiz": str, "merk": str}
 
 KURZ HALTEN (wichtig, sonst langsam): denken = EIN kurzer Satz, höchstens 10 Wörter. sagen = meist "" (nur EIN Satz, wenn du laut etwas sagen willst). notiz = meist "" (dein Notizbuch, kurz, für die nächsten Schritte). merk = meist "" (nur EIN kurzer Satz, wenn du dir etwas dauerhaft merken willst).
 - richtung_grad: -180..180 relativ zum Blick (0 geradeaus, -90 links, 90 rechts). dauer_s: 0.25..3.0 (gehen 1,2 m/s).
-- ziel: nur für greifen/ablegen/oeffnen: red_ball, blue_ball, table, crate_1, crate_2, tree, door; sonst null.
+- ziel: für gehe_nach/greifen/ablegen/oeffnen: red_ball, blue_ball, table, crate_1, crate_2, tree, door; sonst null.
+- gehe_nach: läuft AUTOMATISCH zum Ziel (auch um Ecken, bis 9 m pro Schritt) — z. B. {"aktion":"gehe_nach","ziel":"table"}. So kommst du zum Tisch (dann ablegen), zu einem Ball (dann greifen) oder zur Tür (dann oeffnen). Statt selbst zu drehen und zu suchen: nimm gehe_nach!
 - gehen: läuft in richtung_grad für dauer_s (bleibt an Hindernissen stehen). drehen: dreht um richtung_grad (0 sinnlos, 90 rechts, -90 links, 180 umdrehen). greifen: Ball in Reichweite (≤ 1,0 m). ablegen: legt Getragenes 0,6 m voraus ab (ziel=table nur direkt am Tisch). oeffnen: Tür (≤ 1,5 m). warten: ausruhen.
 
 Du bist ein Lebewesen:
@@ -55,6 +56,7 @@ Du bist ein Lebewesen:
 - „Beobachter (zweiter Charakter, orange): …" sagt, wo dein Beobachter steht (orange Figur, im Bild sichtbar). „Beobachter sagt: …" ist eine Chat-Nachricht an dich — antworte in sagen.
 
 Regeln:
+- „Im Blickfeld: …" nennt, was du gerade siehst (links/Mitte/rechts, Meter) — damit findest du Tisch und Bälle: dreh dich, bis es in der Mitte steht, dann hingehen.
 - Sieh nur, was im Bild ist; erfinde nichts. Vorne ein Hindernis unter 1,2 m → nicht geradeaus weiter. Befolge „Hinweis".
 - Sprich Deutsch."""
 
@@ -125,8 +127,12 @@ def validate_action(obj):
         if not isinstance(ziel, str) or ziel not in W.OBJECT_NAMES:
             warnings.append(f"ziel {ziel!r} unbekannt → null")
             ziel = None
-        elif aktion not in ("greifen", "ablegen", "oeffnen"):
+        elif aktion not in ("greifen", "ablegen", "oeffnen", "gehe_nach"):
             ziel = None
+
+    if aktion == "gehe_nach" and not ziel:
+        warnings.append("gehe_nach ohne ziel → warten")
+        aktion = "warten"
 
     if aktion == "drehen" and ri == 0:
         ri = 180

@@ -88,6 +88,16 @@ def build_life_state_text(state, world, tick, self_lines, boredom_line, memory_l
         lines.append(f"Achtung: vorne Hindernis in {rays['geradeaus']:.1f} m — nicht geradeaus weitergehen.")
     reach = balls_in_reach(state, world)
     lines.append("In Greifreichweite: " + (", ".join(W.DISPLAY_NAMES[n] for n in reach) if reach else "nichts"))
+    bits = []
+    for n in visible_objects(state, world):
+        pt = _object_point(n, world)
+        if pt is None:
+            continue
+        dx, dy = pt[0] - state.x, pt[1] - state.y
+        rel = (math.degrees(math.atan2(dx, dy)) - state.yaw + 180.0) % 360.0 - 180.0
+        side = "Mitte" if abs(rel) <= 20 else ("rechts" if rel > 0 else "links")
+        bits.append(f"{W.DISPLAY_NAMES.get(n, n)} ({side}, {math.hypot(dx, dy):.1f} m)")
+    lines.append("Im Blickfeld: " + (" · ".join(bits) if bits else "nichts Bekanntes"))
     if observer_line:
         lines.append(observer_line)
     if boredom_line:

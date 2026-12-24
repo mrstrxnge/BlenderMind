@@ -176,11 +176,15 @@ def build_reflection_input(mind, tick, boredom, recent_ticks):
 def _hint(act_hist, pos_hist, last_collided, boredom, last_msg=""):
     hint = ""
     if str(last_msg).startswith("Nicht abgelegt"):
-        hint = ("Hinweis: „ablegen\" ging nicht — du bist nicht am Tisch. Geh zuerst zum Tisch (gehen), "
-                "bis er direkt vor dir steht, dann ablegen.")
+        hint = ("Hinweis: „ablegen\" ging nicht — du bist nicht am Tisch. Nutze gehe_nach mit ziel=table, "
+                "bis du bei Tisch angekommen bist, dann ablegen.")
     elif str(last_msg).startswith("Du hältst bereits"):
-        hint = "Hinweis: Du trägst den Ball schon. Geh zum Tisch und leg ihn dort ab — oder trag ihn weiter."
-    repeat = (len(act_hist) >= 3 and len(set(act_hist[-3:])) == 1 and act_hist[-1][0] in ("gehen", "drehen"))
+        hint = "Hinweis: Du trägst den Ball schon. gehe_nach ziel=table, dann ablegen ziel=table — oder trag ihn weiter."
+    def _key(a):
+        return ("drehen",) if a[0] == "drehen" else a
+    last3 = act_hist[-3:]
+    drei_dreh = len(act_hist) >= 3 and all(a[0] == "drehen" for a in last3)
+    repeat = len(act_hist) >= 3 and len({_key(a) for a in last3}) == 1 and act_hist[-1][0] in ("gehen", "drehen")
     circle = False
     if len(pos_hist) >= 5:
         xs = [p[0] for p in pos_hist[-5:]]
@@ -188,6 +192,9 @@ def _hint(act_hist, pos_hist, last_collided, boredom, last_msg=""):
         circle = max(xs) - min(xs) < 0.6 and max(ys) - min(ys) < 0.6
     if hint:
         pass
+    elif drei_dreh:
+        hint = ("Hinweis: Du drehst dich nur im Kreis. Nutze gehe_nach mit ziel (z. B. ziel=table, ziel=red_ball, "
+                "ziel=door) — es läuft automatisch hin, auch um Ecken. Drehen allein bringt dich nicht zum Ziel.")
     elif repeat:
         hint = ("Hinweis: Du wiederholst seit 3 Ticks dieselbe Aktion ohne Erfolg. "
                 "Wechsle die Aktion oder die Richtung (z. B. drehen ±90 und umschauen).")
