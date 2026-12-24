@@ -476,6 +476,10 @@ def main(argv):
                 mem_inflight = False
                 if mitem.get("error"):
                     evt({"evt": "handoff_fehler", "error": mitem["error"][:200]})
+                    cm.fallback_handoff(since_handoff, tick, (state.x, state.y))
+                    ticks_since_handoff = 0
+                    since_handoff = []
+                    mem_pending_ids = []
                 else:
                     hres = mitem.get("result") or {}
                     cm.add_handoff(hres, tick)
@@ -547,6 +551,7 @@ def main(argv):
 
         # --- Abschluss (stop): erst Handoff, dann Reflexion — seriell (GPU: parallel wäre langsamer) ---
         if ticks_since_handoff > 0:
+            cm.fallback_handoff(since_handoff, tick, (state.x, state.y))   # Not-Handoff schreiben, gleich ggf. überschreiben
             try:
                 mt, id_map = CM.build_memory_input(mind, cm, tick, since_handoff, boredom, pos=(state.x, state.y))
                 hres = brain.memory_update(mt)

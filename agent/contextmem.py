@@ -136,6 +136,28 @@ class ContextMemory:
             self.add_remarkable(t, tick, "handoff")
         return h
 
+    def fallback_handoff(self, since_handoff, tick, pos=None):
+        """Deterministischer Not-Handoff, wenn das Modell nichts Brauchbares liefert (oder beim Beenden vorab)."""
+        items = list(since_handoff or [])
+        ereignisse = []
+        for t in items[-30:]:
+            line = f"Tick {t.get('tick')}: {t.get('aktion')} — {str(t.get('message', ''))[:80]}"
+            if line not in ereignisse:
+                ereignisse.append(line)
+        old = self.handoff or {}
+        h = {
+            "tick": int(tick),
+            "stand": f"Automatischer Stand: Tick {tick}" + (f", Position (x={float(pos[0]):.1f}, y={float(pos[1]):.1f})" if pos else "") + ".",
+            "ereignisse": ereignisse[-4:], "entwicklungen": [], "entscheidungen": [],
+            "aufgaben": list(old.get("aufgaben") or []), "fakten": list(old.get("fakten") or []),
+        }
+        self.handoff = h
+        _atomic_write(self.handoff_path, json.dumps(h, ensure_ascii=False, indent=1))
+        os.makedirs(self.handoffs_dir, exist_ok=True)
+        _atomic_write(os.path.join(self.handoffs_dir, f"handoff_{int(tick):05d}.json"),
+                      json.dumps(h, ensure_ascii=False, indent=1))
+        return h
+
     def handoff_lines(self):
         h = self.handoff
         if not h:

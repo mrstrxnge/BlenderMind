@@ -57,6 +57,24 @@ class ContextMemoryTests(unittest.TestCase):
         self.assertEqual(h["aufgaben"], ["nur ein String"])
         self.assertEqual(h["fakten"], [])
 
+    def test_fallback_handoff(self):
+        self.cm.add_handoff({"stand": "Alt", "ereignisse": [], "entwicklungen": [], "entscheidungen": [],
+                             "aufgaben": ["Weiter erkunden"], "fakten": ["Tisch im Nordosten"], "remarkable_neu": [],
+                             "zusammenfassen": [], "veraltet": [], "beziehungen": []}, 90)
+        h = self.cm.fallback_handoff([
+            {"tick": 95, "aktion": "gehe_nach", "message": "Bei Tisch angekommen."},
+            {"tick": 96, "aktion": "warten", "message": "gewartet."},
+        ], 100, (1.0, 2.5))
+        self.assertEqual(h["tick"], 100)
+        self.assertIn("Automatischer Stand: Tick 100, Position (x=1.0, y=2.5).", h["stand"])
+        self.assertEqual(h["ereignisse"][-1], "Tick 96: warten — gewartet.")
+        self.assertEqual(h["aufgaben"], ["Weiter erkunden"])       # aus altem Handoff übernommen
+        self.assertEqual(self.cm.handoff["tick"], 100)
+        self.assertTrue(os.path.exists(os.path.join(self.mind.dir, "handoffs", "handoff_00100.json")))
+        # späterer LLM-Handoff überschreibt den Not-Handoff
+        self.cm.add_handoff({"stand": "Echter Stand", "remarkable_neu": ["x"]}, 100)
+        self.assertEqual(self.cm.handoff["stand"], "Echter Stand")
+
     def test_remarkable_dedupe_and_relevance(self):
         self.cm.add_remarkable("Der erste Regentag im Hof.", 10)
         self.cm.add_remarkable("Der erste Regentag im Hof.", 12)

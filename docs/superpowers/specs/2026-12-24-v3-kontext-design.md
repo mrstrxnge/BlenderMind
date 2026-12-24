@@ -27,6 +27,7 @@ Die KI arbeitet dauerhaft mit einem **konsistenten aktuellen Zustand**, **vollst
 - **Wer:** ein Text-Only-Aufruf an dasselbe Modell (`Brain.memory_update`, `MEMORY_PROMPT`, `HANDOFF_SCHEMA`, `temperature 0.3`, `max_tokens 700`). Eingabe: bisheriges Selbst, letzter Handoff, die Erlebnisse seit dem letzten Handoff (bis 45 Zeilen), bisherige Unverlierbar-Erinnerungen, die letzten ≤ 40 nummerierten Erinnerungen + Tick/Position/Langeweile.
 - **Ausgabe (JSON):** `stand` (1–3 Sätze), `ereignisse` (≤ 4, wichtigste seit letztem Handoff), `entwicklungen` (≤ 3), `entscheidungen` (≤ 2), `aufgaben` (≤ 3 laufende Vorhaben), `fakten` (≤ 4 dauerhafte Fakten), `remarkable_neu` (≤ 2), sowie die Konsolidierungsfelder (§6).
 - **Speicher:** `mind/handoff.json` (aktueller Stand) und `mind/handoffs/handoff_<tick>.json` (Archiv, je 5-stellig).
+- **Not-Handoff:** Liefert das Modell nichts Brauchbares (z. B. abgeschnittenes JSON nach 2 Versuchen) oder läuft beim Beenden das Zeitbudget ab, wird ein deterministischer Ersatz geschrieben (`fallback_handoff`: Stand = „Automatischer Stand: Tick N, Position …", Ereignisse = letzte Aktionen/Ergebnisse, Aufgaben/Fakten vom Vorgänger). Beim Beenden wird er sofort geschrieben und bei erfolgreichem Modell-Handoff überschrieben — ein Quit verliert also nie den Stand.
 - **Im Zustandstext:** Block `Dein Stand (Handoff von Tick N): …` + `Wichtige Ereignisse: …`, `Entwicklungen: …`, `Entscheidungen: …`, `Laufende Aufgaben: …`, `Fakten: …` — direkt nach dem Selbstbild, vor der Lage (Tick/Position…).
 
 ## 5. Remarkable Memory

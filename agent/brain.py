@@ -191,7 +191,8 @@ Antworte NUR mit JSON nach diesem Schema (keine Erklärung, kein Markdown):
 - zusammenfassen: 0–3 Einträge, die dasselbe sagen, zu einem Text verschmelzen („aus": die Nummern der Quellen aus der Liste).
 - veraltet: 0–4 Nummern von Erinnerungen, die nicht mehr stimmen (z. B. alte Positionen).
 - beziehungen: 0–3 Zusammenhänge zwischen zwei Erinnerungen (Nummern a und b + kurzer Zusammenhang).
-Alles auf Deutsch, KURZ. Nur JSON."""
+Halte dich SEHR kurz: höchstens 3 Einträge je Liste, „zusammenfassen"/„beziehungen" höchstens 2, jeder Satz unter 15 Wörtern, ganze Antwort unter 300 Tokens.
+Alles auf Deutsch. Nur JSON."""
 
 
 class Brain:
@@ -274,18 +275,29 @@ class Brain:
 
 
     def memory_update(self, summary_text, timeout=None, max_tokens=550):
-        """Handoff + Konsolidierung (Text-only): Selbst, letzter Handoff, Erlebnisse, nummerierte Erinnerungen."""
-        payload = {
-            "messages": [
-                {"role": "system", "content": MEMORY_PROMPT},
-                {"role": "user", "content": summary_text},
-            ],
-            "temperature": 0.3, "max_tokens": int(max_tokens),
-            "response_format": {"type": "json_schema",
-                                "json_schema": {"name": "handoff", "schema": HANDOFF_SCHEMA, "strict": True}},
-        }
-        content, _ = self._chat(payload, timeout)
-        obj = json.loads(content)
-        if not isinstance(obj, dict):
-            raise ValueError("Handoff ist kein JSON-Objekt")
-        return obj
+        """Handoff + Konsolidierung (Text-only): Selbst, letzter Handoff, Erlebnisse, nummerierte Erinnerungen.
+        Bei abgeschnittenem/unlesbarem JSON ein zweiter Versuch mit mehr Budget und Kürze-Hinweis."""
+        last_err = None
+        for attempt in range(2):
+            user = summary_text
+            if attempt == 1:
+                user += ("\n(Wichtig: Die letzte Antwort war unvollständig. Antworte jetzt SEHR kurz — "
+                         "höchstens 3 Einträge je Liste, ganze JSON-Antwort unter 300 Tokens.)")
+            payload = {
+                "messages": [
+                    {"role": "system", "content": MEMORY_PROMPT},
+                    {"role": "user", "content": user},
+                ],
+                "temperature": 0.3, "max_tokens": int(max_tokens) if attempt == 0 else 900,
+                "response_format": {"type": "json_schema",
+                                    "json_schema": {"name": "handoff", "schema": HANDOFF_SCHEMA, "strict": True}},
+            }
+            try:
+                content, _ = self._chat(payload, timeout)
+                obj = json.loads(content)
+                if isinstance(obj, dict):
+                    return obj
+                last_err = ValueError("Handoff ist kein JSON-Objekt")
+            except Exception as e:  # noqa: BLE001
+                last_err = e
+        raise ValueError(f"Handoff unbrauchbar: {last_err}")
