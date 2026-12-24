@@ -1,0 +1,23 @@
+[
+  {
+    "id": "freilauf",
+    "titel": "Freilauf",
+    "text": "Erkunde den Hof. Bewege dich viel und schau dir alles an.",
+    "max_ticks": 40,
+    "predicate": "freilauf"
+  },
+  {
+    "id": "beschreiben",
+    "titel": "Beschreiben",
+    "text": "Schau dich um und beschreibe, was du siehst: welche Objekte gibt es, und wo stehen sie relativ zu dir (links, rechts, vor dir)? Du darfst dich auch umdrehen.",
+    "max_ticks": 8,
+    "predicate": "beschreiben"
+  },
+  {
+    "id": "ball_auf_tisch",
+    "titel": "Roter Ball auf den Tisch",
+    "text": "Finde den roten Ball und lege ihn auf den Tisch.",
+    "max_ticks": 40,
+    "predicate": "ball_auf_tisch"
+  }
+]
