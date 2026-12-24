@@ -5,7 +5,7 @@ from . import worlddata as W
 
 
 def setup_world_objects(state, world):
-    """Charakter, Bälle und Tür im Blender-Szene an den Spielzustand anpassen."""
+    """Char-Figur (Roboter) und Bälle an den Spielzustand anpassen (Städtchen ist statisch)."""
     import bpy
     D = bpy.data.objects
 
@@ -18,69 +18,31 @@ def setup_world_objects(state, world):
         b = world.balls[name]
         D[name].location = (b["x"], b["y"], b["z"])
 
-    D["door"].rotation_euler = (0.0, 0.0, math.radians(90.0) if world.door_open else 0.0)
-
 
 def use_char_camera():
     import bpy
     bpy.context.scene.camera = bpy.data.objects["char_camera"]
 
 
-# --- Beobachter-Charakter (zweiter Charakter, orange) ----------------------
-
-def _observer_mat(name, rgb):
-    import bpy
-    m = bpy.data.materials.get(name) or bpy.data.materials.new(name)
-    m.use_nodes = True
-    b = m.node_tree.nodes.get("Principled BSDF")
-    if b:
-        b.inputs["Base Color"].default_value = (rgb[0], rgb[1], rgb[2], 1.0)
-    return m
-
+# --- Beobachter-Figur (zweiter Charakter, orange) --------------------------
 
 def ensure_observer():
-    """Legt den Beobachter (Kapsel + Kopf + Augen) an, falls noch nicht da; unsichtbar bis gesetzt."""
+    """Beobachter-Figur liegt fertig im world.blend (observer_root, Ritter, orange)."""
     import bpy
-    D = bpy.data.objects
-    if "observer_root" in D:
-        return D["observer_root"]
-    orange = (1.0, 0.52, 0.08)
-    dark = (0.02, 0.02, 0.02)
-    bpy.ops.object.empty_add(location=(0.0, 0.0, 0.0))
-    root = bpy.context.active_object
-    root.name = "observer_root"
-    parts = []
-    bpy.ops.mesh.primitive_cylinder_add(location=(0.0, 0.0, 0.85), radius=0.26, depth=1.3, vertices=24)
-    body = bpy.context.active_object
-    body.name = "observer_body"
-    body.data.materials.append(_observer_mat("m_observer", orange))
-    parts.append(body)
-    bpy.ops.mesh.primitive_uv_sphere_add(location=(0.0, 0.0, 1.5), radius=0.2, segments=24, ring_count=12)
-    head = bpy.context.active_object
-    head.name = "observer_head"
-    bpy.ops.object.shade_smooth()
-    head.data.materials.append(_observer_mat("m_observer", orange))
-    parts.append(head)
-    for i, sx in enumerate((-0.07, 0.07)):
-        bpy.ops.mesh.primitive_uv_sphere_add(location=(sx, 0.19, 1.53), radius=0.035, segments=16, ring_count=8)
-        eye = bpy.context.active_object
-        eye.name = f"observer_eye_{i}"
-        eye.data.materials.append(_observer_mat("m_observer_eye", dark))
-        parts.append(eye)
-    for o in parts:
-        o.parent = root
-    root.hide_render = True
-    root.hide_viewport = True
-    return root
+    return bpy.data.objects.get("observer_root")
 
 
 def set_observer(x=None, y=None, yaw=None):
-    """Beobachter-Capsule setzen; x=None blendet ihn aus."""
+    """Beobachter-Figur setzen; x=None blendet sie aus."""
     import bpy
-    root = ensure_observer()
+    root = bpy.data.objects.get("observer_root")
+    if root is None:
+        return
     if x is None:
         root.hide_render = True
+        root.hide_viewport = True
         return
     root.location = (x, y, 0.0)
     root.rotation_euler = (0.0, 0.0, -math.radians(yaw or 0.0))
     root.hide_render = False
+    root.hide_viewport = False

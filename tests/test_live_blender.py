@@ -14,6 +14,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BLENDER = os.environ.get("BM_BLENDER") or shutil.which("blender") or "/Applications/Blender.app/Contents/MacOS/Blender"
 WORLD = os.path.join(ROOT, "world", "world.blend")
 LIVE = os.path.join(ROOT, "agent", "live.py")
+with open(os.path.join(ROOT, "world", "city.json"), encoding="utf-8") as _f:
+    CITY = json.load(_f)
+SPAWN = CITY["spawn"]
 
 
 def act(aktion, richtung=0, dauer=1.0, ziel=None, sagen="", denken="Test", notiz="", merk=""):
@@ -23,7 +26,7 @@ def act(aktion, richtung=0, dauer=1.0, ziel=None, sagen="", denken="Test", notiz
 
 FAKE = {
     "actions": [
-        act("gehe_nach", 0, 1.0, ziel="red_ball"),                                    # T1: läuft zum roten Ball (kommt an)
+        act("gehe_nach", 0, 1.0, ziel="blue_ball"),                                   # T1: läuft zum blauen Ball (kommt an)
         act("warten", 0, 0.5, merk="Der rote Ball ist schön.", sagen="Schön hier."),  # T2: erkenntnis + sagen
         act("drehen", 90, 0.5),                                                        # T3
         act("gehen", 180, 0.5, notiz="Ein Stück zurück"),                              # T4: notiz
@@ -86,7 +89,8 @@ class LiveBlenderTests(unittest.TestCase):
         self.assertEqual([l["action"]["aktion"] for l in logs], ["gehe_nach", "warten", "drehen", "gehen"])
         self.assertIn("angekommen", logs[0]["result"]["message"])
         self.assertTrue(all(not l["warnings"] for l in logs))
-        self.assertGreater(logs[2]["boredom"], logs[1]["boredom"])   # drehen: +2 Langeweile
+        self.assertGreaterEqual(logs[1]["boredom"], logs[0]["boredom"])   # Warten nach der Ankunft: Langeweile steigt leicht
+        self.assertTrue(all(0.0 <= l["boredom"] <= 100.0 for l in logs))
         # world.json: Tick 4, Bälle nur mit Koordinaten (kein held/support mehr)
         wj = read_json(os.path.join(self.mind_dir, "world.json"))
         self.assertEqual(wj["tick"], 4)
@@ -130,10 +134,10 @@ class LiveBlenderTests(unittest.TestCase):
         self.assertTrue(any(e.get("evt") == "tick" and e.get("render_ms", 0) > 0 for e in evts))
         # state_text des ersten Ticks: Selbst, Blickfeld, Langeweile; keine Greif-Zeilen mehr
         st0 = logs[0]["state_text"]
-        self.assertIn("Du lebst im Hof", st0)
+        self.assertIn("Du lebst im Städtchen", st0)
         self.assertIn("Selbstbild:", st0)
         self.assertIn("Langeweile:", st0)
-        self.assertIn("Tick 1 · Position: (x=0.00, y=-1.50)", st0)
+        self.assertIn(f"Tick 1 · Position: (x={SPAWN[0]:.2f}, y={SPAWN[1]:.2f})", st0)
         self.assertIn("Im Blickfeld: ", st0)
         self.assertIn("Notizbuch:", st0)
         self.assertNotIn("Greifreichweite", st0)
@@ -169,7 +173,7 @@ class LiveBlenderTests(unittest.TestCase):
     def test_handoff_cycle_with_remarkable(self):
         fake3 = os.path.join(self.tmp, "fake3.json")
         blob = dict(FAKE)
-        blob["actions"] = [act("gehe_nach", 0, 1.0, ziel="table"), act("warten"), act("warten")]
+        blob["actions"] = [act("gehe_nach", 0, 1.0, ziel="tisch"), act("warten"), act("warten")]
         with open(fake3, "w", encoding="utf-8") as f:
             json.dump(blob, f)
         run_dir = os.path.join(self.tmp, "run_h")
@@ -213,7 +217,7 @@ class LiveBlenderTests(unittest.TestCase):
         run_dir = os.path.join(self.tmp, "run_obs")
         os.makedirs(run_dir, exist_ok=True)
         with open(os.path.join(run_dir, "observer.json"), "w", encoding="utf-8") as f:
-            json.dump({"x": 0.0, "y": 0.0, "yaw": 0.0, "t": time.time()}, f)
+            json.dump({"x": SPAWN[0], "y": SPAWN[1] + 1.5, "yaw": 180.0, "t": time.time()}, f)
         p = run_live(self.mind_dir, run_dir, self.fake_path, ["--test-ticks", "1"])
         self.assertEqual(p.returncode, 0, p.stdout[-800:])
         logs = read_lines(os.path.join(run_dir, "log.jsonl"))

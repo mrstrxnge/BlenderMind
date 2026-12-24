@@ -19,30 +19,28 @@ class PlaybackTests(unittest.TestCase):
         self.pb = L.Playback(self.s, self.w)
 
     def test_playback_interpolates(self):
+        y0 = W.SPAWN[1]
         res = self.pb.start({"aktion": "gehen", "richtung_grad": 0, "dauer_s": 2.0}, now=100.0)
         self.assertAlmostEqual(res["moved_m"], 2.4, places=3)
         self.assertTrue(self.pb.busy)
         x, y, yaw = self.pb.display(100.0)
-        self.assertAlmostEqual(y, -1.5, places=6)
+        self.assertAlmostEqual(y, y0, places=6)
         x, y, yaw = self.pb.display(101.0)          # Hälfte
-        self.assertAlmostEqual(y, -0.3, places=5)
+        self.assertAlmostEqual(y, y0 + 1.2, places=5)
         x, y, yaw = self.pb.display(102.0)          # Ende
-        self.assertAlmostEqual(y, 0.9, places=5)
+        self.assertAlmostEqual(y, y0 + 2.4, places=5)
         self.assertTrue(self.pb.done(102.0))
         self.assertFalse(self.pb.done(101.9))
         x, y, _ = self.pb.display(110.0)            # danach Endzustand
-        self.assertAlmostEqual(y, 0.9, places=5)
-        self.assertAlmostEqual(self.s.y, 0.9, places=5)   # state ist bereits am Ziel
+        self.assertAlmostEqual(y, y0 + 2.4, places=5)
+        self.assertAlmostEqual(self.s.y, y0 + 2.4, places=5)   # state ist bereits am Ziel
 
     def test_playback_done_at_end_for_instant_actions(self):
-        self.s.x, self.s.y = 0.0, -11.2
-        res = self.pb.start({"aktion": "oeffnen", "ziel": "door", "dauer_s": 0.5}, now=50.0)
-        self.assertTrue(self.w.door_open)
+        x0, y0 = W.SPAWN[0], W.SPAWN[1]
+        res = self.pb.start({"aktion": "warten", "dauer_s": 1.0}, now=50.0)
         self.assertFalse(self.pb.busy)
         self.assertTrue(self.pb.done(50.0))
-        self.assertEqual(self.pb.display(50.0), (0.0, -11.2, 0.0))
-        res = self.pb.start({"aktion": "warten", "dauer_s": 1.0}, now=51.0)
-        self.assertTrue(self.pb.done(51.0))
+        self.assertEqual(self.pb.display(50.0), (x0, y0, W.SPAWN[2]))
 
     def test_playback_turn_interpolates_yaw(self):
         self.pb.start({"aktion": "drehen", "richtung_grad": 90, "dauer_s": 1.0}, now=200.0)
@@ -56,13 +54,14 @@ class PlaybackTests(unittest.TestCase):
         self.assertAlmostEqual(pb2.display(11.0)[2], -160.0, places=4)
 
     def test_playback_shift_on_pause(self):
+        y0 = W.SPAWN[1]
         self.pb.start({"aktion": "gehen", "richtung_grad": 0, "dauer_s": 2.0}, now=100.0)
         self.pb.shift(5.0)                           # 5 s Pause mitten im Laufen
-        x, y, _ = self.pb.display(103.0)            # entspricht vorher t=98 → 0 %... nein: (103-105)/2 < 0 → 0
-        self.assertAlmostEqual(y, -1.5, places=6)
+        x, y, _ = self.pb.display(103.0)            # noch vor dem verschobenen Start → 0 %
+        self.assertAlmostEqual(y, y0, places=6)
         self.assertFalse(self.pb.done(106.0))
         x, y, _ = self.pb.display(106.0)            # Hälfte der Aktion
-        self.assertAlmostEqual(y, -0.3, places=5)
+        self.assertAlmostEqual(y, y0 + 1.2, places=5)
         self.assertTrue(self.pb.done(107.0))
 
 

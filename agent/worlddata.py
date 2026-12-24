@@ -1,98 +1,72 @@
-"""Weltdaten: Objekte, Kollider, Weltzustand, Erfolgsprädikate. Kein bpy!
+"""Weltdaten v4 „Städtchen": Objekte, Kollider, Weltzustand — alles aus world/city.json. Kein bpy!
 
 Koordinaten: x nach Osten, y nach Norden. yaw in Grad, 0 = +y, 90 = +x.
+Die Map ist das fertig gestaltete CC0-Städtchen (assets/city/…), gebaut von world/build_city.py.
 """
 import copy
 import json
 import math
+import os
 
-# --- Konstanten (Spec §4/§5) ---
-ARENA_HALF = 12.0
-WALL_THICK = 0.3
-WALL_INNER = 11.85
-WALL_HEIGHT = 3.0
+_HERE = os.path.dirname(os.path.abspath(__file__))
+_CITY_PATH = os.path.normpath(os.path.join(_HERE, "..", "world", "city.json"))
+with open(_CITY_PATH, encoding="utf-8") as _f:
+    CITY = json.load(_f)
+
+NAME = CITY.get("name", "Städtchen")
+HALF = float(CITY.get("half", 20.0))
+WALK_LIM = float(CITY.get("walk_lim", 18.9))
 CHAR_RADIUS = 0.3
 EYE_HEIGHT = 1.6
 SPEED = 1.2
 STEP_HZ = 30
-SPAWN = (0.0, -1.5, 0.0)
-DOOR_HALF_WIDTH = 0.6
-DOOR_Y = -12.0
-DOOR_REACH = 1.5
-BALL_RADIUS = 0.15
-REACH = 1.0
-PLACE_DIST = 0.6
-TABLE_TOP = {"x": (1.7, 3.3), "y": (2.55, 3.45), "z": 0.79}
+SPAWN = tuple(CITY["spawn"])
+BALL_RADIUS = float(CITY.get("ball_radius", 0.16))
 MAX_DIST = 30.0
 
-# Kammer hinter der Tür (damit niemand aus der Welt fällt)
-ALCOVE_X = 1.5
-ALCOVE_Y_FAR = -15.3
-
-OBJECTS = {
-    "red_ball": {"kind": "ball", "pos": (0.6, 1.6), "radius": 0.15, "color": (0.85, 0.05, 0.05), "movable": True},
-    "blue_ball": {"kind": "ball", "pos": (-1.2, 4.2), "radius": 0.15, "color": (0.05, 0.15, 0.8), "movable": True},
-    "table": {"kind": "box", "pos": (2.5, 3.0), "size": (1.6, 0.9, 0.79)},
-    "crate_1": {"kind": "box", "pos": (-1.5, 2.2), "size": (0.7, 0.7, 0.7)},
-    "crate_2": {"kind": "box", "pos": (-0.6, 2.6), "size": (0.6, 0.6, 0.6)},
-    "tree": {"kind": "cylinder", "pos": (5.0, 6.0), "radius": 0.35},
-    "door": {"kind": "door", "pos": (0.0, DOOR_Y), "width": 1.2},
-}
+OBJECTS = {}
+for _k, _o in CITY["objects"].items():
+    _bx = tuple(float(v) for v in _o["box"])
+    OBJECTS[_k] = {"pos": (float(_o["x"]), float(_o["y"])), "box": _bx, "name": _o["name"],
+                   "kind": "ball" if _o.get("ball") else "box"}
+BALL_NAMES = tuple(k for k, o in OBJECTS.items() if o["kind"] == "ball")
 OBJECT_NAMES = tuple(OBJECTS.keys())
-BALL_NAMES = tuple(n for n, o in OBJECTS.items() if o["kind"] == "ball")
+DISPLAY_NAMES = {k: o["name"] for k, o in OBJECTS.items()}
+SIGHT_OBJECTS = tuple(CITY.get("sight", list(OBJECTS.keys())))
+BLOCKERS = tuple(tuple(float(v) for v in b) for b in CITY.get("blockers", []))
 
-DISPLAY_NAMES = {
-    "red_ball": "roter Ball",
-    "blue_ball": "blauer Ball",
-    "table": "Tisch",
-    "crate_1": "Kiste 1",
-    "crate_2": "Kiste 2",
-    "tree": "Baum",
-    "door": "Tür",
-}
-
-# Stichwörter für die Beschreibungs-Auswertung (Objekt -> Stichwörter, klein geschrieben)
+# Stichwörter für die Beschreibungs-Auswertung (klein geschrieben)
 DESCRIBE_KEYWORDS = {
-    "red_ball": ["roter ball", "rote kugel", "roten ball", "rote ball", "roten kugel"],
-    "blue_ball": ["blauer ball", "blaue kugel", "blauen ball", "blaue ball", "blauen kugel"],
-    "table": ["tisch"],
-    "crate": ["kiste", "kisten", "karton", "kartons", "würfel", "wuerfel"],
-    "tree": ["baum"],
-    "door": ["tür", "tuer"],
+    "red_ball": ["roter ball", "rote kugel", "roten ball", "rote ball"],
+    "blue_ball": ["blauer ball", "blaue kugel", "blauen ball", "blaue ball"],
+    "brunnen": ["brunnen"],
+    "taverne": ["taverne", "wirtshaus"],
+    "rathaus": ["rathaus"],
+    "kirche": ["kirche"],
+    "schmiede": ["schmiede"],
+    "tisch": ["tisch"],
+    "kiste": ["kiste", "kisten"],
+    "tor": ["tor", "stadttor"],
+    "haus": ["haus", "häuser", "gebäude"],
 }
 
 
-def load_tasks(path):
-    with open(path, encoding="utf-8") as f:
-        return json.load(f)
+def cell_of(x, y):
+    """Rasterzelle (1 m) für die Abdeckungs-Statistik."""
+    return int(math.floor(x)), int(math.floor(y))
 
 
 def static_boxes():
-    """Achsenparallele Boxen (xmin, xmax, ymin, ymax) der festen Welt."""
-    return [
-        (-ARENA_HALF, ARENA_HALF, WALL_INNER, ARENA_HALF + WALL_THICK),              # wall_n
-        (-ARENA_HALF, -DOOR_HALF_WIDTH, -ARENA_HALF - WALL_THICK, -WALL_INNER),      # wall_s west
-        (DOOR_HALF_WIDTH, ARENA_HALF, -ARENA_HALF - WALL_THICK, -WALL_INNER),        # wall_s ost
-        (WALL_INNER, ARENA_HALF + WALL_THICK, -ARENA_HALF, ARENA_HALF),              # wall_e
-        (-ARENA_HALF - WALL_THICK, -WALL_INNER, -ARENA_HALF, ARENA_HALF),            # wall_w
-        (ALCOVE_X, ALCOVE_X + 0.15, ALCOVE_Y_FAR, -ARENA_HALF - WALL_THICK),         # Kammer ost
-        (-ALCOVE_X - 0.15, -ALCOVE_X, ALCOVE_Y_FAR, -ARENA_HALF - WALL_THICK),       # Kammer west
-        (-ALCOVE_X - 0.15, ALCOVE_X + 0.15, ALCOVE_Y_FAR - 0.15, ALCOVE_Y_FAR),      # Kammer süd
-        (1.7, 3.3, 2.55, 3.45),                                                      # Tisch
-        (-1.85, -1.15, 1.85, 2.55),                                                  # crate_1
-        (-0.9, -0.3, 2.3, 2.9),                                                      # crate_2
-    ]
+    """Achsenparallele Boxen (xmin, ymin, xmax, ymax) der festen Welt (Häuser, Mauer, Möbel …)."""
+    return list(BLOCKERS)
 
 
 def box_colliders(world):
-    boxes = static_boxes()
-    if not world.door_open:
-        boxes.append((-DOOR_HALF_WIDTH, DOOR_HALF_WIDTH, DOOR_Y - 0.15, DOOR_Y + 0.15))
-    return [("box",) + tuple(b) for b in boxes]
+    return [("box", b[0], b[2], b[1], b[3]) for b in BLOCKERS]
 
 
 def circle_colliders(world):
-    cols = [("circle", 5.0, 6.0, 0.35)]  # Baumstamm
+    cols = []
     for name, b in world.balls.items():
         cols.append(("circle", b["x"], b["y"], BALL_RADIUS))
     return cols
@@ -103,7 +77,7 @@ def all_colliders(world):
 
 
 class World:
-    """Veränderlicher Weltzustand (Bälle, Tür, Statistik)."""
+    """Veränderlicher Weltzustand (Bälle, Statistik)."""
 
     def __init__(self):
         self.reset()
@@ -144,11 +118,10 @@ class World:
         if self._reachable is None:
             from . import geometry as G
             cells = set()
-            closed = World()
-            closed.door_open = False
-            cols = all_colliders(closed)
-            for ix in range(-12, 12):
-                for iy in range(-12, 12):
+            cols = all_colliders(self)
+            lim = int(WALK_LIM)
+            for ix in range(-lim, lim):
+                for iy in range(-lim, lim):
                     if not G.circle_blocked(ix + 0.5, iy + 0.5, CHAR_RADIUS, cols):
                         cells.add((ix, iy))
             self._reachable = cells
@@ -181,50 +154,44 @@ class World:
 
 def target_points(name, world):
     """Annäherungspunkte (x, y, yaw) für gehe_nach — frei, mit Blick aufs Objekt."""
-    import math
     from . import geometry as G
     cols = all_colliders(world)
+    lim = WALK_LIM - 0.25
 
     def ok(x, y):
-        return not G.circle_blocked(x, y, CHAR_RADIUS, cols)
+        return abs(x) <= lim and abs(y) <= lim and not G.circle_blocked(x, y, CHAR_RADIUS, cols)
 
     pts = []
-    if name == "table":
-        cx, cy = OBJECTS["table"]["pos"]
-        hx, hy = 0.8, 0.45
-        off = PLACE_DIST - 0.02   # 2 cm näher an die Platte → Ablagepunkt (0,6 m voraus) sicher auf dem Tisch
-        pts = [(cx, cy - hy - off, 0.0), (cx, cy + hy + off, 180.0),
-               (cx - hx - off, cy, 90.0), (cx + hx + off, cy, -90.0)]
-    elif name == "door":
-        pts = [(0.0, DOOR_Y + 0.9, 180.0)]
-    elif name in BALL_NAMES:
+    if name in BALL_NAMES:
         b = world.balls[name]
         cx, cy = b["x"], b["y"]
         for k in range(8):
             a = math.radians(k * 45.0)
             x, y = cx + math.sin(a) * 0.55, cy + math.cos(a) * 0.55
             pts.append((x, y, math.degrees(math.atan2(cx - x, cy - y))))
-    else:
-        o = OBJECTS[name]
-        cx, cy = o["pos"]
-        r = max(o.get("size", (0.6, 0.6, 0))[0], o.get("radius", 0.35)) / 2.0 + 0.65
-        for k in range(8):
-            a = math.radians(k * 45.0)
-            x, y = cx + math.sin(a) * r, cy + math.cos(a) * r
+    elif name in OBJECTS:
+        x0, y0, x1, y1 = OBJECTS[name]["box"]
+        cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
+        hx, hy = max((x1 - x0) / 2.0, 0.05), max((y1 - y0) / 2.0, 0.05)
+        clear = 0.6
+        for k in range(16):
+            a = math.radians(k * 22.5)
+            dx, dy = math.sin(a), math.cos(a)
+            t = 1.0 / max(abs(dx) / hx, abs(dy) / hy)   # Schnittpunkt mit dem Rechteckrand
+            x, y = cx + dx * (t + clear), cy + dy * (t + clear)
             pts.append((x, y, math.degrees(math.atan2(cx - x, cy - y))))
     return [(round(x, 3), round(y, 3), float(yaw)) for (x, y, yaw) in pts if ok(x, y)]
 
 
-def find_path(world, start, goal, cell=0.5, max_expand=4000):
+def find_path(world, start, goal, cell=0.5, max_expand=6000):
     """A*-Pfad auf 0,5-m-Raster (8 Nachbarn, kein Ecken-Schneiden).
 
     Rückgabe: Liste (x, y) ab dem Startpunkt bis genau goal, oder None."""
     import heapq
-    import math
     from . import geometry as G
 
     cols = all_colliders(world)
-    lim = ARENA_HALF - 0.3
+    lim = WALK_LIM - 0.3
 
     def free(x, y):
         return lim >= abs(x) and lim >= abs(y) and not G.circle_blocked(x, y, CHAR_RADIUS, cols)
@@ -314,7 +281,6 @@ def find_path(world, start, goal, cell=0.5, max_expand=4000):
 
 
 def _line_free(x0, y0, x1, y1, cols):
-    import math
     from . import geometry as G
     d = math.hypot(x1 - x0, y1 - y0)
     n = max(1, int(d / 0.15))

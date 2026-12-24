@@ -391,11 +391,8 @@ def main(argv):
                 last_vis = O.visible_objects(state, world)
                 new_objs = mind.note_seen(last_vis)
 
-                interacted = akt == "oeffnen" and "geöffnet" in msg
-                erlebnis = "Ich habe die Tür geöffnet." if interacted else None
-                if erlebnis:
-                    mind.add_memory("erlebnis", erlebnis, tick)
-                elif new_cell:
+                interacted = False
+                if new_cell:
                     cx, cy = sorted(new_cells)[0]
                     mind.add_memory("erlebnis", f"Neue Ecke bei (x={int(cx + 0.5)}, y={int(cy + 0.5)}) entdeckt.", tick)
                 if action["merk"].strip():

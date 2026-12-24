@@ -91,7 +91,9 @@ printf '[{"id":"%s","label":"%s","model":"%s","mmproj":"%s"}]\n' "$MODEL" "$M_LA
 mkdir -p "$RES/world" "$RES/agent"
 cp "$ROOT/world/world.blend" "$RES/world/world.blend"
 cp "$ROOT"/agent/*.py "$RES/agent/"
-cp "$ROOT/world/layout.json" "$RES/world/layout.json"
+cp "$ROOT/world/city.json" "$RES/world/city.json"
+cp "$ROOT/world/city.usdz" "$RES/world/city.usdz"
+cp "$ROOT/world/char_robot.usdz" "$RES/world/char_robot.usdz"
 
 echo "== 5/6 Signieren"
 codesign --force -s - "$APP"

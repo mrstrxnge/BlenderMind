@@ -41,3 +41,11 @@ Bundle: `dist/BlenderMind-35-4b.dmg` (3,4 GB), installiert unter `/Applications/
 - **Memory Consolidation:** deterministisch alle 50 Ticks (Duplikate → `n`/`zuletzt`; alte unintuitive → `memory_archiv.jsonl`) + LLM-Vorschläge je Handoff (`zusammenfassen`→`konsolidiert`, `veraltet`, `beziehungen`→`beziehung`), Zuordnung über stabile Memory-IDs. Echter Lauf: `merged 1, relations 1` je Handoff.
 - **Context Manager:** Selbst → Handoff → Unverlierbar → Lage/Blickfeld → Erinnerungen (letzte 3 + 2 relevante) → Chatverlauf (letzte 4) → offene Chat-Nachricht → Aktion/Notizbuch → Hinweis.
 - **Tests:** `test_context.py` 8, `test_live_blender.py` 6 (+ Handoff-Zyklus, Restart mit Handoff/Unverlierbar), pure/live_pure/nav/brain/blender angepasst — alle grün (Details: Spec `docs/superpowers/specs/2026-12-24-v3-kontext-design.md`).
+
+## v4 — Figur & fertige Map (24.12.2026)
+
+- **Assets:** `assets/city/medieval_mmo_starter_realm_scene.glb` (CC0, 3dassets.dev Starter-Scene), `assets/chars/character-robot.glb` + `character-knight.glb` (Kenney Mini Characters, CC0) — Lizenzen in `assets/README.md`.
+- **Welt:** `blender -b --python-exit-code 1 -P world/build_city.py` → 216 Bauteile, 118 k Dreiecke, `city.usdz` 4,8 MB, `city.json` (28 Objekte, 70 Blocker, 656 erreichbare 1-m-Zellen, BFS: alle 28 Objekte erreichbar).
+- **Tests:** pure 75 OK; `test_blender` 6 OK; `test_live_blender` 6 OK.
+- **Echter Lauf `runs/v4test` (Qwen3.5 4B, 10 Ticks):** gehe_nach brunnen → tisch → taverne → markt_1; 17,8 m, 0 Kollisionen, p50 2,16 s, Render p50 184 ms.
+- **App:** `xcodebuild BUILD SUCCEEDED`; SceneKit-Snapshot zeigt Städtchen + Roboter + Bälle (USDZ-Pfad verifiziert); Bundle neu gebaut/installiert, Abnahme 3× PASS.

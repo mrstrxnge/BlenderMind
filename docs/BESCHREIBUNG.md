@@ -40,3 +40,13 @@ Du bist ein zweiter Charakter (orange) im Hof: **First Person** (Kamera = deine 
 ## Ausdrücklich nicht
 
 Keine Aufgaben, kein Spieler-Charakter für das Wesen, kein Benchmark, kein Fine-Tuning, keine Tools; die App ist lokal gebaut (ad-hoc signiert), Einzelplatz.
+
+
+## v4 — Figur & fertige Map (24.12.2026)
+
+- **KI-Figur:** Kenney „Mini Characters" `character-robot` (CC0, ≈ 780 Dreiecke, 1,25 m) statt Kapsel; **Beobachter:** `character-knight` (orange eingefärbt), beide mit Idle-Pose.
+- **Map:** fertige CC0-Starter-Scene „Medieval MMO Starter Realm" (3dassets.dev), auf das ummauerte Städtchen (±20 m) zugeschnitten — 216 Bauteile, 118 k Dreiecke: 21 Gebäude, Mauer mit Türmen, Stadttor, Marktplatz mit Brunnen, 3 Stände, Tisch, Bänke, Laternen. Keine grauen Primitiven mehr.
+- **Bau/Export:** `world/build_city.py` → `world.blend`, `city.usdz` (SceneKit), `char_robot.usdz`, `city.json` (28 Objekte, 70 Blocker, Spawn, Bälle). App lädt die USDZ-Dateien direkt in SceneKit.
+- **Kollision:** nur Bauteile ≥ 2,6 m (Kanten 0,35 m eingerückt) blockieren; kleine Requisiten (Karre, Fass, Kiste, Bank, Tisch) sind Durchlauf-Deko → 656 erreichbare Zellen, alle 28 Objekte erreichbar.
+- **Aktionen:** `oeffnen` entfällt (kein interaktives Tor) → `gehen, drehen, warten, gehe_nach`.
+- **Tests:** 75 pure Tests, 6 Blender-Szene-Tests, 6 Live-Blender-Tests grün; echter 4B-Lauf im Städtchen: Brunnen → Tisch → Taverne → Marktstand 1, 17,8 m, 0 Kollisionen, p50 2,16 s. Spec: `docs/superpowers/specs/2026-12-24-v4-staedtchen-design.md`.

@@ -2,44 +2,24 @@ import AppKit
 import CoreGraphics
 import SceneKit
 
-// MARK: - Datentypen aus world/layout.json und live.json
+// MARK: - Datentypen aus world/city.json und live.json
 
-struct LayoutBlob: Codable {
-    struct Prim: Codable {
-        let kind: String
+struct CityBlob: Codable {
+    struct Obj: Codable {
         let name: String
-        let center: [Double]
-        var size: [Double]?
-        var radius: Double?
-        var height: Double?
-        let color: [Double]
-        var rot_z_deg: Double?
-        var group: String?
+        let x: Double
+        let y: Double
+        let box: [Double]
     }
 
-    struct Dynamic: Codable {
-        struct Door: Codable {
-            let hinge: [Double]
-            let center: [Double]
-            let size: [Double]
-            let knob: [Double]
-            let color: [Double]
-        }
-
-        struct Char: Codable {
-            let radius: Double
-            let eye_height: Double
-            let height: Double
-        }
-
-        let balls: [String]
-        let spawn: [Double]
-        let char: Char
-        let door: Door
-    }
-
-    let primitives: [Prim]
-    let dynamic: Dynamic
+    let name: String
+    let half: Double
+    let walk_lim: Double
+    let spawn: [Double]
+    let blockers: [[Double]]
+    let balls: [String: [Double]]
+    let ball_radius: Double
+    let objects: [String: Obj]
 }
 
 struct LiveState: Codable {
@@ -82,27 +62,26 @@ struct Obstacle {
     }
 }
 
-// MARK: - Szene: der Hof als SceneKit-Game-Fenster + Beobachter-Charakter (WASD)
+// MARK: - Szene: das Städtchen als SceneKit-Game-Fenster + Beobachter-Charakter (WASD)
 
-/// Baut die Welt aus world/layout.json und spiegelt den Live-Zustand (live.json) in die Szene.
+/// Lädt das fertige Städtchen (world/city.usdz), die Roboter-Figur der KI (world/char_robot.usdz) und
+/// spiegelt den Live-Zustand (live.json) in die Szene.
 /// Abbildung Blender → SceneKit: (x, y, z) → (x, z, −y); Blick eulerAngles.y = −yaw.
 /// Der Beobachter ist ein zweiter Charakter (orange), der mit WASD frei herumläuft;
-/// die Kamera kreist per Maus-Drag um ihn (Scrollen = Zoom).
+/// in First Person ist die Kamera der Beobachter (Augenhöhe 1,6 m).
 final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegate {
     let scene = SCNScene()
     private(set) var cameraNode: SCNNode?
     private var charNode = SCNNode()
-    private var doorNode: SCNNode?
     private var ballNodes: [String: SCNNode] = [:]
     private var loaded = false
 
     // Beobachter-Charakter
     let playerNode = SCNNode()
-    private(set) var playerPos = SIMD2<Double>(2.0, -7.0)   // Blender-Koordinaten (x, y)
+    private(set) var playerPos = SIMD2<Double>(0.0, 0.0)   // Blender-Koordinaten (x, y)
     private(set) var playerYaw = 0.0
     private var obstacles: [Obstacle] = []
-    private var doorObstacle: Obstacle?
-    private var doorOpen = false
+    private var walkLimit = 18.6
     // First-Person-Kamera: Yaw-Knoten (Kopf) → Pitch-Knoten → Kamera. Kein Roll möglich.
     private var camYawNode: SCNNode?
     private var camPitchNode: SCNNode?
@@ -132,9 +111,9 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
         moveTimer?.invalidate()
     }
 
-    func load(layoutURL: URL) {
+    func load(layoutURL: URL, cityUSDZ: URL, robotUSDZ: URL) {
         guard !loaded, let data = try? Data(contentsOf: layoutURL),
-              let blob = try? JSONDecoder().decode(LayoutBlob.self, from: data) else { return }
+              let blob = try? JSONDecoder().decode(CityBlob.self, from: data) else { return }
         loaded = true
 
         scene.background.contents = NSColor(calibratedRed: 0.55, green: 0.72, blue: 0.95, alpha: 1)
@@ -153,46 +132,53 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
         let ambient = SCNNode()
         ambient.light = SCNLight()
         ambient.light?.type = .ambient
-        ambient.light?.intensity = 380
+        ambient.light?.intensity = 420
         ambient.light?.color = NSColor(calibratedWhite: 0.92, alpha: 1)
         scene.rootNode.addChildNode(ambient)
 
-        for p in blob.primitives {
-            let node = makeNode(p)
-            let c = p.center
-            node.position = SCNVector3(CGFloat(c[0]), CGFloat(c[2]), CGFloat(-c[1]))
-            if let rz = p.rot_z_deg {
-                node.eulerAngles.y = CGFloat(rz * .pi / 180.0)
-            }
-            if p.group == "char" {
-                charNode.addChildNode(node)
-            } else {
-                scene.rootNode.addChildNode(node)
-                if blob.dynamic.balls.contains(p.name) {
-                    ballNodes[p.name] = node
-                }
+        // Fertig gestaltete Stadt (USDZ, aus Blender exportiert)
+        if let city = try? SCNScene(url: cityUSDZ, options: nil) {
+            for c in city.rootNode.childNodes {
+                c.removeFromParentNode()
+                scene.rootNode.addChildNode(c)
             }
         }
 
-        // Tür: Knoten am Scharnier; Blatt um +Breite/2 in x versetzt, öffnet um +90° um y.
-        let d = blob.dynamic.door
-        let door = SCNNode()
-        door.position = SCNVector3(CGFloat(d.hinge[0]), CGFloat(d.hinge[2]), CGFloat(-d.hinge[1]))
-        let leafGeo = SCNBox(width: CGFloat(d.size[0]), height: CGFloat(d.size[2]), length: CGFloat(d.size[1]), chamferRadius: 0)
-        leafGeo.firstMaterial?.diffuse.contents = color(d.color)
-        leafGeo.firstMaterial?.roughness.contents = 0.7
-        let leaf = SCNNode(geometry: leafGeo)
-        leaf.position = SCNVector3(CGFloat(d.size[0] / 2.0), 0, 0)
-        door.addChildNode(leaf)
-        let knob = SCNNode(geometry: SCNSphere(radius: 0.05))
-        knob.geometry?.firstMaterial?.diffuse.contents = NSColor(calibratedWhite: 0.05, alpha: 1)
-        knob.position = SCNVector3(CGFloat(d.knob[0]), CGFloat(d.knob[2]), CGFloat(-d.knob[1]))
-        leaf.addChildNode(knob)
-        scene.rootNode.addChildNode(door)
-        doorNode = door
-
+        // Roboter-Figur (KI) — Knoten bewegt sich wie in Blender über char_root
         charNode.name = "char_root"
+        if let robot = try? SCNScene(url: robotUSDZ, options: nil) {
+            for c in robot.rootNode.childNodes {
+                c.removeFromParentNode()
+                charNode.addChildNode(c)
+            }
+        }
         scene.rootNode.addChildNode(charNode)
+
+        // Bälle (Positionen kommen aus live.json)
+        for (name, xy) in blob.balls {
+            let geo = SCNSphere(radius: CGFloat(blob.ball_radius))
+            let mat = SCNMaterial()
+            mat.diffuse.contents = name == "red_ball"
+                ? NSColor(calibratedRed: 0.85, green: 0.05, blue: 0.05, alpha: 1)
+                : NSColor(calibratedRed: 0.05, green: 0.15, blue: 0.80, alpha: 1)
+            mat.roughness.contents = 0.5
+            geo.materials = [mat]
+            let node = SCNNode(geometry: geo)
+            node.name = name
+            node.position = SCNVector3(CGFloat(xy[0]), CGFloat(blob.ball_radius), CGFloat(-xy[1]))
+            scene.rootNode.addChildNode(node)
+            ballNodes[name] = node
+        }
+
+        // Spawn des Beobachters aus city.json
+        if blob.spawn.count >= 2 {
+            playerPos = SIMD2(blob.spawn[0], blob.spawn[1])
+            if blob.spawn.count >= 3 {
+                playerYaw = blob.spawn[2]
+                camYaw = blob.spawn[2]
+            }
+        }
+        walkLimit = blob.walk_lim - 0.3
 
         buildObstacles(blob)
         buildPlayerNode()
@@ -215,46 +201,13 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
         startMovement()
     }
 
-    private func color(_ c: [Double]) -> NSColor {
-        func v(_ i: Int) -> CGFloat { i < c.count ? CGFloat(c[i]) : 0.5 }
-        return NSColor(calibratedRed: v(0), green: v(1), blue: v(2), alpha: 1)
-    }
-
-    private func makeNode(_ p: LayoutBlob.Prim) -> SCNNode {
-        let geo: SCNGeometry
-        switch p.kind {
-        case "box":
-            let s = p.size ?? [1, 1, 1]
-            geo = SCNBox(width: CGFloat(s[0]), height: CGFloat(s[2]), length: CGFloat(s[1]), chamferRadius: 0)
-        case "sphere":
-            geo = SCNSphere(radius: CGFloat(p.radius ?? 0.1))
-        default:
-            geo = SCNCylinder(radius: CGFloat(p.radius ?? 0.1), height: CGFloat(p.height ?? 1))
-        }
-        let mat = SCNMaterial()
-        mat.diffuse.contents = color(p.color)
-        mat.roughness.contents = 0.8
-        geo.materials = [mat]
-        let node = SCNNode(geometry: geo)
-        node.name = p.name
-        return node
-    }
-
     // MARK: - Beobachter-Charakter (WASD)
 
-    private func buildObstacles(_ blob: LayoutBlob) {
+    private func buildObstacles(_ blob: CityBlob) {
         obstacles = []
-        for p in blob.primitives {
-            if p.group == "char" || p.name == "floor" || p.name == "path" { continue }
-            let c = p.center
-            if p.kind == "box", let s = p.size, min(s[0], s[1]) >= 0.3, c[2] + s[2] / 2 > 0.4 {
-                obstacles.append(.box(c[0] - s[0] / 2, c[0] + s[0] / 2, c[1] - s[1] / 2, c[1] + s[1] / 2))
-            } else if p.kind == "cylinder", p.name == "tree_trunk" {
-                obstacles.append(.circle(c[0], c[1], p.radius ?? 0.35))
-            }
+        for b in blob.blockers where b.count >= 4 {
+            obstacles.append(.box(b[0], b[2], b[1], b[3]))
         }
-        let d = blob.dynamic.door
-        doorObstacle = .box(d.hinge[0], d.hinge[0] + d.size[0], d.hinge[1] - 0.15, d.hinge[1] + 0.15)
     }
 
     private func buildPlayerNode() {
@@ -284,15 +237,14 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
             playerNode.addChildNode(e)
         }
         playerNode.name = "observer_root"
-        playerNode.position = SCNVector3(playerPos.x, 0, -playerPos.y)
+        playerNode.position = SCNVector3(CGFloat(playerPos.x), 0, CGFloat(-playerPos.y))
         playerNode.isHidden = true      // First Person: die Kamera IST der Beobachter (Augenhöhe)
         scene.rootNode.addChildNode(playerNode)
     }
 
     private func blocked(_ x: Double, _ y: Double) -> Bool {
-        var all = obstacles
-        if let d = doorObstacle, !doorOpen { all.append(d) }
-        for o in all {
+        if abs(x) > walkLimit || abs(y) > walkLimit { return true }
+        for o in obstacles {
             if o.isBox {
                 let nx = min(max(x, o.x0), o.x1)
                 let ny = min(max(y, o.y0), o.y1)
@@ -306,7 +258,7 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
 
     /// First-Person: Yaw am Kopf-Knoten, Pitch am Kamera-Knoten → Horizont bleibt immer gerade.
     private func updateCamera() {
-        camYawNode?.position = SCNVector3(playerPos.x, 1.6, -playerPos.y)
+        camYawNode?.position = SCNVector3(CGFloat(playerPos.x), 1.6, CGFloat(-playerPos.y))
         camYawNode?.eulerAngles = SCNVector3(0, CGFloat(-camYaw * .pi / 180.0), 0)
         camPitchNode?.eulerAngles = SCNVector3(CGFloat(camPitch * .pi / 180.0), 0, 0)
     }
@@ -434,7 +386,7 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
             }
             playerYaw = camYaw                 // Beobachter blickt, wohin die Kamera schaut
         }
-        playerNode.position = SCNVector3(playerPos.x, 0, -playerPos.y)
+        playerNode.position = SCNVector3(CGFloat(playerPos.x), 0, CGFloat(-playerPos.y))
         playerNode.eulerAngles.y = CGFloat(-playerYaw * .pi / 180.0)
         updateCamera()
         // isPlaying nur an, solange Bewegung läuft (Wesen unterwegs oder Eingabe frisch)
@@ -459,8 +411,6 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
             guard let node = ballNodes[name] else { continue }
             node.position = SCNVector3(CGFloat(b.x), CGFloat(b.z), CGFloat(-b.y))
         }
-        doorNode?.eulerAngles.y = live.door_open ? CGFloat.pi / 2 : 0
-        doorOpen = live.door_open
         SCNTransaction.commit()
     }
 

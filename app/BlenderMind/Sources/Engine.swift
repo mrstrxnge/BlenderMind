@@ -113,7 +113,9 @@ final class Engine: ObservableObject {
 
     init() {
         loadConfig()
-        game.load(layoutURL: resourceURL("world/layout.json"))
+        game.load(layoutURL: resourceURL("world/city.json"),
+                  cityUSDZ: resourceURL("world/city.usdz"),
+                  robotUSDZ: resourceURL("world/char_robot.usdz"))
         cleanupOrphans()
     }
 

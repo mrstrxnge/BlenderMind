@@ -25,23 +25,18 @@ def _object_point(name, world):
     if name in W.BALL_NAMES:
         b = world.balls[name]
         return b["x"], b["y"], W.BALL_RADIUS
-    if name == "table":
-        return W.OBJECTS["table"]["pos"][0], W.OBJECTS["table"]["pos"][1], 0.8
-    if name in ("crate_1", "crate_2"):
-        o = W.OBJECTS[name]
-        return o["pos"][0], o["pos"][1], o["size"][0] / 2
-    if name == "tree":
-        return W.OBJECTS["tree"]["pos"][0], W.OBJECTS["tree"]["pos"][1], 0.35
-    if name == "door":
-        return 0.0, W.DOOR_Y, 0.6
-    return None
+    o = W.OBJECTS.get(name)
+    if o is None:
+        return None
+    x0, y0, x1, y1 = o["box"]
+    return (x0 + x1) / 2.0, (y0 + y1) / 2.0, max(x1 - x0, y1 - y0) * 0.55
 
 
 def visible_objects(state, world, half_fov=HALF_FOV_DEG):
     """Objekte aus SIGHT_OBJECTS, die im Blickfeld (±half_fov) und unverdeckt sind."""
     colliders = W.all_colliders(world)
     out = []
-    for name in M.SIGHT_OBJECTS:
+    for name in W.SIGHT_OBJECTS:
         pt = _object_point(name, world)
         if pt is None:
             continue
@@ -64,7 +59,7 @@ def build_life_state_text(state, world, tick, self_lines, boredom_line, memory_l
                           handoff_lines=None, remarkable_lines=None, chat_history_lines=None):
     """Zustandstext im Lebensmodus (v3): Selbst → Handoff/Remarkable → Lage → Erinnerungen → Chat → Aktion."""
     rays = G.five_rays(state.x, state.y, state.yaw, W.all_colliders(world), W.MAX_DIST)
-    lines = ["Du lebst im Hof. Niemand gibt dir Aufgaben — du entscheidest, was du tust."]
+    lines = ["Du lebst im Städtchen. Niemand gibt dir Aufgaben — du entscheidest, was du tust."]
     lines.extend(self_lines or [])
     lines.extend(handoff_lines or [])
     lines.extend(remarkable_lines or [])

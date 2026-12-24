@@ -1,4 +1,4 @@
-"""Aktionsausführung: Kinematik, Kollision, Navigation, Tür. Kein bpy."""
+"""Aktionsausführung: Kinematik, Kollision, Navigation (A* zu Zielobjekten). Kein bpy."""
 from dataclasses import dataclass
 
 from . import geometry as G
@@ -38,7 +38,7 @@ def _walk(state, world, richtung_grad, dauer_s):
             break
         state.x, state.y = nx, ny
         moved += step
-        world.visited_cells.add((int((nx + 12.0) // 1) - 12, int((ny + 12.0) // 1) - 12))
+        world.visited_cells.add(W.cell_of(nx, ny))
         world.max_spawn_dist = max(world.max_spawn_dist, math.hypot(nx - W.SPAWN[0], ny - W.SPAWN[1]))
     world.moved_total += moved
     if collided:
@@ -49,17 +49,6 @@ def _walk(state, world, richtung_grad, dauer_s):
     return {"moved_m": round(moved, 3), "collided": collided, "message": msg}
 
 
-def _open_door(state, world):
-    if world.door_open:
-        return {"moved_m": 0.0, "collided": False, "message": "Tür ist schon offen."}
-    nx = min(max(state.x, -W.DOOR_HALF_WIDTH), W.DOOR_HALF_WIDTH)
-    d = ((state.x - nx) ** 2 + (state.y - W.DOOR_Y) ** 2) ** 0.5
-    if d <= W.DOOR_REACH:
-        world.door_open = True
-        return {"moved_m": 0.0, "collided": False, "message": "Tür geöffnet."}
-    return {"moved_m": 0.0, "collided": False, "message": "Keine Tür in Reichweite (max. 1.5 m)."}
-
-
 NAV_MAX_M = 9.0
 
 
@@ -68,7 +57,7 @@ def _navigate(state, world, ziel):
     import math
     if ziel not in W.OBJECTS:
         return {"moved_m": 0.0, "collided": False,
-                "message": "gehe_nach braucht ziel: red_ball, blue_ball, table, crate_1, crate_2, tree oder door."}
+                "message": "gehe_nach braucht ziel: " + ", ".join(W.SIGHT_OBJECTS) + "."}
     disp = W.DISPLAY_NAMES[ziel]
     targets = W.target_points(ziel, world)
     if not targets:
@@ -116,7 +105,7 @@ def _navigate(state, world, ziel):
                 break
             state.x, state.y = nx, ny
             moved += st
-            world.visited_cells.add((int((nx + 12.0) // 1) - 12, int((ny + 12.0) // 1) - 12))
+            world.visited_cells.add(W.cell_of(nx, ny))
             world.max_spawn_dist = max(world.max_spawn_dist, math.hypot(nx - W.SPAWN[0], ny - W.SPAWN[1]))
         if collided:
             remaining += math.hypot(qx - state.x, qy - state.y)
@@ -153,6 +142,4 @@ def apply_action(state, world, action):
     if akt == "drehen":
         state.yaw = normalize_yaw(state.yaw + richtung)
         return {"moved_m": 0.0, "collided": False, "message": f"gedreht auf {state.yaw:.0f}°."}
-    if akt == "oeffnen":
-        return _open_door(state, world)
     return {"moved_m": 0.0, "collided": False, "message": "gewartet."}

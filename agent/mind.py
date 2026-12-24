@@ -4,7 +4,13 @@ import os
 import re
 import time
 
-SIGHT_OBJECTS = ("red_ball", "blue_ball", "table", "crate_1", "crate_2", "tree", "door")
+def sight_objects():
+    """Objekte der aktuellen Welt (aus worlddata, lazy import)."""
+    try:
+        from . import worlddata as W
+        return W.SIGHT_OBJECTS
+    except Exception:  # noqa: BLE001
+        return ()
 SEED_SAAT = ["neugierig", "vorsichtig", "gesellig"]
 SEED_SELBSTBILD = "Ich bin ein neugieriger kleiner Roboter, der gern neue Ecken erkundet."
 LIMITS = {"mag": 6, "mag_nicht": 6, "interessen": 3, "vorhaben": 2, "eigenschaften": 5}
@@ -264,7 +270,8 @@ class MindStore:
 
     def note_seen(self, names):
         """Neu gesehene Objekte in `seen` aufnehmen; Rückgabe: die neuen Namen."""
-        novel = [n for n in names if n in SIGHT_OBJECTS and n not in self.self_data["seen"]]
+        sight = sight_objects()
+        novel = [n for n in names if n in sight and n not in self.self_data["seen"]]
         if novel:
             self.self_data["seen"].extend(novel)
             self.save_self()

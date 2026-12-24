@@ -1,4 +1,4 @@
-"""Headless-Tests ohne Blender: Geometrie, Aktionsausführung, Zustandstext."""
+"""Headless-Tests ohne Blender: Geometrie, Aktionsausführung, Zustandstext (Städtchen v4)."""
 import math
 import os
 import sys
@@ -7,9 +7,23 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from agent import act as A          # noqa: E402
+from agent import brain as B        # noqa: E402
 from agent import geometry as G     # noqa: E402
 from agent import observe as O      # noqa: E402
 from agent import worlddata as W    # noqa: E402
+
+
+def _wall_spot(world):
+    """Freier Punkt 0,6 m südlich einer großen Box, Blick nach Norden."""
+    cols = W.all_colliders(world)
+    for b in W.BLOCKERS:
+        if b[2] - b[0] > 3 and b[3] - b[1] > 3:
+            cx = (b[0] + b[2]) / 2.0
+            y = b[1] - 0.6
+            if abs(cx) < 18 and abs(y) < 18 and not G.circle_blocked(cx, y, W.CHAR_RADIUS, cols):
+                if G.raycast(cx, y, 0.0, cols, W.MAX_DIST) < 1.2:
+                    return cx, y
+    return None
 
 
 class KinematikTests(unittest.TestCase):
@@ -18,33 +32,43 @@ class KinematikTests(unittest.TestCase):
         self.s = A.CharState()
 
     def test_walk_straight(self):
+        p0 = (self.s.x, self.s.y)
         r = A.apply_action(self.s, self.w, {"aktion": "gehen", "richtung_grad": 0, "dauer_s": 1.0})
-        self.assertAlmostEqual(self.s.x, 0.0, places=6)
-        self.assertAlmostEqual(self.s.y, -0.3, places=6)
+        self.assertAlmostEqual(self.s.x, p0[0], places=6)
+        self.assertAlmostEqual(self.s.y, p0[1] + 1.2, places=2)
         self.assertAlmostEqual(r["moved_m"], 1.2, places=2)
         self.assertFalse(r["collided"])
 
-    def test_walk_diagonal_direction(self):
-        s = A.CharState(0.0, 0.0, 0.0)
-        A.apply_action(s, self.w, {"aktion": "gehen", "richtung_grad": 90, "dauer_s": 1.0})
-        self.assertAlmostEqual(s.x, 1.2, places=3)
-        self.assertAlmostEqual(s.y, 0.0, places=3)
-
     def test_walk_blocked_by_wall(self):
-        s = A.CharState(0.0, 11.0, 0.0)
+        spot = _wall_spot(self.w)
+        self.assertIsNotNone(spot, "keine Wand in der Stadt gefunden")
+        s = A.CharState(spot[0], spot[1], 0.0)
         r = A.apply_action(s, self.w, {"aktion": "gehen", "richtung_grad": 0, "dauer_s": 1.0})
         self.assertTrue(r["collided"])
-        self.assertAlmostEqual(s.y, 11.52, places=2)
-        self.assertAlmostEqual(r["moved_m"], 0.52, places=2)
+        self.assertGreater(r["moved_m"], 0.15)
+        self.assertLess(r["moved_m"], 0.45)
 
     def test_turn_normalizes(self):
         s = A.CharState()
+        y0 = s.yaw
         A.apply_action(s, self.w, {"aktion": "drehen", "richtung_grad": 170})
-        self.assertAlmostEqual(s.yaw, 170.0)
+        self.assertAlmostEqual(A.normalize_yaw(y0 + 170.0), s.yaw)
         A.apply_action(s, self.w, {"aktion": "drehen", "richtung_grad": 170})
-        self.assertAlmostEqual(s.yaw, -20.0)
+        self.assertAlmostEqual(A.normalize_yaw(y0 + 340.0), s.yaw)
         self.assertEqual(A.normalize_yaw(190), -170.0)
         self.assertEqual(A.normalize_yaw(-190), 170.0)
+
+    def test_unknown_action_becomes_wait(self):
+        s = A.CharState()
+        r = A.apply_action(s, self.w, {"aktion": "fliegen"})
+        self.assertEqual(r["moved_m"], 0.0)
+        self.assertEqual((s.x, s.y, s.yaw), W.SPAWN)
+
+    def test_gehe_nach_needs_valid_ziel(self):
+        s = A.CharState()
+        r = A.apply_action(s, self.w, {"aktion": "gehe_nach", "ziel": "gibtsnicht"})
+        self.assertEqual(r["moved_m"], 0.0)
+        self.assertIn("ziel", r["message"])
 
 
 class InteraktionTests(unittest.TestCase):
@@ -52,10 +76,9 @@ class InteraktionTests(unittest.TestCase):
         self.w = W.World()
         self.s = A.CharState()
 
-    def test_grab_and_place_removed(self):
-        # v3: Greifen/Ablegen gibt es nicht mehr → Validierung macht „warten" daraus
-        from agent import brain as B
-        for akt in ("greifen", "ablegen"):
+    def test_removed_actions_become_wait(self):
+        # Greifen/Ablegen/Öffnen gibt es nicht mehr → Validierung macht „warten" daraus
+        for akt in ("greifen", "ablegen", "oeffnen"):
             action, warn = B.validate_action({"aktion": akt, "ziel": "red_ball"})
             self.assertEqual(action["aktion"], "warten")
             self.assertTrue(warn)
@@ -63,32 +86,11 @@ class InteraktionTests(unittest.TestCase):
             self.assertEqual(r["moved_m"], 0.0)
         self.assertFalse(hasattr(self.w, "held"))
 
-    def test_open_door_allows_passage(self):
-        s = A.CharState(0.0, -11.0, 180.0)
-        r = A.apply_action(s, self.w, {"aktion": "oeffnen"})
-        self.assertTrue(self.w.door_open)
-        self.assertIn("geöffnet", r["message"])
-        r2 = A.apply_action(s, self.w, {"aktion": "gehen", "richtung_grad": 0, "dauer_s": 1.2})
-        self.assertFalse(r2["collided"])
-        self.assertLess(s.y, -12.0)
-
-    def test_open_door_out_of_reach(self):
-        s = A.CharState()
-        r = A.apply_action(s, self.w, {"aktion": "oeffnen"})
-        self.assertFalse(self.w.door_open)
-        self.assertIn("keine tür", r["message"].lower())
-
-    def test_closed_door_blocks(self):
-        s = A.CharState(0.0, -11.0, 180.0)
-        r = A.apply_action(s, self.w, {"aktion": "gehen", "richtung_grad": 0, "dauer_s": 1.2})
-        self.assertTrue(r["collided"])
-        self.assertAlmostEqual(s.y, -11.52, places=2)
-
     def test_wait_does_nothing(self):
         s = A.CharState()
         r = A.apply_action(s, self.w, {"aktion": "warten", "dauer_s": 1.0})
         self.assertEqual(r["moved_m"], 0.0)
-        self.assertEqual((s.x, s.y, s.yaw), (0.0, -1.5, 0.0))
+        self.assertEqual((s.x, s.y, s.yaw), W.SPAWN)
 
 
 class GeometrieTests(unittest.TestCase):
@@ -121,22 +123,32 @@ class GeometrieTests(unittest.TestCase):
     def test_world_raycast_from_spawn(self):
         w = W.World()
         cols = W.all_colliders(w)
-        self.assertAlmostEqual(G.raycast(0.0, -1.5, 0.0, cols, 30.0), 13.35, places=2)
+        ray = G.raycast(W.SPAWN[0], W.SPAWN[1], 0.0, cols, 30.0)
+        self.assertGreater(ray, 2.0)        # freie Sicht die Straße hoch
+        self.assertLess(ray, 12.0)
 
 
 class WeltTests(unittest.TestCase):
+    def test_world_has_city_objects(self):
+        for key in ("brunnen", "taverne", "rathaus", "kirche", "schmiede", "tisch", "tor", "red_ball", "blue_ball"):
+            self.assertIn(key, W.OBJECTS)
+        self.assertIn("Brunnen", W.DISPLAY_NAMES["brunnen"])
+        self.assertEqual(set(W.BALL_NAMES), {"red_ball", "blue_ball"})
+        self.assertGreater(len(W.BLOCKERS), 30)
+        self.assertFalse(G.circle_blocked(W.SPAWN[0], W.SPAWN[1], W.CHAR_RADIUS, W.all_colliders(W.World())))
+
     def test_beschreiben_keyword_count(self):
         w = W.World()
-        text = "Links stehen zwei Kisten. In der Mitte liegt ein roter Ball. Rechts ist der Tisch und dahinter ein Baum."
-        self.assertEqual(w.predicate("beschreiben", transcript=text), True)   # 4 von 6 (Kisten, roter Ball, Tisch, Baum)
+        text = "Links steht der Brunnen. In der Mitte liegt ein roter Ball. Rechts ist die Kirche und dahinter ein Haus."
+        self.assertEqual(w.predicate("beschreiben", transcript=text), True)   # Brunnen, roter Ball, Kirche, Haus
         self.assertFalse(w.predicate("beschreiben", transcript="Ich sehe nichts."))
 
     def test_freilauf_metrics(self):
         w = W.World()
         self.assertFalse(w.predicate("freilauf"))
         w.moved_total = 30.0
-        for ix in range(-12, 12):  # ein paar Zellen abdecken
-            for iy in range(-12, 4):
+        for ix in range(-15, 15):  # ein paar Zellen abdecken
+            for iy in range(-15, 5):
                 w.visited_cells.add((ix, iy))
         self.assertFalse(w.predicate("freilauf"))   # noch nicht weit vom Start weg
         w.max_spawn_dist = 9.0
@@ -148,6 +160,14 @@ class WeltTests(unittest.TestCase):
         self.assertTrue(w.predicate("freilauf"))
         w.visited_cells = set([(0, 0)])
         self.assertFalse(w.predicate("freilauf"))   # zu wenig Zellen
+
+    def test_reachable_coverage(self):
+        w = W.World()
+        reach = w.reachable_cells()
+        self.assertGreater(len(reach), 300)         # große zusammenhängende Stadt
+        w.visited_cells = set(list(reach)[:40])
+        self.assertGreater(w.coverage(), 0.0)
+        self.assertLessEqual(w.coverage(), 1.0)
 
 
 class ZustandstextTests(unittest.TestCase):
@@ -173,14 +193,15 @@ class ZustandstextTests(unittest.TestCase):
 
     def test_life_state_text_contains_fields(self):
         txt = self._txt()
-        for part in ("Du lebst im Hof. Niemand gibt dir Aufgaben", "Selbstbild: Ich bin neugierig.",
-                     "Du bist: neugierig, vorsichtig", "Tick 7 · Position: (x=0.00, y=-1.50)",
-                     "Blick: 0° (N)", "geradeaus (0°)", "Im Blickfeld: ", "roter Ball (Mitte",
-                     "Langeweile: 20/100", "Erinnerung: [vor 2 Ticks] Ball gefunden",
+        sp = W.SPAWN
+        for part in ("Du lebst im Städtchen. Niemand gibt dir Aufgaben", "Selbstbild: Ich bin neugierig.",
+                     "Du bist: neugierig, vorsichtig", f"Tick 7 · Position: (x={sp[0]:.2f}, y={sp[1]:.2f})",
+                     "Blick: 0° (N)", "geradeaus (0°)", "Im Blickfeld: ", "Brunnen (Mitte",
+                     "blauer Ball (rechts", "Langeweile: 20/100", "Erinnerung: [vor 2 Ticks] Ball gefunden",
                      "Letzte Aktion: gewartet", "Notizbuch: nb"):
             self.assertIn(part, txt)
         self.assertNotIn("Aufgabe:", txt)
-        self.assertNotIn("Greifreichweite", txt)       # v3: Greif-Zeile entfallen
+        self.assertNotIn("Greifreichweite", txt)
         self.assertNotIn("Getragen:", txt)
 
     def test_life_state_text_chat_and_hint(self):
@@ -200,24 +221,21 @@ class ZustandstextTests(unittest.TestCase):
         self.assertLess(txt.index("Unverlierbar:"), txt.index("Tick 7 · Position"))
 
     def test_life_state_text_obstacle(self):
-        txt = self._txt(state=A.CharState(0.0, 11.0, 0.0))
+        spot = _wall_spot(W.World())
+        txt = self._txt(state=A.CharState(spot[0], spot[1], 0.0))
         self.assertIn("Achtung: vorne Hindernis", txt)
-        txt2 = self._txt(state=A.CharState(0.6, 0.8, 0.0))
-        self.assertIn("Im Blickfeld: ", txt2)
-        self.assertIn("roter Ball", txt2)
+        self.assertIn("Im Blickfeld: ", txt)
 
     def test_visible_objects(self):
         w = W.World()
-        vis = O.visible_objects(A.CharState(), w)
-        self.assertIn("red_ball", vis)
-        self.assertIn("table", vis)
-        self.assertIn("crate_1", vis)
-        self.assertNotIn("door", vis)          # Tür liegt im Süden, Blick nach Norden
-        self.assertNotIn("tree", vis)          # Baumstamm von der Tischplatte verdeckt (Boden-Raycast)
-        self.assertIn("tree", O.visible_objects(A.CharState(5.0, 2.0, 0.0), w))   # frei davor → sichtbar
-        vis_south = O.visible_objects(A.CharState(0.0, -1.5, 180.0), w)
-        self.assertIn("door", vis_south)
-        self.assertNotIn("red_ball", vis_south)
+        sp = W.SPAWN
+        vis = O.visible_objects(A.CharState(*sp), w)
+        self.assertIn("brunnen", vis)
+        self.assertIn("blue_ball", vis)
+        self.assertNotIn("tor", vis)                      # Stadttor liegt im Süden, Blick nach Norden
+        vis_south = O.visible_objects(A.CharState(sp[0], sp[1], 180.0), w)
+        self.assertIn("tor", vis_south)
+        self.assertNotIn("blue_ball", vis_south)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Blender-Tests: Szene, Szenen-Anbindung, POV-Render.
+"""Blender-Tests: Szene, Szenen-Anbindung, POV-Render (Städtchen v4).
 
 Aufruf: blender -b world/world.blend -P tests/test_blender.py
 """
@@ -25,16 +25,24 @@ class SceneTests(unittest.TestCase):
         self.world = W.World()
 
     def test_scene_objects_exist(self):
-        for n in ("char_root", "char_camera", "god_camera", "red_ball", "blue_ball", "table",
-                  "crate_1", "crate_2", "tree_trunk", "tree_crown", "door", "floor", "wall_n"):
+        for n in ("char_root", "char_model", "char_camera", "god_camera", "red_ball", "blue_ball",
+                  "observer_root", "observer_model", "sun", "fill"):
             self.assertIn(n, bpy.data.objects, f"Objekt fehlt: {n}")
+        meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+        self.assertGreater(len(meshes), 400)          # Städtchen-Meshes importiert
+        self.assertIn("body-mesh", bpy.data.objects)   # Roboter-Figur
+        self.assertIn("body-mesh.001", bpy.data.objects)  # Beobachter-Figur
 
     def test_camera_for_yaw(self):
         self.state.yaw = 90.0
         S.setup_world_objects(self.state, self.world)
         root = bpy.data.objects["char_root"]
         self.assertAlmostEqual(root.rotation_euler.z, -1.5708, places=3)
-        self.assertAlmostEqual(root.location.x, 0.0, places=3)
+        self.assertAlmostEqual(root.location.x, W.SPAWN[0], places=3)
+        self.assertAlmostEqual(root.location.y, W.SPAWN[1], places=3)
+        cam = bpy.data.objects["char_camera"]
+        self.assertAlmostEqual(cam.location.z, 1.6, places=3)
+        self.assertEqual(cam.parent.name, "char_root")
 
     def test_scene_reflects_ball_positions(self):
         self.world.balls["red_ball"].update(x=2.5, y=2.8, z=0.94)
@@ -44,15 +52,19 @@ class SceneTests(unittest.TestCase):
         self.assertAlmostEqual(loc.y, 2.8, places=3)
         self.assertAlmostEqual(loc.z, 0.94, places=3)
 
-    def test_door_rotation_follows_state(self):
-        S.setup_world_objects(self.state, self.world)
-        self.assertAlmostEqual(bpy.data.objects["door"].rotation_euler.z, 0.0, places=4)
-        self.world.door_open = True
-        S.setup_world_objects(self.state, self.world)
-        self.assertAlmostEqual(bpy.data.objects["door"].rotation_euler.z, 1.5708, places=3)
+    def test_observer_toggle(self):
+        S.set_observer(None)
+        self.assertTrue(bpy.data.objects["observer_root"].hide_render)
+        S.set_observer(1.0, 2.0, 30.0)
+        obs = bpy.data.objects["observer_root"]
+        self.assertFalse(obs.hide_render)
+        self.assertAlmostEqual(obs.location.x, 1.0, places=3)
+        self.assertAlmostEqual(obs.location.y, 2.0, places=3)
+        self.assertAlmostEqual(obs.rotation_euler.z, -0.5236, places=3)
 
     def test_pov_render_nonempty(self):
         S.setup_world_objects(self.state, self.world)
+        S.set_observer(None)
         bpy.context.scene.camera = bpy.data.objects["char_camera"]
         out = os.path.join(tempfile.mkdtemp(prefix="bm_test_"), "pov.png")
         O.render_pov(out)
