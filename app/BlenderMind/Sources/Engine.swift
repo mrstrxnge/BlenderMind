@@ -331,7 +331,7 @@ final class Engine: ObservableObject {
         guard running else { return }
         shuttingDown = true
         writeControl("stop")
-        let exited = waitBlenderExit(timeout: 8.0)
+        let exited = waitBlenderExit(timeout: 14.0)
         if !exited {
             terminateSync(blender)
             status = "Blender musste beendet werden."

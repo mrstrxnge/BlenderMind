@@ -545,26 +545,48 @@ def main(argv):
 
             time.sleep(1.0 / LOOP_HZ)
 
-        # --- Abschluss (stop) ---
+        # --- Abschluss (stop): Reflexion + Handoff parallel (damit in ~8 s fertig) ---
+        fin = {}
+
+        def _fin_reflect():
+            try:
+                fin["ref"] = brain.reflect(build_reflection_input(mind, tick, boredom, recent_ticks))
+            except Exception as e:  # noqa: BLE001
+                fin["ref_err"] = f"{type(e).__name__}: {e}"
+
+        def _fin_handoff():
+            try:
+                mt, im = CM.build_memory_input(mind, cm, tick, since_handoff, boredom, pos=(state.x, state.y))
+                fin["ho"] = (brain.memory_update(mt), im)
+            except Exception as e:  # noqa: BLE001
+                fin["ho_err"] = f"{type(e).__name__}: {e}"
+
+        fin_threads = []
         if ticks_since_reflect > 0:
-            try:
-                res_ref = brain.reflect(build_reflection_input(mind, tick, boredom, recent_ticks))
-                mind.merge_reflection(res_ref, tick)
-                ticks_since_reflect = 0
-                evt({"evt": "reflexion", "changes": ["final"]})
-            except Exception as e:  # noqa: BLE001
-                evt({"evt": "reflexion_fehler", "error": f"{type(e).__name__}: {e}"[:200]})
+            t = threading.Thread(target=_fin_reflect, daemon=True)
+            t.start()
+            fin_threads.append(t)
         if ticks_since_handoff > 0:
-            try:
-                mem_text, id_map = CM.build_memory_input(mind, cm, tick, since_handoff, boredom, pos=(state.x, state.y))
-                hres = brain.memory_update(mem_text)
-                cm.add_handoff(hres, tick)
-                applied = cm.apply_llm_consolidation(hres, tick, id_map)
-                cstats = cm.consolidate(tick)
-                ticks_since_handoff = 0
-                evt({"evt": "handoff", "tick": tick, "final": True, "consolidate": cstats, "llm": applied})
-            except Exception as e:  # noqa: BLE001
-                evt({"evt": "handoff_fehler", "error": f"{type(e).__name__}: {e}"[:200]})
+            t = threading.Thread(target=_fin_handoff, daemon=True)
+            t.start()
+            fin_threads.append(t)
+        for t in fin_threads:
+            t.join(timeout=9.0)
+        if "ref" in fin:
+            mind.merge_reflection(fin["ref"], tick)
+            ticks_since_reflect = 0
+            evt({"evt": "reflexion", "changes": ["final"]})
+        elif "ref_err" in fin:
+            evt({"evt": "reflexion_fehler", "error": fin["ref_err"][:200]})
+        if "ho" in fin:
+            hres, id_map = fin["ho"]
+            cm.add_handoff(hres, tick)
+            applied = cm.apply_llm_consolidation(hres, tick, id_map)
+            cstats = cm.consolidate(tick)
+            ticks_since_handoff = 0
+            evt({"evt": "handoff", "tick": tick, "final": True, "consolidate": cstats, "llm": applied})
+        elif "ho_err" in fin:
+            evt({"evt": "handoff_fehler", "error": fin["ho_err"][:200]})
         save_world_now()
         write_live(time.time())
         meta.update({"ticks": tick, "ticks_dieser_lauf": ticks_run, "gestoppt": True, "error": None,
