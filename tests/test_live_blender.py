@@ -167,6 +167,21 @@ class LiveBlenderTests(unittest.TestCase):
         self.assertGreaterEqual(sum(1 for m in mem if m["art"] == "gespraech"), 2)
         self.assertFalse(os.path.exists(os.path.join(self.mind_dir, "chat_in.jsonl.tmp")))
 
+    def test_observer_visible_in_state(self):
+        run_dir = os.path.join(self.tmp, "run_obs")
+        os.makedirs(run_dir, exist_ok=True)
+        with open(os.path.join(run_dir, "observer.json"), "w", encoding="utf-8") as f:
+            json.dump({"x": 0.0, "y": 0.0, "yaw": 0.0, "t": time.time()}, f)
+        fake = os.path.join(self.tmp, "fake_obs.json")
+        with open(fake, "w", encoding="utf-8") as f:
+            json.dump({"actions": [act("warten")]}, f)
+        p = run_live(self.mind_dir, run_dir, fake, ["--test-ticks", "1"])
+        self.assertEqual(p.returncode, 0, p.stdout[-800:])
+        logs = read_lines(os.path.join(run_dir, "log.jsonl"))
+        self.assertIn("Beobachter (zweiter Charakter, orange): 1.5 m vor dir.", logs[0]["state_text"])
+        # keine Blender-Fehler beim Anlegen/Setzen der Beobachter-Figur
+        self.assertNotIn("Traceback", (p.stdout or "") + (p.stderr or ""))
+
     def test_stop_saves_state(self):
         run_dir = os.path.join(self.tmp, "run_stop")
         cmd = [BLENDER, "-b", "--python-exit-code", "1", WORLD, "-P", LIVE, "--",

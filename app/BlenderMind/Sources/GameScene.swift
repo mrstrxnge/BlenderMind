@@ -63,10 +63,30 @@ struct LiveState: Codable {
     let ts: Double?
 }
 
-// MARK: - Szene: der Hof als SceneKit-Game-Fenster
+/// 2D-Hindernis in Blender-Koordinaten (x ost, y nord).
+struct Obstacle {
+    let isBox: Bool
+    let x0: Double
+    let x1: Double
+    let y0: Double
+    let y1: Double
+    let r: Double
+
+    static func box(_ x0: Double, _ x1: Double, _ y0: Double, _ y1: Double) -> Obstacle {
+        Obstacle(isBox: true, x0: x0, x1: x1, y0: y0, y1: y1, r: 0)
+    }
+
+    static func circle(_ cx: Double, _ cy: Double, _ r: Double) -> Obstacle {
+        Obstacle(isBox: false, x0: cx, x1: cx, y0: cy, y1: cy, r: r)
+    }
+}
+
+// MARK: - Szene: der Hof als SceneKit-Game-Fenster + Beobachter-Charakter (WASD)
 
 /// Baut die Welt aus world/layout.json und spiegelt den Live-Zustand (live.json) in die Szene.
 /// Abbildung Blender → SceneKit: (x, y, z) → (x, z, −y); Blick eulerAngles.y = −yaw.
+/// Der Beobachter ist ein zweiter Charakter (orange), der mit WASD frei herumläuft;
+/// die Kamera kreist per Maus-Drag um ihn (Scrollen = Zoom).
 final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegate {
     let scene = SCNScene()
     private(set) var cameraNode: SCNNode?
@@ -75,11 +95,31 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
     private var ballNodes: [String: SCNNode] = [:]
     private var loaded = false
 
+    // Beobachter-Charakter
+    let playerNode = SCNNode()
+    private(set) var playerPos = SIMD2<Double>(2.0, -7.0)   // Blender-Koordinaten (x, y)
+    private(set) var playerYaw = 0.0
+    private var obstacles: [Obstacle] = []
+    private var doorObstacle: Obstacle?
+    private var doorOpen = false
+    private var camYaw = 0.0          // First-Person-Blick (0 = Norden, 90 = Osten)
+    private var camPitch = -5.0       // + = nach oben, − = nach unten
+    private var pressedKeys = Set<String>()
+    private var keyMonitor: Any?
+    private var moveTimer: Timer?
+    private let playerRadius = 0.3
+    private let playerSpeed = 2.8
+
     @Published var fps: Double = 0
     weak var view: SCNView?
     private let fpsLock = NSLock()
     private var frameCount = 0
     private var fpsWindowStart = CFAbsoluteTimeGetCurrent()
+
+    deinit {
+        if let m = keyMonitor { NSEvent.removeMonitor(m) }
+        moveTimer?.invalidate()
+    }
 
     func load(layoutURL: URL) {
         guard !loaded, let data = try? Data(contentsOf: layoutURL),
@@ -143,16 +183,19 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
         charNode.name = "char_root"
         scene.rootNode.addChildNode(charNode)
 
-        // Kamera: Übersicht von Süden auf den Hof
+        buildObstacles(blob)
+        buildPlayerNode()
+
+        // Kamera (Third-Person um den Beobachter)
         let cam = SCNNode()
         cam.camera = SCNCamera()
-        cam.camera?.fieldOfView = 42
+        cam.camera?.fieldOfView = 48
         cam.camera?.zNear = 0.1
         cam.camera?.zFar = 250
-        cam.position = SCNVector3(0, 15.5, 16.5)
-        cam.look(at: SCNVector3(0, 0.6, -1.5))
         scene.rootNode.addChildNode(cam)
         cameraNode = cam
+        updateCamera()
+        startMovement()
     }
 
     private func color(_ c: [Double]) -> NSColor {
@@ -180,6 +223,157 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
         return node
     }
 
+    // MARK: - Beobachter-Charakter (WASD)
+
+    private func buildObstacles(_ blob: LayoutBlob) {
+        obstacles = []
+        for p in blob.primitives {
+            if p.group == "char" || p.name == "floor" || p.name == "path" { continue }
+            let c = p.center
+            if p.kind == "box", let s = p.size, min(s[0], s[1]) >= 0.3, c[2] + s[2] / 2 > 0.4 {
+                obstacles.append(.box(c[0] - s[0] / 2, c[0] + s[0] / 2, c[1] - s[1] / 2, c[1] + s[1] / 2))
+            } else if p.kind == "cylinder", p.name == "tree_trunk" {
+                obstacles.append(.circle(c[0], c[1], p.radius ?? 0.35))
+            }
+        }
+        let d = blob.dynamic.door
+        doorObstacle = .box(d.hinge[0], d.hinge[0] + d.size[0], d.hinge[1] - 0.15, d.hinge[1] + 0.15)
+    }
+
+    private func buildPlayerNode() {
+        let orange = NSColor(calibratedRed: 1.0, green: 0.52, blue: 0.08, alpha: 1)
+        let bodyMat = SCNMaterial()
+        bodyMat.diffuse.contents = orange
+        bodyMat.roughness.contents = 0.55
+
+        let capsule = SCNCapsule(capRadius: 0.26, height: 1.7)
+        capsule.materials = [bodyMat]
+        let body = SCNNode(geometry: capsule)
+        body.position = SCNVector3(0, 0.85, 0)
+        playerNode.addChildNode(body)
+
+        let headGeo = SCNSphere(radius: 0.2)
+        headGeo.materials = [bodyMat]
+        let head = SCNNode(geometry: headGeo)
+        head.position = SCNVector3(0, 1.5, 0)
+        playerNode.addChildNode(head)
+
+        let eyeMat = SCNMaterial()
+        eyeMat.diffuse.contents = NSColor(calibratedWhite: 0.05, alpha: 1)
+        for sx in [-0.07, 0.07] {
+            let e = SCNNode(geometry: SCNSphere(radius: 0.035))
+            e.geometry?.materials = [eyeMat]
+            e.position = SCNVector3(sx, 1.53, -0.19)
+            playerNode.addChildNode(e)
+        }
+        playerNode.name = "observer_root"
+        playerNode.position = SCNVector3(playerPos.x, 0, -playerPos.y)
+        playerNode.isHidden = true      // First Person: die Kamera IST der Beobachter (Augenhöhe)
+        scene.rootNode.addChildNode(playerNode)
+    }
+
+    private func blocked(_ x: Double, _ y: Double) -> Bool {
+        var all = obstacles
+        if let d = doorObstacle, !doorOpen { all.append(d) }
+        for o in all {
+            if o.isBox {
+                let nx = min(max(x, o.x0), o.x1)
+                let ny = min(max(y, o.y0), o.y1)
+                if hypot(x - nx, y - ny) < playerRadius - 1e-9 { return true }
+            } else if hypot(x - o.x0, y - o.y0) < playerRadius + o.r - 1e-9 {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// First-Person: Kamera sitzt auf Augenhöhe des Beobachters und schaut in Blickrichtung.
+    private func updateCamera() {
+        guard let cam = cameraNode else { return }
+        let yr = camYaw * .pi / 180.0
+        let pr = camPitch * .pi / 180.0
+        let eye = SCNVector3(playerPos.x, 1.55, -playerPos.y)
+        cam.position = eye
+        let cp = cos(pr)
+        let fwd = SCNVector3(sin(yr) * cp, sin(pr), -cos(yr) * cp)
+        cam.look(at: SCNVector3(eye.x + fwd.x, eye.y + fwd.y, eye.z + fwd.z))
+    }
+
+    /// Maus-Drag: umschauen (rechts/links drehen, hoch/runter blicken).
+    func orbit(dx: Double, dy: Double) {
+        camYaw += dx * 0.3
+        if camYaw > 180 { camYaw -= 360 }
+        if camYaw < -180 { camYaw += 360 }
+        camPitch = min(80, max(-80, camPitch - dy * 0.25))
+        updateCamera()
+    }
+
+    private func startMovement() {
+        let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in self?.stepMovement() }
+        RunLoop.main.add(t, forMode: .common)
+        moveTimer = t
+        if keyMonitor == nil {
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] ev in
+                guard let self else { return ev }
+                // Chat-Eingabe (Textfeld) hat Vorrang: dort tippen darf W/A/S/D schreiben.
+                if let fr = NSApp.keyWindow?.firstResponder, fr is NSTextView {
+                    self.pressedKeys.removeAll()
+                    return ev
+                }
+                if ev.modifierFlags.contains(.command) || ev.modifierFlags.contains(.option) || ev.modifierFlags.contains(.control) {
+                    return ev
+                }
+                guard let ch = ev.charactersIgnoringModifiers?.lowercased(), ["w", "a", "s", "d"].contains(ch) else {
+                    return ev
+                }
+                if ev.type == .keyDown {
+                    self.pressedKeys.insert(ch)
+                } else {
+                    self.pressedKeys.remove(ch)
+                }
+                return nil
+            }
+        }
+    }
+
+    private func stepMovement() {
+        let dt = 1.0 / 60.0
+        var f = 0.0, s = 0.0
+        if pressedKeys.contains("w") { f += 1 }
+        if pressedKeys.contains("s") { f -= 1 }
+        if pressedKeys.contains("d") { s += 1 }
+        if pressedKeys.contains("a") { s -= 1 }
+        if f != 0 || s != 0 {
+            // Blickrichtung des Beobachters auf dem Boden (Blender-Koordinaten x ost, y nord)
+            let rad = camYaw * .pi / 180.0
+            let fx = sin(rad), fy = cos(rad)     // vorwärts (wobei die Kamera schaut)
+            let rx = fy, ry = -fx                // rechts
+            var mx = f * fx + s * rx
+            var my = f * fy + s * ry
+            let len = (mx * mx + my * my).squareRoot()
+            if len > 0 {
+                mx /= len
+                my /= len
+            }
+            let step = playerSpeed * dt
+            let nx = playerPos.x + mx * step
+            let ny = playerPos.y + my * step
+            if !blocked(nx, ny) {
+                playerPos = SIMD2(nx, ny)
+            } else if !blocked(nx, playerPos.y) {
+                playerPos.x = nx
+            } else if !blocked(playerPos.x, ny) {
+                playerPos.y = ny
+            }
+            playerYaw = camYaw                 // Beobachter blickt, wohin die Kamera schaut
+        }
+        playerNode.position = SCNVector3(playerPos.x, 0, -playerPos.y)
+        playerNode.eulerAngles.y = CGFloat(-playerYaw * .pi / 180.0)
+        updateCamera()
+    }
+
+    // MARK: - Live-Zustand übernehmen
+
     /// Live-Zustand in die Szene übernehmen (0,1 s Überblendung → flüssige Bewegung).
     func apply(_ live: LiveState) {
         SCNTransaction.begin()
@@ -196,6 +390,7 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
             }
         }
         doorNode?.eulerAngles.y = live.door_open ? CGFloat.pi / 2 : 0
+        doorOpen = live.door_open
         SCNTransaction.commit()
     }
 

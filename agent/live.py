@@ -9,6 +9,7 @@ Ausgaben: <run-dir>/live.json (10 Hz), log.jsonl (je Tick), live_log.jsonl (Takt
 """
 import argparse
 import json
+import math
 import os
 import queue
 import sys
@@ -121,6 +122,40 @@ def _reflect_worker(brain, text, q):
         q.put({"error": f"{type(e).__name__}: {e}"})
 
 
+def read_observer(run_dir):
+    """observer.json des Beobachter-Charakters (frisch ≤ 10 s) oder None."""
+    try:
+        with open(os.path.join(run_dir, "observer.json"), encoding="utf-8") as f:
+            o = json.load(f)
+        if isinstance(o, dict) and "x" in o and "y" in o and time.time() - float(o.get("t", 0)) <= 10.0:
+            return {"x": float(o["x"]), "y": float(o["y"]), "yaw": float(o.get("yaw", 0.0))}
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
+def observer_line(state, obs):
+    """Relative Lage des Beobachters: 'Beobachter (zweiter Charakter, orange): 2.4 m vor dir.'"""
+    if not obs:
+        return ""
+    dx, dy = obs["x"] - state.x, obs["y"] - state.y
+    dist = math.hypot(dx, dy)
+    rel = (math.degrees(math.atan2(dx, dy)) - state.yaw + 180.0) % 360.0 - 180.0
+    a = abs(rel)
+    right = rel > 0
+    if a <= 22.5:
+        where = "vor dir"
+    elif a <= 67.5:
+        where = "schräg rechts" if right else "schräg links"
+    elif a <= 112.5:
+        where = "rechts" if right else "links"
+    elif a <= 157.5:
+        where = "schräg hinter dir rechts" if right else "schräg hinter dir links"
+    else:
+        where = "hinter dir"
+    return f"Beobachter (zweiter Charakter, orange): {dist:.1f} m {where}."
+
+
 def build_reflection_input(mind, tick, boredom, recent_ticks):
     lines = ["Dein bisheriges Selbst:"] + mind.format_self_lines()
     lines.append("Deine letzten Erlebnisse:")
@@ -200,6 +235,9 @@ def main(argv):
             if world.balls[world.held].get("support") != "held":
                 world.held = None
         boredom = float(mind.boredom)
+        S.ensure_observer()
+        obs = None
+        obs_read_at = -1e9
         if args.fake_brain:
             brain = FakeBrain(args.fake_brain)
         else:
@@ -276,6 +314,11 @@ def main(argv):
                 evt({"evt": "resume"})
             elif cmd == "stop":
                 pending_stop = True
+
+            # --- Beobachter-Charakter (Position aus observer.json) ---
+            if now - obs_read_at >= 0.2:
+                obs_read_at = now
+                obs = read_observer(run_dir)
 
             # --- Chat-Eingang ---
             new_msgs = mind.read_chat_in()
@@ -411,6 +454,10 @@ def main(argv):
                 if due:
                     tick_no = tick + 1
                     S.setup_world_objects(state, world)
+                    if obs:
+                        S.set_observer(obs["x"], obs["y"], obs["yaw"])
+                    else:
+                        S.set_observer(None)
                     S.use_char_camera()
                     frame = logger.frame_path(tick_no)
                     t0 = time.time()
@@ -421,7 +468,7 @@ def main(argv):
                     state_text = O.build_life_state_text(
                         state, world, tick_no, mind.format_self_lines(), M.boredom_text(boredom),
                         mind.memory_lines(tick_no, kw=kw, k=2), gate.state_lines(), last_result, recent, notebook,
-                        _hint(act_hist, pos_hist, last_collided, boredom))
+                        _hint(act_hist, pos_hist, last_collided, boredom), observer_line(state, obs))
                     last_tick_start = now
                     inflight = True
                     threading.Thread(target=_decide_worker, args=(brain, frame, state_text, result_q), daemon=True).start()

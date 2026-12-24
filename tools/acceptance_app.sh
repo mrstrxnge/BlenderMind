@@ -1,6 +1,6 @@
 #!/bin/bash
 # Abnahmetest der installierten App (Spec §11, Punkte 1–2):
-#   Start aus /Applications → erster Tick, quit → keine Prozesse übrig — 3×.
+#   Start aus /Applications (startet automatisch) → erster Tick, quit → keine Prozesse übrig — 3×.
 # Aufruf: tools/acceptance_app.sh [max_sekunden_bis_erster_tick]
 set -u
 LIMIT="${1:-75}"
@@ -29,7 +29,7 @@ pkill -f "$APP" 2>/dev/null
 pkill -f "llama-server" 2>/dev/null
 pkill -f "Blender.app/Contents/MacOS/Blender" 2>/dev/null
 sleep 1
-if leftover "$APP" || leftover "llama-server"; then
+if [ -n "$(leftover "$APP")" ] || [ -n "$(leftover "llama-server")" ]; then
   echo "FAIL Vorbedingung: Prozesse laufen noch"; exit 1
 fi
 
@@ -60,9 +60,9 @@ for i in 1 2 3; do
   fi
   # ein paar Sekunden laufen lassen, damit auch Modell/Blender aktiv sind
   sleep 10
-  # Beenden wie ein Nutzer: ⌘Q / App quit
+  # Beenden wie ein Nutzer: ⌘Q / App quit (Blender reflektiert + speichert, max. 8 s)
   osascript -e 'tell application "BlenderMind" to quit' >/dev/null 2>&1 || true
-  sleep 3
+  sleep 12
   check_clean "$APP" "Lauf $i App beendet"
   check_clean "Blender.app/Contents/MacOS/Blender" "Lauf $i Blender"
   check_clean "llama-server" "Lauf $i llama-server"

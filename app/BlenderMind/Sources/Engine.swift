@@ -98,6 +98,9 @@ final class Engine: ObservableObject {
     private var logOffset: UInt64 = 0
     private var chatOffset: UInt64 = 0
     private var lastPOVMod: Date?
+    private var lastObsWritten = SIMD2<Double>(-999, -999)
+    private var lastObsYaw = -999.0
+    private var lastObsWriteTime = 0.0
     private var shuttingDown = false
     private var serverRestarts = 0
     private var serverPort = 0
@@ -179,6 +182,7 @@ final class Engine: ObservableObject {
             return
         }
         runDir = dir
+        writeObserver(force: true)
         let port = freePort()
         serverPort = port
         startServer(model: model, port: port, dir: dir) { [weak self] ok in
@@ -465,8 +469,26 @@ final class Engine: ObservableObject {
         uiTimer = ut
     }
 
+    /// Beobachter-Position an die Simulation melden (observer.json im Run-Ordner).
+    private func writeObserver(force: Bool = false) {
+        guard let dir = runDir, running || force else { return }
+        let p = game.playerPos
+        let yaw = game.playerYaw
+        let now = Date().timeIntervalSince1970
+        let moved = hypot(p.x - lastObsWritten.x, p.y - lastObsWritten.y) >= 0.04 || abs(yaw - lastObsYaw) >= 1.0
+        if !force && !moved && now - lastObsWriteTime < 2.0 { return }   // Herzschlag ≤ 2 s hält observer.json frisch
+        lastObsWritten = p
+        lastObsYaw = yaw
+        lastObsWriteTime = now
+        let payload: [String: Double] = ["x": p.x, "y": p.y, "yaw": yaw, "t": Date().timeIntervalSince1970]
+        if let data = try? JSONSerialization.data(withJSONObject: payload) {
+            try? data.write(to: dir.appendingPathComponent("observer.json"))
+        }
+    }
+
     private func pollLive() {
         guard let dir = runDir else { return }
+        writeObserver()
         let url = dir.appendingPathComponent("live.json")
         if let data = try? Data(contentsOf: url), let live = try? JSONDecoder().decode(LiveState.self, from: data) {
             game.apply(live)

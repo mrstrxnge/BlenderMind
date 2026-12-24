@@ -73,7 +73,7 @@ def balls_in_reach(state, world):
 
 
 def build_life_state_text(state, world, tick, self_lines, boredom_line, memory_lines, chat_lines,
-                          last_result, recent, notebook, hint=""):
+                          last_result, recent, notebook, hint="", observer_line=""):
     """Zustandstext im Lebensmodus (Spec §4)."""
     rays = G.five_rays(state.x, state.y, state.yaw, W.all_colliders(world), W.MAX_DIST)
     lines = ["Du lebst im Hof. Niemand gibt dir Aufgaben — du entscheidest, was du tust."]
@@ -88,6 +88,8 @@ def build_life_state_text(state, world, tick, self_lines, boredom_line, memory_l
         lines.append(f"Achtung: vorne Hindernis in {rays['geradeaus']:.1f} m — nicht geradeaus weitergehen.")
     reach = balls_in_reach(state, world)
     lines.append("In Greifreichweite: " + (", ".join(W.DISPLAY_NAMES[n] for n in reach) if reach else "nichts"))
+    if observer_line:
+        lines.append(observer_line)
     if boredom_line:
         lines.append(boredom_line)
     for m in memory_lines or []:

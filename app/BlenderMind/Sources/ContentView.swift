@@ -2,23 +2,38 @@ import AppKit
 import SceneKit
 import SwiftUI
 
-/// Die 3D-Ansicht: SceneKit-SCNView mit freier Maus-Kamera (Orbit/Zoom/Pan).
+/// SCNView mit eigener First-Person-Steuerung: Maus-Drag = umschauen.
+final class GameSCNView: SCNView {
+    weak var sceneCtl: SceneController?
+
+    override var acceptsFirstResponder: Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        sceneCtl?.orbit(dx: Double(event.deltaX), dy: Double(event.deltaY))
+    }
+
+}
+
+/// Die 3D-Ansicht: SceneKit-SCNView mit Third-Person-Kamera auf den Beobachter-Charakter.
 struct GameView: NSViewRepresentable {
     let controller: SceneController
 
     func makeNSView(context: Context) -> SCNView {
-        let v = SCNView()
+        let v = GameSCNView()
+        v.sceneCtl = controller
         v.scene = controller.scene
         v.pointOfView = controller.cameraNode
-        v.allowsCameraControl = true
+        v.allowsCameraControl = false
         v.autoenablesDefaultLighting = false
         v.rendersContinuously = true
         v.antialiasingMode = .multisampling4X
         v.backgroundColor = NSColor(calibratedRed: 0.55, green: 0.72, blue: 0.95, alpha: 1)
         v.delegate = controller
         controller.view = v
-        v.defaultCameraController.interactionMode = .orbitTurntable
-        v.defaultCameraController.inertiaEnabled = true
         return v
     }
 
@@ -284,6 +299,9 @@ struct ContentView: View {
                     .lineLimit(1)
                     .frame(maxWidth: 250, alignment: .trailing)
                 Text(String(format: "%.0f fps · %.1f s/Entscheidung", engine.fps, engine.lastLatency))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                Text("WASD laufen · Maus ziehen umschauen")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

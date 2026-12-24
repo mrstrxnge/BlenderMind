@@ -220,13 +220,21 @@ class ZustandstextTests(unittest.TestCase):
     SELF = ["Selbstbild: Ich bin neugierig.", "Du bist: neugierig, vorsichtig · magst: Ball · magst nicht: —",
             "Interessen: — · Vorhaben: —"]
 
-    def _txt(self, hint="", chat=None, mem=None, state=None, world=None, last="gewartet", boredom=None):
+    def _txt(self, hint="", chat=None, mem=None, state=None, world=None, last="gewartet", boredom=None, observer=None):
         w = world or W.World()
         s = state or A.CharState()
         return O.build_life_state_text(
             s, w, 7, self.SELF, boredom or "Langeweile: 20/100 — es ist angenehm.",
             mem if mem is not None else ["[vor 2 Ticks] Ball gegriffen"], chat or [],
-            {"message": last}, ["a: 1.2 m"], "nb", hint)
+            {"message": last}, ["a: 1.2 m"], "nb", hint, observer or "")
+
+    def test_life_state_text_observer_line(self):
+        line = "Beobachter (zweiter Charakter, orange): 2.4 m schräg rechts."
+        txt = self._txt(observer=line)
+        self.assertIn(line, txt)
+        self.assertLess(txt.index("In Greifreichweite"), txt.index("Beobachter (zweiter Charakter"))
+        self.assertLess(txt.index("Beobachter (zweiter Charakter"), txt.index("Langeweile:"))
+        self.assertNotIn("Beobachter (zweiter", self._txt())   # ohne Beobachter keine Zeile
 
     def test_life_state_text_contains_fields(self):
         txt = self._txt()
