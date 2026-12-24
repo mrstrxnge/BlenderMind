@@ -68,16 +68,16 @@ class PlaybackTests(unittest.TestCase):
 
 class TickDueTests(unittest.TestCase):
     def test_tick_due_rules(self):
-        base = dict(playback_done=True, inflight=False, last_tick_start=100.0, min_tick_s=1.0)
-        self.assertTrue(L.tick_due(101.0, **base))
-        self.assertFalse(L.tick_due(100.5, **base))                                   # min_tick_s
-        self.assertTrue(L.tick_due(100.5, paused=False, forced=True, **base) & True)  # forced überspringt Wartezeit
-        base2 = dict(base, playback_done=True)
-        self.assertTrue(L.tick_due(100.5, paused=False, inflight=False, last_tick_start=100.0, min_tick_s=1.0, forced=True))
-        self.assertFalse(L.tick_due(105.0, paused=True, inflight=False, last_tick_start=100.0, min_tick_s=1.0))
-        self.assertFalse(L.tick_due(105.0, playback_done=False, inflight=False, last_tick_start=100.0, min_tick_s=1.0))
-        self.assertFalse(L.tick_due(105.0, playback_done=True, inflight=True, last_tick_start=100.0, min_tick_s=1.0))
-        self.assertTrue(L.tick_due(0.0, playback_done=True, inflight=False, last_tick_start=-1e18, min_tick_s=1.0, paused=False))
+        base = dict(playback_done=True, inflight=False, last_tick_start=100.0, min_tick_s=1.0, paused=False)
+        self.assertTrue(L.tick_due(101.0, **base))                                    # min_tick_s vorbei
+        self.assertFalse(L.tick_due(100.5, **base))                                   # 0.5 s < 1.0 s
+        self.assertTrue(L.tick_due(100.5, forced=True, **base))                       # forced (Chat) überspringt die Wartezeit
+        self.assertFalse(L.tick_due(100.5, **dict(base, paused=True, forced=True)))   # pause schlägt forced
+        self.assertFalse(L.tick_due(105.0, **dict(base, paused=True)))
+        self.assertFalse(L.tick_due(105.0, **dict(base, playback_done=False)))
+        self.assertFalse(L.tick_due(105.0, **dict(base, inflight=True)))
+        self.assertTrue(L.tick_due(0.0, playback_done=True, inflight=False, last_tick_start=-1e18,
+                                   min_tick_s=1.0, paused=False))                     # erster Tick sofort
 
 
 class ChatGateTests(unittest.TestCase):
