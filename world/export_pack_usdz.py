@@ -21,6 +21,8 @@ for r in bpy.context.scene.objects:
         obs_excl.add(r)
         obs_excl |= set(r.children_recursive)
 meshes = [o for o in bpy.context.scene.objects if o.type == "MESH" and o not in obs_excl]
+# ALLE Kartenobjekte (auch Empty-Gruppen wie "Low courtyard cottage"), damit Eltern-Transforms erhalten bleiben!
+objs = [o for o in bpy.context.scene.objects if o.type in ("MESH", "EMPTY", "CURVE", "SURFACE") and o not in obs_excl]
 
 # --- Low-Poly
 if LOWPOLY:
@@ -88,7 +90,7 @@ for m, (r, g, b, n) in acc.items():
 print("EPU vcol materials", fixed, "of", len(acc))
 
 # --- USDZ exportieren (Y-up wie in den anderen Buildern)
-roots = [o for o in meshes if o.parent is None or o.parent not in meshes]
+roots = [o for o in objs if o.parent is None or o.parent not in objs]
 exp = bpy.data.objects.new("exp_root", None)
 bpy.context.scene.collection.objects.link(exp)
 saved = [(o, o.parent) for o in roots]
@@ -96,7 +98,7 @@ for o in roots:
     o.parent = exp
 exp.rotation_euler = (math.radians(-90.0), 0.0, 0.0)
 bpy.context.view_layer.update()
-for o in meshes + [exp]:
+for o in objs + [exp]:
     try:
         o.select_set(True)
     except Exception:  # noqa: BLE001
