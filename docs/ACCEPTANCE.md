@@ -32,3 +32,12 @@ Bundle: `dist/BlenderMind-35-4b.dmg` (3,4 GB), installiert unter `/Applications/
 - Das 4B-Modell „zentriert" den Tisch gern, bevor es ihn erreicht (dreht 2–4 Ticks, bis der Hinweis/gehe_nach greift) — kosmetisch, blockiert aber nicht mehr.
 - 2B-Modelle sind schnell, folgen Text-Feedback aber schlecht (Greif-Schleifen) → nur Turbo-Option.
 - MLX-Engine (~2–2,5× schneller laut Berichten) nicht eingebaut.
+
+## v3 — Kontext- & Gedächtnissystem (24.12.2026)
+
+- **Greifen/Ablegen entfernt:** Aktionen jetzt `gehen, drehen, gehe_nach, oeffnen, warten`; keine Bälle tragen, keine Greif-Zeilen/Affordanzen; Bälle bleiben Beobachtungs-Objekte.
+- **Context Handoff:** alle 100 Ticks + beim Beenden (`Brain.memory_update`, Text-only, Schema `HANDOFF_SCHEMA`) → `handoff.json` + `handoffs/handoff_<tick>.json`; Block „Dein Stand (Handoff von Tick N)" + Ereignisse/Entwicklungen/Entscheidungen/Aufgaben/Fakten in jedem Zustandstext. Echter Lauf (`--handoff-every 4`, 8 Ticks): Handoff Tick 5 + 8, Zustandstext enthält alle Blöcke, p50 2,77 s.
+- **Remarkable Memory:** `remarkable.jsonl` (Dedupe, max. 12); Quellen `remarkable_neu`; Laden nach Relevanz (Chat/Notizbuch/Blickfeld-Stichwörter) + neueste als „Unverlierbar: …" (max. 4).
+- **Memory Consolidation:** deterministisch alle 50 Ticks (Duplikate → `n`/`zuletzt`; alte unintuitive → `memory_archiv.jsonl`) + LLM-Vorschläge je Handoff (`zusammenfassen`→`konsolidiert`, `veraltet`, `beziehungen`→`beziehung`), Zuordnung über stabile Memory-IDs. Echter Lauf: `merged 1, relations 1` je Handoff.
+- **Context Manager:** Selbst → Handoff → Unverlierbar → Lage/Blickfeld → Erinnerungen (letzte 3 + 2 relevante) → Chatverlauf (letzte 4) → offene Chat-Nachricht → Aktion/Notizbuch → Hinweis.
+- **Tests:** `test_context.py` 8, `test_live_blender.py` 6 (+ Handoff-Zyklus, Restart mit Handoff/Unverlierbar), pure/live_pure/nav/brain/blender angepasst — alle grün (Details: Spec `docs/superpowers/specs/2026-12-24-v3-kontext-design.md`).

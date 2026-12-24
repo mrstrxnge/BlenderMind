@@ -33,9 +33,11 @@ App (SwiftUI + SceneKit) ── startet / überwacht / beendet ──┬─ llam
    └── schreibt observer.json (deine Position) + chat_in.jsonl + CONTROL┘  schreibt mind/* + live.json + log.jsonl
 ```
 
-**Ein Tick (alle ~2–4 s, die Bewegung läuft dazwischen flüssig in Echtzeit):** POV-Bild rendern → Zustandstext bauen (Selbst, Position/Blick, 5 Boden-Raycasts, Greifreichweite, **Im Blickfeld: Objekt (links/Mitte/rechts, Meter)**, Beobachter-Zeile, Langeweile, Erinnerungen, Chat, Affordanz „Ablegen/Greifen: JETZT möglich") → an llama-server → JSON-Aktion (`gehen`, `drehen`, `greifen`, `ablegen`, `oeffnen`, `warten`, **`gehe_nach`** + `denken`, `sagen`, `merk`, `notiz`; Schema-erzwungen) → Aktion läuft als Echtzeit-Playback mit Kollision → Ergebnis + Erlebnis in `memory.jsonl` → alle 15 Ticks eine **Reflexion** (das Modell fasst zusammen, was es mag, was es über sich gelernt hat → `self.json`).
+**Ein Tick (alle ~2–4 s, die Bewegung läuft dazwischen flüssig in Echtzeit):** POV-Bild rendern → **Context Manager** baut den Zustandstext (Selbst, **Handoff-Block „Dein Stand"**, **Unverlierbar-Erinnerungen**, Position/Blick, 5 Boden-Raycasts, **Im Blickfeld: Objekt (links/Mitte/rechts, Meter)**, Beobachter-Zeile, Langeweile, Erinnerungen, **Chatverlauf**, offene Chat-Nachricht, letzte Aktion, Notizbuch, Hinweis) → an llama-server → JSON-Aktion (`gehen`, `drehen`, `oeffnen`, `warten`, **`gehe_nach`** + `denken`, `sagen`, `merk`, `notiz`; Schema-erzwungen) → Aktion läuft als Echtzeit-Playback mit Kollision → Ergebnis + Erlebnis in `memory.jsonl` → alle 15 Ticks **Reflexion** (Selbstbild/Vorlieben/Vorhaben → `self.json`).
 
-**Navigation:** Kleine Modelle können mehrstufige Wege nicht planen (sie drehen sich im Kreis, „zentrieren den Tisch"). Deshalb gibt es die High-Level-Aktion **`gehe_nach`** mit `ziel` (red_ball, blue_ball, table, crate_1, crate_2, tree, door): der Loop berechnet einen **A\*-Pfad** auf dem 0,5-m-Raster (Kollision mit Wänden, Möbeln, Bällen, Baum, geschlossener Tür), läuft bis 9 m pro Schritt, dreht zum Ziel und das Playback folgt dem Pfad. Ankunftspunkte: Tisch 0,58 m vor der Kante mit Blick auf die Platte (damit `ablegen ziel=table` klappt), Bälle 0,55 m davor (damit `greifen` klappt). Dazu deterministische Hinweise bei Dreh-Schleifen und fehlgeschlagenem `ablegen`/`greifen`.
+**Gedächtnis (v3):** **Context Handoff** alle 100 Ticks (+ beim Beenden): ein Text-Aufruf an das Modell fasst zusammen, was seit dem letzten Handoff passiert ist — `stand`, `ereignisse`, `entwicklungen`, `entscheidungen`, `aufgaben`, `fakten` → `handoff.json` + `handoffs/`; der neueste Handoff steht als „Dein Stand (Handoff von Tick N)" in jedem Zustandstext. **Remarkable Memory:** außergewöhnliche Erinnerungen (`remarkable_neu` je Handoff → `remarkable.jsonl`, max. 12, dedupliziert) werden passend zum Kontext als „Unverlierbar: …" geladen. **Memory Consolidation:** deterministisch alle 50 Ticks (Duplikate verschmelzen mit Zähler/`zuletzt`, alte unintuitive Erinnerungen ins `memory_archiv.jsonl`) plus LLM-Vorschläge im Handoff-Aufruf (`zusammenfassen` → `konsolidiert`, `veraltet` → entfernt, `beziehungen` → `beziehung`); Zuordnung über stabile Memory-IDs. **Kein Greifen/Ablegen** mehr — Bälle sind Beobachtungs-Objekte.
+
+**Navigation:** Kleine Modelle können mehrstufige Wege nicht planen (sie drehen sich im Kreis, „zentrieren den Tisch"). Deshalb gibt es die High-Level-Aktion **`gehe_nach`** mit `ziel` (red_ball, blue_ball, table, crate_1, crate_2, tree, door): der Loop berechnet einen **A\*-Pfad** auf dem 0,5-m-Raster (Kollision mit Wänden, Möbeln, Bällen, Baum, geschlossener Tür), läuft bis 9 m pro Schritt, dreht zum Ziel und das Playback folgt dem Pfad. Ankunftspunkte: Tisch 0,58 m vor der Kante mit Blick auf die Platte, Bälle 0,55 m davor, Tür 0,9 m davor. Dazu deterministische Hinweise bei Dreh-Schleifen und fehlgeschlagenem `gehe_nach`/Hindernis.
 
 **Langeweile** ist deterministisch (steigt pro Tick/Warten, sinkt bei neuer Zelle, neuem Objekt, Interaktion, Chat) und steht als Antriebs-Zeile im Zustandstext. Das Wesen „sieht" nur sein POV-Bild plus die Text-Sensoren (wie ein Körpergefühl) — Entfernungen stehen im Text, nicht im Bild.
 
@@ -68,9 +70,9 @@ Voraussetzungen: Blender 5.3.1 (`/Applications`), llama.cpp (`llama-server`), Xc
 
 ```bash
 # Tests (ohne LLM)
-python3 -m unittest tests.test_pure tests.test_brain tests.test_mind tests.test_live_pure tests.test_layout -v
-python3 -m unittest tests.test_live_blender -v                    # Blender headless, Fake-Brain, 5 Tests
-blender -b world/world.blend -P tests/test_blender.py             # Szene, Render, Kamera (7 Tests)
+python3 -m unittest tests.test_pure tests.test_brain tests.test_mind tests.test_live_pure tests.test_layout tests.test_nav tests.test_context -v
+python3 -m unittest tests.test_live_blender -v                    # Blender headless, Fake-Brain, 6 Tests
+blender -b world/world.blend -P tests/test_blender.py             # Szene, Render, Kamera (6 Tests)
 
 # Welt + Layout neu bauen (deterministisch)
 python3 tools/export_layout.py                                    # → world/layout.json (SceneKit + Blender)
@@ -103,12 +105,13 @@ tools/acceptance_app.sh 75
 |---|---|
 | `agent/worlddata.py` | Objekte, Kollider, `World`-Zustand, `freilauf`, `visited_cells`, `describe_objects` (pure) |
 | `agent/geometry.py` | Raycast, Kreis-Kollision, `five_rays` (pure) |
-| `agent/act.py` | Aktionsausführung `gehen/drehen/greifen/ablegen/oeffnen/warten` (pure) + `CharState` |
+| `agent/act.py` | Aktionsausführung `gehen/drehen/gehe_nach/oeffnen/warten` (pure) + `CharState` |
+| `agent/contextmem.py` | Kontext- & Gedächtnissystem: Handoff, Remarkable Memory, Konsolidierung, Chatverlauf, `build_memory_input` (pure) |
 | `agent/layout.py` | gemeinsame Welt-Quelle (27 Primitive, Farben, Tür, Char) → `layout.json` + `world.blend` |
 | `agent/mind.py` | Leben-Store: `self.json`, `memory.jsonl`, `world.json`, `chat.jsonl`, Langeweile, Retrieval, Reflektions-Merge |
 | `agent/livecore.py` | `Playback` (Echtzeit-Bewegung), `tick_due`, `ChatGate` (pure) |
 | `agent/observe.py` | `build_life_state_text` (pure), `visible_objects`, POV-Render (bpy) |
-| `agent/brain.py` | JSON-Schema, Leben-Prompt, Reflektions-Prompt, Validierung, llama-server-Client |
+| `agent/brain.py` | JSON-Schema, Leben-Prompt, Reflektions-Prompt, Handoff-/Memory-Prompt (`memory_update`), Validierung, llama-server-Client |
 | `agent/scene.py` | Zustand → Blender-Objekte (Char, Bälle, Tür, Beobachter-Kapsel) |
 | `agent/live.py` | Lebens-Schleife (headless, wall clock): Playback, Worker-Thread, Chat, Reflexion, `live.json`, CONTROL, `observer.json` |
 | `agent/log.py` | `log.jsonl`, `meta.json`, `frames/`, `current.png` |

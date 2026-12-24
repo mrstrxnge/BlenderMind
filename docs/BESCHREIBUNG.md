@@ -15,6 +15,7 @@ Der Hof (24 × 24 m) mit Wänden, Tür + Kammer, Tisch, Kisten, Baum, zwei Bäll
 - **Gedächtnis & Verlauf:** Jedes Ereignis, jeder `merk`, jede Reflexion, jeder Chat bleibt in `memory.jsonl` / `chat.jsonl` — nichts wird vergessen. Das Wesen greift darauf über das Erinnerungs-Retrieval im Zustandstext (letzte Erinnerungen + Stichwort-Treffer) und über die Handoffs zu.
 - **Handoff alle 100 Ticks:** Das Modell schreibt kurz (≈ 80–120 Wörter) einen **Handoff**: „Wo stehe ich, was ist zuletzt Wichtiges passiert, was habe ich vor, welche Fakten (z. B. wo steht was) muss ich behalten". Der neueste Handoff steht in jedem Zustandstext als Block **„Dein Stand (Handoff von Tick N): …"** — so holt sich das Wesen jederzeit einen aktuellen Stand, auch nach Neustart oder langen Läufen, ohne dass der Kontext wächst. Alte Handoffs bleiben als Datei in `handoffs/` erhalten.
 - **Remarkable-Memory-Handoff:** Beim selben Anlass entsteht zusätzlich ein kleines **Kern-Gedächtnis „unverlierbar"** (max. ~8 Einträge, z. B. „Was war besonders", „Was habe ich über mich gelernt", „Was will ich nie vergessen"). Es wird beim Handoff fortgeschrieben und in jeden Zustandstext gepinnt — es kann nicht durch normales Vergessen/Retrieval verdrängt werden.
+- **Memory Consolidation:** Regelmäßig (deterministisch alle 50 Ticks + Vorschläge des Modells bei jedem Handoff) wird das Gedächtnis organisiert: Duplikate zusammenführen (Zähler), veraltete Einträge erkennen und ins Archiv verschieben (`memory_archiv.jsonl`), Zusammenhänge zwischen Erinnerungen als „beziehung"-Einträge notieren, Sammel-Einträge („konsolidiert") anlegen.
 - **Persönlichkeit:** Regelmäßige Reflexionen pflegen Selbstbild, Eigenschaften, Vorlieben/Abneigungen, Interessen, Vorhaben in `self.json`; das Selbstbild steht in jedem Zustandstext.
 - **Langeweile** (deterministisch, 0–100) ist der Antrieb: steigt beim Warten, sinkt bei neuen Ecken, neuen Objekten, Chat — und drängt zu Abwechslung.
 - **Chat:** Du schreibst, es antwortet bei seiner nächsten Entscheidung (in seiner Stimme) und behält das Gespräch.
@@ -33,7 +34,8 @@ Du bist ein zweiter Charakter (orange) im Hof: **First Person** (Kamera = deine 
 | Tools | keine | **keine** (Wunsch zurückgenommen) |
 | Verlauf | Erinnerungen per Retrieval (2–3 Zeilen) | voller Verlauf bleibt gespeichert; Zugriff über Erinnerungs-Retrieval + **Handoffs** |
 | Kontext/Stand | Zustandstext + letzte Erinnerungen | + **Handoff alle 100 Ticks** („Dein Stand") |
-| Gedächtnis | Erinnerungen + Reflexionen | + **Remarkable-Kern** (unverlierbar, gepinnt) |
+| Gedächtnis | Erinnerungen + Reflexionen | + **Remarkable-Kern** (unverlierbar, gepinnt) + **Konsolidierung** (Duplikate, Archiv, Beziehungen) |
+| Context Manager | fester Zustandstext | Selbst → Handoff → Unverlierbar → Lage/Blickfeld → Erinnerungen (letzte + relevante) → Chatverlauf → Aktion |
 
 ## Ausdrücklich nicht
 
