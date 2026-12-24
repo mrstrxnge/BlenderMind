@@ -107,3 +107,7 @@ Bundle: `dist/BlenderMind-35-4b.dmg` (3,4 GB), installiert unter `/Applications/
 - App zeigt beim Start ein Menü „Karte wählen" (Overlay): builtin `Creek Village` + alle Ordner in `~/Library/Application Support/BlenderMind/maps/<Name>/` (benötigt `city.json`, `city.usdz`, `world.blend`; `char_robot.usdz` optional). Gewählte Karte wird in `active_map.txt` gemerkt; Klick auf andere Karte = App startet neu (BM_SKIP_MENU=1).
 - Engine nutzt `worldDir` (builtin = Resources/world, sonst maps/<id>) für city.json/city.usdz/char_robot.usdz/world.blend; Python bekommt `BM_WORLD_DIR` (worlddata.py liest city.json von dort).
 - Tests: Menü-Snapshot geprüft (2 Karten gelistet, Layout ok); `BM_WORLD_DIR` Python-Test OK; Abnahme FAILS=0 (3 Läufe, mit BM_SKIP_MENU=1). Testkarte danach entfernt.
+
+## v6.6 — Map 200×200 als zweite Karte (24.12.2026)
+- `world/build_flatmap.py`: baut aus der flachen 200×200-Ebene ein Karten-Paket (world.blend 758 KB, city.json 157 KB, city.usdz 3,6 KB, char_robot.usdz 175 KB) → `maps/Map_200x200/`, `active_map.txt` gesetzt, Startmenü zeigt sie mit Haken; Creek-Mind nach `mind_creek_v64` archiviert.
+- Geprüft: Python-Gegenprobe (Name „Map 200×200“, Bounds ±99, 39 204 Zellen, Spawn frei), SceneKit-Snapshot grün/Himmel, App-Testlauf 55 Ticks ohne Fehler.

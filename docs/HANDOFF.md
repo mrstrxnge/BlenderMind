@@ -2,6 +2,11 @@
 
 Alle Angaben waren beim Schreiben wahr; vor dem Handeln Git-Status/Dateien prüfen.
 
+## Stand v6.6 (24.12.2026) — Zweite Karte: Map 200×200 (Lukas' Desktop-Blend)
+- `Desktop/Map_200x200.blend` = eine grüne 200×200-m-Ebene (1 Mesh `Map_200x200`, Material MapGround, z=0). Neuer Builder `world/build_flatmap.py` (generisch für einfache Ebenen): `BM_PACK_DIR=<pack> blender -b <map>.blend -P world/build_flatmap.py` → world.blend (Worker 1,75 m/Ritter/Kameras, Himmel aufgehellt, EEVEE 448×336), city.json (Bounds ±99, Höhenkarte 198×198 flach, 4 Randblocker, Spawn 0,0), city.usdz (Ebene, Y-up), char_robot.usdz.
+- Paket liegt in `~/Library/Application Support/BlenderMind/maps/Map_200x200/`; `active_map.txt` = `Map_200x200` (also vorausgewählt im Startmenü). Altes Creek-Mind archiviert → `mind_creek_v64`.
+- App-Testlauf (BM_SKIP_MENU=1): 55 Ticks, live.json ok, 0 Tracebacks. Python-Gegenprobe: 39 204 reachable Zellen, Spawn frei.
+
 ## Stand v6.5 (24.12.2026) — Karten-Startmenü
 - App-Start zeigt Overlay „Karte wählen" (`Engine.showMapMenu`, `ContentView.mapMenu`): builtin `Resources/world` + `~/Library/Application Support/BlenderMind/maps/<Name>/` (city.json, city.usdz, world.blend [+ char_robot.usdz]); Auswahl in `active_map.txt`; Wechsel = Neustart mit `BM_SKIP_MENU=1`; Abnahme/Start-ohne-Menü via `BM_SKIP_MENU=1`.
 - `Engine.worldDir` für alle Weltpfade; Blender-Prozess bekommt `BM_WORLD_DIR`; `agent/worlddata.py` liest city.json von dort.
