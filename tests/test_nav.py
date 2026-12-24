@@ -43,6 +43,16 @@ class ActionSetTests(unittest.TestCase):
         self.assertEqual(a["aktion"], "warten")
         self.assertTrue(any("unbekannte Aktion" in x for x in w))
 
+    def test_drehen_beliebiger_winkel_360(self):
+        for grad in (37, -113, 152, -180, 180, 1):
+            a, w = B.validate_action({"aktion": "drehen", "richtung_grad": grad})
+            self.assertEqual(a["aktion"], "drehen")
+            self.assertEqual(a["richtung_grad"], grad)
+            self.assertEqual(w, [])
+        a, w = B.validate_action({"aktion": "warten", "plan": ["drehen 137 0.5"]})
+        self.assertEqual(a["plan"][0]["richtung_grad"], 137)
+        self.assertEqual(w, [])
+
     def test_plan_strings(self):
         a, w = B.validate_action({"aktion": "warten", "plan": ["gehen 0 2", "drehen 90 0.5", "warten 3"]})
         self.assertEqual(len(a["plan"]), 2)             # max 2 Folgezüge

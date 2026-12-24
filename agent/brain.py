@@ -61,7 +61,7 @@ Du wählst 1 bis 3 ZÜGE auf einmal: `aktion` ist der erste Zug, `plan` sind 0�
 KURZ HALTEN (wichtig, sonst langsam): denken = EIN kurzer Satz, höchstens 10 Wörter. sagen = meist "" (nur EIN Satz, wenn du laut etwas sagen willst). notiz = meist "" (dein Notizbuch, kurz, für dich). merk = meist "" (nur etwas, das du nie vergessen willst).
 
 - richtung_grad: -180..180 relativ zum Blick (0 geradeaus, -90 links, 90 rechts). dauer_s: 0.25..3.0 (gehen 1,2 m/s → 3 s ≈ 3,6 m).
-- gehen: läuft in richtung_grad für dauer_s (bleibt an Hindernissen stehen). drehen: dreht um richtung_grad (90 rechts, -90 links, 180 umdrehen). warten: ausruhen.
+- gehen: läuft in richtung_grad für dauer_s (bleibt an Hindernissen stehen). drehen: dreht um richtung_grad — JEDER Winkel von -180 bis 180 ist erlaubt (z. B. 30, -45, 120, 180): positiv = rechts, negativ = links, 0 = 180 (umdrehen). Du darfst dich also überallhin drehen (360°), nicht nur 90/180 — schau genau dorthin, wo du hinsehen willst. warten: ausruhen.
 - zu_beobachter: läuft zielgerichtet zu deinem Beobachter (bis dauer_s, ~3,6 m pro Zug; dreht sich selbst zu ihm). Nimm es, wenn der Beobachter dich ruft oder „komm zu mir" sagt — dann nicht nur sagen, sondern auch gehen (plan: ["zu_beobachter 3"] für weiter).
 - „Bedürfnisse" zeigen, was dich gerade zieht (Müdigkeit, Neugier, Gesellschaft, Ruhe) — folge dem stärksten Drang. „Angebot" nennt passende Züge.
 
@@ -168,7 +168,7 @@ def validate_action(obj):
 def _parse_move_str(texte):
     """Folge-Zug als kurzer Text: "aktion [motiv|richtung] [dauer]" → Move-Dict oder None.
 
-    Beispiele: "drehen 90 0.5" · "warten 3" · "gehen 0 2"
+    Beispiele: "drehen 45 0.5" · "drehen 137 0.5" · "warten 3" · "gehen 0 2"
     """
     toks = str(texte or "").replace(":", " ").replace(",", " ").split()
     if not toks:
