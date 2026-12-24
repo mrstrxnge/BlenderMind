@@ -1,0 +1,10 @@
+.DS_Store
+models/
+spike/
+dist/
+runs/
+build/
+DerivedData/
+**/__pycache__/
+*.blend1
+*.mp4
