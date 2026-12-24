@@ -147,3 +147,13 @@ def rut_score(act_hist, pos_hist):
         if max(xs) - min(xs) < 0.8 and max(ys) - min(ys) < 0.8:
             return {"rut": True, "text": "Du kommst seit 5 Zügen nicht von der Stelle — such dir etwas anderes zu tun."}
     return {"rut": False, "text": ""}
+
+
+def advance(needs, begin, end, action, start, stop):
+    """Charge at most the last five seconds, split at action boundaries."""
+    begin = max(begin, end - 5.0)
+    left = min(end, max(begin, start))
+    right = min(end, max(left, stop))
+    for duration, kind in ((left - begin, ""), (right - left, action), (end - right, "")):
+        if duration > 0:
+            needs.step(duration, akt=kind)

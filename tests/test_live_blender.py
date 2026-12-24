@@ -275,6 +275,9 @@ class LiveBlenderTests(unittest.TestCase):
         ]}
         with open(fake, "w", encoding="utf-8") as f:
             json.dump(blob, f)
+        os.makedirs(self.mind_dir, exist_ok=True)
+        with open(os.path.join(self.mind_dir, "self.json"), "w", encoding="utf-8") as f:
+            json.dump({"beduerfnisse": {"muedigkeit": .95}}, f)
         run_dir = os.path.join(self.tmp, "run_pino")
         p = run_live(self.mind_dir, run_dir, fake, ["--test-ticks", "4"], autopilot=True)
         self.assertEqual(p.returncode, 0, p.stdout[-1500:] + p.stderr[-1500:])
@@ -287,6 +290,26 @@ class LiveBlenderTests(unittest.TestCase):
         self.assertIn("Bedürfnisse: ", st)
         self.assertIn("stärkster Drang:", st)
         self.assertIn("Angebot: ", st)
+
+    def test_autonomous_exploration(self):
+        os.makedirs(self.mind_dir, exist_ok=True)
+        with open(os.path.join(self.mind_dir, "self.json"), "w", encoding="utf-8") as f:
+            json.dump({"beduerfnisse": {"neugier": 1.0}}, f)
+        run_dir = os.path.join(self.tmp, "explore")
+        p = run_live(self.mind_dir, run_dir, self.fake_path, ["--test-ticks", "4"], autopilot=True)
+        self.assertEqual(p.returncode, 0, p.stdout[-1500:] + p.stderr[-1500:])
+        logs = read_lines(os.path.join(run_dir, "log.jsonl"))
+        self.assertEqual(logs[0]["quelle"], "modell")
+        for row in logs[1:]:
+            self.assertEqual(row["quelle"], "autopilot")
+            self.assertEqual(row["auto_intent"], "explore")
+            self.assertEqual(row["auto_goal_xy"], row["action"]["_ziel"])
+            self.assertEqual(row["render_ms"], 0)
+            self.assertEqual(row["prompt_tokens"] + row["out_tokens"], 0)
+        arrivals = [r["tick"] for r in logs if r.get("auto_result") == "arrived"]
+        self.assertTrue(arrivals)
+        memory = read_lines(os.path.join(self.mind_dir, "memory.jsonl"))
+        self.assertEqual([e["source_tick"] for e in memory if e.get("tags") == ["ort", "ankunft"]], arrivals)
 
     def test_stop_saves_state(self):
         run_dir = os.path.join(self.tmp, "run_stop")

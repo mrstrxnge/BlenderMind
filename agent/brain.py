@@ -38,6 +38,11 @@ ACTION_SCHEMA = {
     "additionalProperties": False,
 }
 
+INTENT_SCHEMA = {
+    "type": "object", "properties": {"intent": {"type": "string", "enum": ["explore", "rest"]}},
+    "required": ["intent"], "additionalProperties": False,
+}
+
 REFLECTION_SCHEMA = {
     "type": "object",
     "properties": {
@@ -97,6 +102,12 @@ def validate_action(obj):
     """Prüft/klemmt eine Modell-Aktion. Rückgabe (action, warnings)."""
     if not isinstance(obj, dict):
         raise ValueError("Aktion ist kein JSON-Objekt")
+
+    if "intent" in obj:
+        if set(obj) == {"intent"} and obj["intent"] in ("explore", "rest"):
+            return {"intent": obj["intent"]}, []
+        fallback, _ = validate_action({"aktion": "warten", "dauer_s": 1})
+        return fallback, ["Ungültiger Intent → 1 s warten"]
 
     def _num(key, default):
         try:
@@ -287,7 +298,7 @@ class Brain:
         msg = res["choices"][0]["message"]
         return (msg.get("content") or "").strip(), res
 
-    def decide(self, png_path, state_text, task_text="", fast=False):
+    def decide(self, png_path, state_text, task_text="", fast=False, intents=False):
         """Bild + Zustand → validierte Aktion. Wirft BrainError nach 2 Fehlversuchen.
         `task_text` bleibt nur aus Kompatibilität (v1) erhalten und wird nicht mehr angehängt."""
         with open(png_path, "rb") as f:
@@ -300,10 +311,15 @@ class Brain:
                 {"type": "image_url", "image_url": {"url": "data:image/png;base64," + b64}},
             ]},
         ]
+        schema = ACTION_SCHEMA
+        if intents:
+            schema = {"oneOf": [ACTION_SCHEMA, INTENT_SCHEMA]}
+            messages[0]["content"] += (' Alternativ nur {"intent":"explore"} zum Erkunden'
+                                       ' oder {"intent":"rest"} zum Ausruhen. Keine Koordinaten.')
         payload = {
             "messages": messages, "temperature": 0.2, "max_tokens": 120 if fast else 140,
             "response_format": {"type": "json_schema",
-                                "json_schema": {"name": "action", "schema": ACTION_SCHEMA, "strict": True}},
+                                "json_schema": {"name": "action", "schema": schema, "strict": True}},
         }
         last_err = None
         for attempt in range(2):
@@ -316,7 +332,7 @@ class Brain:
                 usage = res.get("usage") or {}
                 timings = res.get("timings") or {}
                 return {
-                    "raw": content, "action": action, "warnings": warnings,
+                    "raw": content, "action": action, "warnings": warnings, "intent_input": "intent" in obj,
                     "latency_s": round(dt, 2),
                     "prompt_tokens": int(usage.get("prompt_tokens") or 0),
                     "out_tokens": int(usage.get("completion_tokens") or 0),

@@ -25,6 +25,7 @@ for o in sc.objects:
         excl |= set(o.children_recursive)
 
 items = []
+exported = {}
 for o in sc.objects:
     if o.type != "MESH" or o in excl:
         continue
@@ -41,8 +42,11 @@ for o in sc.objects:
     if max(r, dz) < 0.25:            # Kleinkram weglassen
         continue
     name = re.sub(r"\.\d+$", "", o.name)
-    items.append({"name": name, "x": round((min(xs) + max(xs)) / 2.0, 2), "y": round((min(ys) + max(ys)) / 2.0, 2),
+    exported[o] = len(items)
+    items.append({"id": len(items), "name": name, "x": round((min(xs) + max(xs)) / 2.0, 2), "y": round((min(ys) + max(ys)) / 2.0, 2),
                   "r": round(r, 2), "h": round(dz, 2)})
+for obj, index in exported.items():
+    items[index]["parent_id"] = exported.get(obj.parent)
 items.sort(key=lambda d: (d["name"].lower(), d["x"], d["y"]))
 os.makedirs(os.path.dirname(os.path.abspath(OUT)), exist_ok=True)
 with open(OUT, "w", encoding="utf-8") as f:

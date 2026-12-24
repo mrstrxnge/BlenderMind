@@ -1,0 +1,105 @@
+"""Lokale Erkundung. Kein Blender, kein LLM, keine Änderung an der Welt."""
+import math
+
+
+def pick_goal(nav, x, y, visited, cell_of, excluded):
+    i0, j0 = nav.ij(x, y)
+    radius = math.ceil(8 / nav.step)
+    candidates = []
+    for i in range(i0 - radius, i0 + radius + 1):
+        for j in range(j0 - radius, j0 + radius + 1):
+            if not nav.ok(i, j):
+                continue
+            tx, ty = nav.center(i, j)
+            d = math.hypot(tx - x, ty - y)
+            cell = cell_of(tx, ty)
+            if 2 <= d <= 8 and cell not in visited and cell not in excluded:
+                candidates.append((abs(d - 4), tx, ty, cell))
+    seen = set()
+    for _, tx, ty, cell in sorted(candidates):
+        if cell in seen:
+            continue
+        if len(seen) == 12:
+            break
+        seen.add(cell)
+        path = nav.path(x, y, tx, ty)
+        if path:
+            length = sum(math.dist(a, b) for a, b in zip([(x, y)] + path, path))
+            if length <= 12:
+                return tx, ty, length
+    return None
+
+
+def choose(v, goal, repeats, bonus=0.0):
+    rest = max(v["muedigkeit"], v["ruhe"]) - .1 * min(repeats, 3)
+    explore = v["neugier"] - .02 * goal[2] + bonus if goal else -math.inf
+    if max(rest, explore) < .45:
+        return None
+    # Mathematischer Gleichstand trotz binärer Gleitkommafehler.
+    return "rest" if rest >= explore or math.isclose(rest, explore, abs_tol=1e-15, rel_tol=0) else "explore"
+
+
+def action(goal=None):
+    move = goal is not None
+    a = dict(aktion="geh_zu" if move else "warten", dauer_s=3.0, richtung_grad=0,
+             denken="", sagen="", motiv="erkunden" if move else "ruhen", notiz="", merk="", plan=[])
+    if move:
+        a.update(_ziel=goal, _tol=.5)
+    return a
+
+
+class Pilot:
+    """Nur für die aktuelle Welt und Sitzung. Auftrag und Plan bleiben separat."""
+    def __init__(self):
+        self.excluded = {}
+        self.still = self.repeats = 0
+        self.cancel()
+
+    def cancel(self):
+        self.goal = None
+        self.failures = self.moves = 0
+        self.rest_until = 0.0
+
+    def candidate(self, nav, state, world, cell_of, tick):
+        self.excluded = {c: end for c, end in self.excluded.items() if end > tick}
+        return pick_goal(nav, state.x, state.y, world.visited_cells, cell_of, self.excluded)
+
+    def select(self, v, candidate, bonus):
+        if self.goal is None:
+            goal = candidate()
+            kind = choose(v, goal, self.repeats, bonus)
+            if kind is None:
+                return None
+            if kind == "explore":
+                self.goal = goal[:2]
+        return action(self.goal)
+
+    def record(self, source, result, tick, cell_of, end, *, model_goal=False):
+        if source != "autopilot":
+            self.still = self.repeats = 0
+            if not model_goal:
+                self.cancel()
+                return {}
+        else:
+            self.still += 1
+        goal = self.goal
+        if goal is None:
+            self.repeats += 1
+            self.rest_until = end
+            status = "rest"
+        else:
+            self.repeats = 0
+            self.moves += 1
+            if result.get("arrived"):
+                status = "arrived"
+                self.cancel()
+            else:
+                bad = any(result.get(k) for k in ("blocked", "stuck", "collided")) or result.get("moved_m", 0) < .05
+                self.failures = self.failures + 1 if bad else 0
+                status = "retry" if bad else "moving"
+                if self.failures >= 2 or self.moves >= 6:
+                    self.excluded[cell_of(*goal)] = tick + 10
+                    self.cancel()
+                    status = "aborted"
+        return dict(auto_intent="rest" if goal is None else "explore",
+                    auto_goal_xy=goal, auto_result=status)

@@ -72,7 +72,10 @@ def render_pov(out_path, resolution=RESOLUTION, samples=8):
     import bpy
     scene = bpy.context.scene
     r = scene.render
-    r.engine = "BLENDER_EEVEE"
+    try:
+        r.engine = "BLENDER_EEVEE"
+    except TypeError:  # Blender 4.2–4.x
+        r.engine = "BLENDER_EEVEE_NEXT"
     r.resolution_x, r.resolution_y = resolution
     r.resolution_percentage = 100
     r.image_settings.file_format = "PNG"

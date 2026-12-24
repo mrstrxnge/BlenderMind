@@ -1,4 +1,6 @@
 """Echtzeit-Kern für den Lebensmodus (pur, ohne bpy): Playback, Tick-Fälligkeit, ChatGate."""
+import math
+
 from . import act as A
 from . import worlddata as W
 
@@ -78,6 +80,16 @@ class Playback:
         y = self.a[1] + (self.b[1] - self.a[1]) * frac
         yaw = A.normalize_yaw(self.a[2] + self.dyaw * frac)
         return (x, y, yaw)
+
+    def lookahead(self, now):
+        """Nur die sichtbare Blickrichtung verändern, nie Bahn oder CharState."""
+        x, y, yaw = self.display(now)
+        if not self.segs or now >= self.end_t:
+            return x, y, yaw
+        tx, ty, _ = self.display(min(now + .9, self.end_t))
+        if math.hypot(tx - x, ty - y) >= .01:
+            yaw = A.normalize_yaw(math.degrees(math.atan2(tx - x, ty - y)))
+        return x, y, yaw
 
     def done(self, now):
         return (not self.active) or now >= self.end_t

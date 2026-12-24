@@ -214,6 +214,7 @@ log("BLOCKERS", len(blockers), "HEIGHTMAP", gw, gh)
 
 # Kartenobjekte als Geometrie-Liste (Name, x, y, Radius, Höhe) — für 'geh zu <Name>', keine Aufgaben
 _obj_items = []
+_exported = {}
 for _o in [ground] + obstacles:
     _b = obj_box(_o)
     if _b is None:
@@ -223,8 +224,11 @@ for _o in [ground] + obstacles:
     if max(_r, _dz) < 0.25:
         continue
     _nm = re.sub(r"\.\d+$", "", _o.name)
-    _obj_items.append({"name": _nm, "x": round((_b[0] + _b[1]) / 2.0, 2), "y": round((_b[2] + _b[3]) / 2.0, 2),
+    _exported[_o] = len(_obj_items)
+    _obj_items.append({"id": len(_obj_items), "name": _nm, "x": round((_b[0] + _b[1]) / 2.0, 2), "y": round((_b[2] + _b[3]) / 2.0, 2),
                        "r": round(_r, 2), "h": round(_dz, 2)})
+for _obj, _idx in _exported.items():
+    _obj_items[_idx]["parent_id"] = _exported.get(_obj.parent)
 _obj_items.sort(key=lambda d: (d["name"].lower(), d["x"], d["y"]))
 with open(OUT_OBJEKTE, "w", encoding="utf-8") as f:
     json.dump(_obj_items, f, ensure_ascii=False, separators=(",", ":"))

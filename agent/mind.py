@@ -138,7 +138,7 @@ class MindStore:
                         d["selbstbild"] = loaded["selbstbild"][:200]
                     if not d["saat"]:
                         d["saat"] = list(SEED_SAAT)
-                    for k in ("beduerfnisse", "faehigkeiten"):
+                    for k in ("beduerfnisse", "faehigkeiten", "exploration"):
                         if isinstance(loaded.get(k), dict):
                             d[k] = loaded[k]
                     self.self_data = d
@@ -229,18 +229,60 @@ class MindStore:
         _atomic_write(self.memory_path, "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in self.memory))
 
     # --- Schreiben ---
-    def add_memory(self, art, text, tick, ort=None, wichtig=False):
+    def add_memory(self, art, text, tick, ort=None, wichtig=False, *, tags=None, source_tick=None):
         text = str(text).strip()
         if not text:
             return None
         entry = {"id": self._next_id, "t": _now_iso(), "tick": int(tick), "art": art, "text": text,
                  "ort": ort, "wichtig": bool(wichtig)}
+        if tags is not None:
+            entry["tags"] = list(tags)
+        if source_tick is not None:
+            entry["source_tick"] = int(source_tick)
         self._next_id += 1
         self.memory.append(entry)
         with open(self.memory_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
             f.flush()
         return entry
+
+    def record_exploration(self, status, tick, x, y):
+        """Only terminal outcomes from the controller count as location evidence."""
+        if status not in ("arrived", "aborted"):
+            return
+        arrived = status == "arrived"
+        label = "Angekommen" if arrived else "Ziel aufgegeben"
+        self.add_memory("exploration", f"{label} bei x={x:.2f}, y={y:.2f}.", tick,
+                        ort=[x, y], tags=["ort", "ankunft" if arrived else "blockade"],
+                        source_tick=tick)
+
+    def confirmed_exploration(self):
+        for e in self.memory:
+            if (e.get("art") == "exploration" and e.get("source_tick") == e.get("tick")
+                    and isinstance(e.get("source_tick"), int)
+                    and e.get("tags") in (["ort", "ankunft"], ["ort", "blockade"])):
+                yield e
+
+    def whereabouts(self):
+        arrivals = [e for e in self.confirmed_exploration() if "ankunft" in e["tags"]]
+        arrivals.sort(key=lambda e: e["id"], reverse=True)
+        return " ".join(e["text"] for e in arrivals[:2]) or "Keine bestätigte Ankunft gespeichert."
+
+    @property
+    def explore_bonus(self):
+        return self.self_data.get("exploration", {}).get("bonus", 0.0)
+
+    def _learn(self):
+        last = self.self_data.get("exploration", {}).get("last_id", 0)
+        new = [e for e in self.confirmed_exploration() if e["id"] > last]
+        if not new:
+            return None
+        points = round(self.explore_bonus * 100)
+        for e in sorted(new, key=lambda e: e["id"]):
+            points = max(-10, min(10, points + (1 if "ankunft" in e["tags"] else -1)))
+            last = e["id"]
+        self.self_data["exploration"] = {"bonus": points / 100, "last_id": last}
+        return self.explore_bonus
 
     def add_chat(self, von, text):
         text = str(text).strip()
@@ -386,6 +428,9 @@ class MindStore:
             self.add_memory("reflexion", zus, tick, wichtig=True)
             changes["zusammenfassung"] = zus
 
+        learned = self._learn()
+        if learned is not None:
+            changes["explore_bonus"] = learned
         if changes:
             self.save_self()
         return changes

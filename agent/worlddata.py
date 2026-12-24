@@ -1,6 +1,6 @@
 """Weltdaten v6 „Creek Village": Kollider, Höhenkarte, Weltzustand — alles aus world/city.json. Kein bpy!
 
-Es gibt KEINE Objektliste und keine festen Ziele: die KI sieht ihr Kamerabild (POV) und bewegt sich
+Objekte dienen der Orientierung. Es gibt keine festen Ziele: die KI sieht ihr Kamerabild (POV) und bewegt sich
 frei (gehen/drehen/warten). Die Welt liefert nur Physik: Kollider, Kartenrand, Bodenhöhe.
 Koordinaten: x nach Osten, y nach Norden. yaw in Grad, 0 = +y, 90 = +x.
 """
@@ -18,9 +18,20 @@ with open(_CITY_PATH, encoding="utf-8") as _f:
 
 # Kartenobjekte (Name, Position, Radius, Höhe) für "geh zu <Name>" — reine Geometrie, keine Aufgaben
 _OBJ_PATH = os.path.join(_WORLD_DIR, "objekte.json")
+
+
+def load_objects(path):
+    with open(path, encoding="utf-8") as f:
+        objects = json.load(f)
+    ids = {o["id"] for o in objects if "id" in o}
+    for obj in objects:
+        if obj.get("parent_id") not in ids or obj.get("parent_id") == obj.get("id"):
+            obj["parent_id"] = None
+    return objects
+
+
 try:
-    with open(_OBJ_PATH, encoding="utf-8") as _f:
-        OBJECTS = json.load(_f)
+    OBJECTS = load_objects(_OBJ_PATH)
 except Exception:  # noqa: BLE001
     OBJECTS = []
 

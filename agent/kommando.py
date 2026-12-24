@@ -48,6 +48,8 @@ def parse_command(text):
         return None
     if STOP_RE.search(t):
         return {"typ": "stop"}
+    if t.rstrip(" ?!.") == "wo warst du":
+        return {"typ": "wo_warst"}
     if WO_RE.search(t):
         return {"typ": "wo"}
     if FOLGE_RE.search(t):

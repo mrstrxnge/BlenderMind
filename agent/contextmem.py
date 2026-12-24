@@ -236,7 +236,7 @@ class ContextMemory:
         dupes = 0
         for m in mem:
             key = _norm(m.get("text", ""))
-            if not key:
+            if not key or m.get("art") == "exploration":
                 out.append(m)
                 continue
             if key in merged:
@@ -287,7 +287,8 @@ class ContextMemory:
                     out.append(id_map[k])
             return out
 
-        by_id = {e.get("id"): e for e in mind.memory if e.get("id") is not None}
+        by_id = {e.get("id"): e for e in mind.memory
+                 if e.get("id") is not None and e.get("art") != "exploration"}
         remove_ids = set()
         merged = 0
         stale = 0
