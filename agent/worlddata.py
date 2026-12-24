@@ -10,7 +10,9 @@ import math
 import os
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-_CITY_PATH = os.path.normpath(os.path.join(_HERE, "..", "world", "city.json"))
+# Welt-Ordner: von der App per BM_WORLD_DIR gesetzt (Karten-Startmenü), sonst ../world (Repo/Standard)
+_WORLD_DIR = os.environ.get("BM_WORLD_DIR") or os.path.normpath(os.path.join(_HERE, "..", "world"))
+_CITY_PATH = os.path.join(_WORLD_DIR, "city.json")
 with open(_CITY_PATH, encoding="utf-8") as _f:
     CITY = json.load(_f)
 

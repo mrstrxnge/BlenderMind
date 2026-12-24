@@ -9,8 +9,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSApp.activate(ignoringOtherApps: true)
         }
         // Das Wesen lebt ab dem Start: automatisch starten (Fortsetzung aus mind/).
+        // Ohne BM_SKIP_MENU öffnet sich zuerst das Karten-Startmenü; Start erst nach Kartenwahl.
         if ProcessInfo.processInfo.environment["BM_NO_AUTOSTART"] != "1" {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { Engine.shared.start() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                if ProcessInfo.processInfo.environment["BM_SKIP_MENU"] == "1" {
+                    Engine.shared.start()
+                } else {
+                    Engine.shared.showMapMenu = true
+                }
+            }
         }
         // Dev-Hook: nach 12 s einen Sicht-Snapshot schreiben (3D + Fenster mit Overlays)
         if let shotPath = ProcessInfo.processInfo.environment["BM_SNAPSHOT"], !shotPath.isEmpty {

@@ -9,6 +9,12 @@ struct ModelDef: Codable, Identifiable, Hashable {
     let mmproj: String
 }
 
+struct MapInfo: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let isBuiltin: Bool
+}
+
 struct LogRow: Codable {
     struct ActionDef: Codable {
         let denken: String?
@@ -85,8 +91,20 @@ final class Engine: ObservableObject {
     @Published var models: [ModelDef] = []
     @Published var modelId = ""
     @Published var finishText = ""
+    @Published var maps: [MapInfo] = []
+    @Published var activeMapId = "builtin"
+    @Published var showMapMenu = false
 
     let game = SceneController()
+
+    private var mapsRoot: URL { supportDir.appendingPathComponent("maps", isDirectory: true) }
+    private var activeMapURL: URL { supportDir.appendingPathComponent("active_map.txt") }
+    /// Aktive Welt-Dateien (city.json, city.usdz, world.blend, char_robot.usdz):
+    /// mitgelieferte Map aus Resources/world oder eigene aus Application Support/maps/<Name>/
+    var worldDir: URL {
+        if activeMapId == "builtin" { return resourceURL("world") }
+        return mapsRoot.appendingPathComponent(activeMapId, isDirectory: true)
+    }
 
     private var server: Process?
     private var blender: Process?
@@ -113,10 +131,61 @@ final class Engine: ObservableObject {
 
     init() {
         loadConfig()
-        game.load(layoutURL: resourceURL("world/city.json"),
-                  cityUSDZ: resourceURL("world/city.usdz"),
-                  robotUSDZ: resourceURL("world/char_robot.usdz"))
+        loadMaps()
+        loadActiveMap()
         cleanupOrphans()
+    }
+
+    // MARK: - Karten (Startmenü)
+
+    private func mapName(at dir: URL) -> String {
+        if let data = try? Data(contentsOf: dir.appendingPathComponent("city.json")),
+           let blob = try? JSONDecoder().decode(CityBlob.self, from: data), !blob.name.isEmpty {
+            return blob.name
+        }
+        return dir.lastPathComponent
+    }
+
+    func loadMaps() {
+        var out: [MapInfo] = [MapInfo(id: "builtin", name: mapName(at: resourceURL("world")), isBuiltin: true)]
+        if let dirs = try? fm.contentsOfDirectory(at: mapsRoot, includingPropertiesForKeys: nil) {
+            for d in dirs.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+                let needed = ["city.json", "city.usdz", "world.blend"]
+                guard needed.allSatisfy({ fm.fileExists(atPath: d.appendingPathComponent($0).path) }) else { continue }
+                out.append(MapInfo(id: d.lastPathComponent, name: mapName(at: d), isBuiltin: false))
+            }
+        }
+        maps = out
+    }
+
+    private func loadActiveMap() {
+        if let s = try? String(contentsOf: activeMapURL, encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines), maps.contains(where: { $0.id == s }) {
+            activeMapId = s
+        }
+        if !maps.contains(where: { $0.id == activeMapId }) { activeMapId = "builtin" }
+        let dir = worldDir
+        game.load(layoutURL: dir.appendingPathComponent("city.json"),
+                  cityUSDZ: dir.appendingPathComponent("city.usdz"),
+                  robotUSDZ: dir.appendingPathComponent("char_robot.usdz"))
+    }
+
+    /// Karte aus dem Startmenü wählen: gleiche Karte → Menü zu und starten; andere Karte → App startet neu.
+    func chooseMap(_ id: String) {
+        guard maps.contains(where: { $0.id == id }) else { return }
+        try? id.write(to: activeMapURL, atomically: true, encoding: .utf8)
+        if id == activeMapId {
+            showMapMenu = false
+            if ProcessInfo.processInfo.environment["BM_NO_AUTOSTART"] != "1" { start() }
+            return
+        }
+        stop()
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        p.arguments = ["-n", "-a", Bundle.main.bundlePath, "--env", "BM_SKIP_MENU=1"]
+        try? p.run()
+        p.waitUntilExit()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
     }
 
     // MARK: - Ressourcen
@@ -283,7 +352,7 @@ final class Engine: ObservableObject {
         b.executableURL = blenderURL()
         b.arguments = [
             "-b", "--python-exit-code", "1",
-            resourceURL("world/world.blend").path,
+            worldDir.appendingPathComponent("world.blend").path,
             "-P", resourceURL("agent/live.py").path,
             "--",
             "--server", "http://127.0.0.1:\(port)",
@@ -291,6 +360,9 @@ final class Engine: ObservableObject {
             "--run-dir", dir.path,
             "--model-label", modelId,
         ]
+        var env = ProcessInfo.processInfo.environment
+        env["BM_WORLD_DIR"] = worldDir.path
+        b.environment = env
         let fh = try? FileHandle(forWritingTo: logURL)
         b.standardOutput = fh
         b.standardError = fh

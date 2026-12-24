@@ -102,3 +102,8 @@ Bundle: `dist/BlenderMind-35-4b.dmg` (3,4 GB), installiert unter `/Applications/
 - Bach: Material „V4_Directional_flow_animated" ersetzt durch einfache statische Fläche `m_wasser` (blau 0.16/0.34/0.46, rau 0.4), keine Animation (frame_set(1), animation_data_clear; USDZ ohne Animation).
 - Physik neu: 839 Blocker (vorher 1 166), 33 077 begehbare 0,5-m-Zellen (8 269 m²), 5 184 Überhang-Zellen offen, Spawn (24,25; 2,25) z 3,22; Kollisionsradius 0,22. Bach/Steine blockieren nicht mehr als Trittfallen (Ufersteine weg, flachere Hänge).
 - Tests: 88 pure OK · Szene 6 OK (2,7 s) · Live-Blender 7 OK (31 s statt 60). Snapshot + POV geprüft: flach, sauber, Bach flach blau, hell.
+
+## v6.5 — Karten-Startmenü (24.12.2026)
+- App zeigt beim Start ein Menü „Karte wählen" (Overlay): builtin `Creek Village` + alle Ordner in `~/Library/Application Support/BlenderMind/maps/<Name>/` (benötigt `city.json`, `city.usdz`, `world.blend`; `char_robot.usdz` optional). Gewählte Karte wird in `active_map.txt` gemerkt; Klick auf andere Karte = App startet neu (BM_SKIP_MENU=1).
+- Engine nutzt `worldDir` (builtin = Resources/world, sonst maps/<id>) für city.json/city.usdz/char_robot.usdz/world.blend; Python bekommt `BM_WORLD_DIR` (worlddata.py liest city.json von dort).
+- Tests: Menü-Snapshot geprüft (2 Karten gelistet, Layout ok); `BM_WORLD_DIR` Python-Test OK; Abnahme FAILS=0 (3 Läufe, mit BM_SKIP_MENU=1). Testkarte danach entfernt.

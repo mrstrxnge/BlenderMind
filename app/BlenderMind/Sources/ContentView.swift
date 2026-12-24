@@ -84,6 +84,8 @@ struct ContentView: View {
                 if showLog { logPanel }
                 bottomBar
             }
+
+            if engine.showMapMenu { mapMenu }
         }
         .frame(minWidth: 980, minHeight: 640)
         .alert("Neu beginnen?", isPresented: $confirmNew) {
@@ -91,6 +93,44 @@ struct ContentView: View {
             Button("Neu beginnen", role: .destructive) { engine.newLife() }
         } message: {
             Text("Das bisherige Leben (Erinnerungen, Persönlichkeit, Weltzustand) wird als mind_alt_… archiviert und ein frisches Saat-Profil startet.")
+        }
+    }
+
+    // MARK: - Karten-Startmenü
+
+    private var mapMenu: some View {
+        ZStack {
+            Color.black.opacity(0.55).ignoresSafeArea()
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Karte wählen").font(.title2.bold())
+                ForEach(engine.maps) { m in
+                    Button { engine.chooseMap(m.id) } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: m.isBuiltin ? "shippingbox" : "map")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(m.name).font(.headline)
+                                Text(m.isBuiltin ? "Mitgeliefert" : m.id).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if m.id == engine.activeMapId {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                            }
+                        }
+                        .padding(10)
+                        .frame(width: 430)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.08)))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.18)))
+                    }
+                    .buttonStyle(.plain)
+                }
+                Text("Eigene Karten: Ordner nach ~/Library/Application Support/BlenderMind/maps/<Name>/ legen mit city.json, city.usdz, world.blend und char_robot.usdz — dann App neu starten.")
+                    .font(.caption).foregroundStyle(.secondary).frame(width: 430, alignment: .leading)
+                Text("Klick auf die Karte startet das Leben (andere Karte = App startet neu).")
+                    .font(.caption2).foregroundStyle(.secondary)
+            }
+            .padding(22)
+            .background(RoundedRectangle(cornerRadius: 16).fill(Color(nsColor: .windowBackgroundColor).opacity(0.97)))
+            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.primary.opacity(0.15)))
         }
     }
 

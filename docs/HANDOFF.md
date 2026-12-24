@@ -2,6 +2,11 @@
 
 Alle Angaben waren beim Schreiben wahr; vor dem Handeln Git-Status/Dateien prüfen.
 
+## Stand v6.5 (24.12.2026) — Karten-Startmenü
+- App-Start zeigt Overlay „Karte wählen" (`Engine.showMapMenu`, `ContentView.mapMenu`): builtin `Resources/world` + `~/Library/Application Support/BlenderMind/maps/<Name>/` (city.json, city.usdz, world.blend [+ char_robot.usdz]); Auswahl in `active_map.txt`; Wechsel = Neustart mit `BM_SKIP_MENU=1`; Abnahme/Start-ohne-Menü via `BM_SKIP_MENU=1`.
+- `Engine.worldDir` für alle Weltpfade; Blender-Prozess bekommt `BM_WORLD_DIR`; `agent/worlddata.py` liest city.json von dort.
+- Map-Format: Quelle `.blend` (Blender, Z-up, Meter) + optional `.glb` (glTF 2.0, Y-up, Meter); fertiges Paket = Ordner mit city.json (Physik), city.usdz (Anzeige), world.blend (KI), char_robot.usdz. Bau: `world/build_creek.py` (TERRAIN_NAME/WALK_WHITELIST/Spawn anpassen) + `world/convert_glb.py` (GLB-Pfad).
+
 ## Stand v6.4 (24.12.2026) — Flacher + einfach + Bach-Fläche
 - Auf Lukas' Wunsch: Map-Hochachse × 0,6 (`map_scale` in `build_creek.py`, `exp.scale` in `convert_glb.py`); Gras + kleine Details gelöscht (`REMOVE_KEYWORDS`: V5_* etc. → 19 630 → 4 881 Meshes; GLB-Kopie 11 124); Bach = einfache blaue Fläche `m_wasser` ohne Animation; 839 Blocker, 33 077 Zellen, Spawn z 3,22. Tests 88/6/7 grün, POV + SceneKit-Snapshot geprüft.
 - Merke: Lukas will die Map inzwischen bewusst vereinfacht (nicht mehr 1:1), Figuren bleiben echte Größe (Häuser niedriger).
