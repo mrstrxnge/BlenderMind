@@ -11,15 +11,8 @@ Der Hof (24 × 24 m) mit Wänden, Tür + Kammer, Tisch, Kisten, Baum, zwei Bäll
 ## Das Wesen
 
 - **Wahrnehmung:** Ein Bild aus seinen Augen pro Schritt + ein Zustandstext mit „Körpergefühl": Position/Blick, 5 Boden-Abstände, **Im Blickfeld** (was es sieht — links/Mitte/rechts, in Metern), Langeweile, Erinnerungen, Chat, Beobachter.
-- **Aktionen (ohne Greifen):** `gehen`, `drehen`, `gehe_nach` (A*-Pfad zum Tisch, Ball, Baum, Kiste, Tür — bis 9 m pro Schritt), `oeffnen` (Tür), `warten`. **Die Greif-/Ablege-Mechanik (Bälle tragen) fällt weg** — Bälle und Gegenstände sind Teil der Welt, die es betrachten und anlaufen kann, aber nicht mehr manipuliert. „In Greifreichweite" und die Greif-/Ablege-Affordanzen entfallen.
-- **Werkzeuge (Tools):** Das Wesen bekommt eine Toolbox und darf pro Schritt zusätzlich ein Werkzeug aufrufen (Name, Zweck und Parameter stehen im Prompt; der Loop führt es aus und legt das Ergebnis in den nächsten Zustandstext):
-  - `verlauf(von_tick, bis_tick | letzte_n)` — **Zugriff auf seinen eigenen Verlauf** bis zum aktuellen Stand: was es erlebt, gedacht, gesagt und getan hat (alles bleibt chronologisch gespeichert).
-  - `erinnerung_suche(stichwort)` — sein Langzeitgedächtnis durchsuchen.
-  - `merken(text, wichtig?)` — etwas dauerhaft speichern; `wichtig` = unverlierbar (Remarkable).
-  - `notiz(text)` — kurzes Arbeits-Notizbuch.
-  - `uhr()` — Tages-/Uhrzeit.
-  - Erweiterbar: neue Tools sind Python-Funktionen + Eintrag in einer Tool-Registry (Name, Beschreibung, Schema).
-- **Gedächtnis & Verlauf:** Jedes Ereignis, jeder `merk`, jede Reflexion, jeder Chat bleibt in `memory.jsonl` / `chat.jsonl` — nichts wird vergessen. Der Verlauf ist über das Tool `verlauf` jederzeit abrufbar.
+- **Aktionen (ohne Greifen, ohne Tools):** `gehen`, `drehen`, `gehe_nach` (A*-Pfad zum Tisch, Ball, Baum, Kiste, Tür — bis 9 m pro Schritt), `oeffnen` (Tür), `warten`. **Die Greif-/Ablege-Mechanik (Bälle tragen) fällt weg** — Bälle und Gegenstände sind Teil der Welt, die es betrachten und anlaufen kann, aber nicht mehr manipuliert. „In Greifreichweite" und die Greif-/Ablege-Affordanzen entfallen. **Keine Werkzeuge/Tool-Aufrufe.**
+- **Gedächtnis & Verlauf:** Jedes Ereignis, jeder `merk`, jede Reflexion, jeder Chat bleibt in `memory.jsonl` / `chat.jsonl` — nichts wird vergessen. Das Wesen greift darauf über das Erinnerungs-Retrieval im Zustandstext (letzte Erinnerungen + Stichwort-Treffer) und über die Handoffs zu.
 - **Handoff alle 100 Ticks:** Das Modell schreibt kurz (≈ 80–120 Wörter) einen **Handoff**: „Wo stehe ich, was ist zuletzt Wichtiges passiert, was habe ich vor, welche Fakten (z. B. wo steht was) muss ich behalten". Der neueste Handoff steht in jedem Zustandstext als Block **„Dein Stand (Handoff von Tick N): …"** — so holt sich das Wesen jederzeit einen aktuellen Stand, auch nach Neustart oder langen Läufen, ohne dass der Kontext wächst. Alte Handoffs bleiben als Datei in `handoffs/` erhalten.
 - **Remarkable-Memory-Handoff:** Beim selben Anlass entsteht zusätzlich ein kleines **Kern-Gedächtnis „unverlierbar"** (max. ~8 Einträge, z. B. „Was war besonders", „Was habe ich über mich gelernt", „Was will ich nie vergessen"). Es wird beim Handoff fortgeschrieben und in jeden Zustandstext gepinnt — es kann nicht durch normales Vergessen/Retrieval verdrängt werden.
 - **Persönlichkeit:** Regelmäßige Reflexionen pflegen Selbstbild, Eigenschaften, Vorlieben/Abneigungen, Interessen, Vorhaben in `self.json`; das Selbstbild steht in jedem Zustandstext.
@@ -36,12 +29,12 @@ Du bist ein zweiter Charakter (orange) im Hof: **First Person** (Kamera = deine 
 | | v2 | Neukonzept (v3) |
 |---|---|---|
 | Greifen/Ablegen | Ball greifen, tragen, auf Tisch legen | **entfällt** (Bälle nur Deko/Beobachtungsobjekt) |
-| Aktionsraum | gehen, drehen, greifen, ablegen, oeffnen, warten, gehe_nach | gehen, drehen, **gehe_nach**, oeffnen, warten + **Tools** |
-| Verlauf | Erinnerungen nur per Retrieval (2–3 Zeilen) | **Tool `verlauf`** — voller Zugriff auf alle Ereignisse bis jetzt |
+| Aktionsraum | gehen, drehen, greifen, ablegen, oeffnen, warten, gehe_nach | gehen, drehen, **gehe_nach**, oeffnen, warten |
+| Tools | keine | **keine** (Wunsch zurückgenommen) |
+| Verlauf | Erinnerungen per Retrieval (2–3 Zeilen) | voller Verlauf bleibt gespeichert; Zugriff über Erinnerungs-Retrieval + **Handoffs** |
 | Kontext/Stand | Zustandstext + letzte Erinnerungen | + **Handoff alle 100 Ticks** („Dein Stand") |
 | Gedächtnis | Erinnerungen + Reflexionen | + **Remarkable-Kern** (unverlierbar, gepinnt) |
-| Tools | keine | `verlauf`, `erinnerung_suche`, `merken`, `notiz`, `uhr` (erweiterbar) |
 
 ## Ausdrücklich nicht
 
-Keine Aufgaben, kein Spieler-Charakter für das Wesen, kein Benchmark, kein Fine-Tuning; die App ist lokal gebaut (ad-hoc signiert), Einzelplatz.
+Keine Aufgaben, kein Spieler-Charakter für das Wesen, kein Benchmark, kein Fine-Tuning, keine Tools; die App ist lokal gebaut (ad-hoc signiert), Einzelplatz.
