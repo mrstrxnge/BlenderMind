@@ -32,6 +32,14 @@ def ensure_observer():
     return bpy.data.objects.get("observer_root")
 
 
+def _hide_tree(root, hidden):
+    root.hide_render = hidden
+    root.hide_viewport = hidden
+    for c in root.children_recursive:       # hide_render vererbt sich in Blender nicht
+        c.hide_render = hidden
+        c.hide_viewport = hidden
+
+
 def set_observer(x=None, y=None, yaw=None):
     """Beobachter-Figur setzen; x=None blendet sie aus."""
     import bpy
@@ -39,10 +47,8 @@ def set_observer(x=None, y=None, yaw=None):
     if root is None:
         return
     if x is None:
-        root.hide_render = True
-        root.hide_viewport = True
+        _hide_tree(root, True)
         return
     root.location = (x, y, 0.0)
     root.rotation_euler = (0.0, 0.0, -math.radians(yaw or 0.0))
-    root.hide_render = False
-    root.hide_viewport = False
+    _hide_tree(root, False)

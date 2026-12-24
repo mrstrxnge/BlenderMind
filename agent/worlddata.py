@@ -13,7 +13,7 @@ _CITY_PATH = os.path.normpath(os.path.join(_HERE, "..", "world", "city.json"))
 with open(_CITY_PATH, encoding="utf-8") as _f:
     CITY = json.load(_f)
 
-NAME = CITY.get("name", "Städtchen")
+NAME = CITY.get("name", "Waldlager")
 HALF = float(CITY.get("half", 20.0))
 WALK_LIM = float(CITY.get("walk_lim", 18.9))
 CHAR_RADIUS = 0.3
@@ -39,15 +39,16 @@ BLOCKERS = tuple(tuple(float(v) for v in b) for b in CITY.get("blockers", []))
 DESCRIBE_KEYWORDS = {
     "red_ball": ["roter ball", "rote kugel", "roten ball", "rote ball"],
     "blue_ball": ["blauer ball", "blaue kugel", "blauen ball", "blaue ball"],
-    "brunnen": ["brunnen"],
-    "taverne": ["taverne", "wirtshaus"],
-    "rathaus": ["rathaus"],
-    "kirche": ["kirche"],
-    "schmiede": ["schmiede"],
+    "huette": ["hütte", "huette", "hütte"],
+    "zelt": ["zelt", "zelte", "zelten"],
+    "feuerstelle": ["feuerstelle", "feuer", "lagerfeuer"],
     "tisch": ["tisch"],
-    "kiste": ["kiste", "kisten"],
-    "tor": ["tor", "stadttor"],
-    "haus": ["haus", "häuser", "gebäude"],
+    "fass": ["fass", "fässer"],
+    "kiste": ["kiste", "kisten", "truhe"],
+    "baum": ["baum", "bäume"],
+    "zielscheibe": ["zielscheibe", "scheibe"],
+    "fahne": ["fahne", "flagge"],
+    "fels": ["fels", "felsen", "stein", "steine"],
 }
 
 

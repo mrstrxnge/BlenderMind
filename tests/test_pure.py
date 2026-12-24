@@ -17,7 +17,7 @@ def _wall_spot(world):
     """Freier Punkt 0,6 m südlich einer großen Box, Blick nach Norden."""
     cols = W.all_colliders(world)
     for b in W.BLOCKERS:
-        if b[2] - b[0] > 3 and b[3] - b[1] > 3:
+        if b[2] - b[0] > 2 and b[3] - b[1] > 2:
             cx = (b[0] + b[2]) / 2.0
             y = b[1] - 0.6
             if abs(cx) < 18 and abs(y) < 18 and not G.circle_blocked(cx, y, W.CHAR_RADIUS, cols):
@@ -124,22 +124,22 @@ class GeometrieTests(unittest.TestCase):
         w = W.World()
         cols = W.all_colliders(w)
         ray = G.raycast(W.SPAWN[0], W.SPAWN[1], 0.0, cols, 30.0)
-        self.assertGreater(ray, 2.0)        # freie Sicht die Straße hoch
-        self.assertLess(ray, 12.0)
+        self.assertGreater(ray, 5.0)        # freie Sicht nach Norden bis zum Kartenrand
+        self.assertLess(ray, 20.0)
 
 
 class WeltTests(unittest.TestCase):
     def test_world_has_city_objects(self):
-        for key in ("brunnen", "taverne", "rathaus", "kirche", "schmiede", "tisch", "tor", "red_ball", "blue_ball"):
+        for key in ("huette", "zelt_1", "feuerstelle", "tisch", "fass", "kiste", "baum_1", "fels", "red_ball", "blue_ball"):
             self.assertIn(key, W.OBJECTS)
-        self.assertIn("Brunnen", W.DISPLAY_NAMES["brunnen"])
+        self.assertEqual(W.DISPLAY_NAMES["huette"], "Hütte")
         self.assertEqual(set(W.BALL_NAMES), {"red_ball", "blue_ball"})
-        self.assertGreater(len(W.BLOCKERS), 30)
+        self.assertGreater(len(W.BLOCKERS), 10)
         self.assertFalse(G.circle_blocked(W.SPAWN[0], W.SPAWN[1], W.CHAR_RADIUS, W.all_colliders(W.World())))
 
     def test_beschreiben_keyword_count(self):
         w = W.World()
-        text = "Links steht der Brunnen. In der Mitte liegt ein roter Ball. Rechts ist die Kirche und dahinter ein Haus."
+        text = "Links steht eine Hütte. In der Mitte brennt die Feuerstelle. Rechts ist ein Tisch und dahinter ein Baum."
         self.assertEqual(w.predicate("beschreiben", transcript=text), True)   # Brunnen, roter Ball, Kirche, Haus
         self.assertFalse(w.predicate("beschreiben", transcript="Ich sehe nichts."))
 
@@ -164,7 +164,7 @@ class WeltTests(unittest.TestCase):
     def test_reachable_coverage(self):
         w = W.World()
         reach = w.reachable_cells()
-        self.assertGreater(len(reach), 300)         # große zusammenhängende Stadt
+        self.assertGreater(len(reach), 100)
         w.visited_cells = set(list(reach)[:40])
         self.assertGreater(w.coverage(), 0.0)
         self.assertLessEqual(w.coverage(), 1.0)
@@ -194,10 +194,10 @@ class ZustandstextTests(unittest.TestCase):
     def test_life_state_text_contains_fields(self):
         txt = self._txt()
         sp = W.SPAWN
-        for part in ("Du lebst im Städtchen. Niemand gibt dir Aufgaben", "Selbstbild: Ich bin neugierig.",
+        for part in ("Du lebst im Waldlager. Niemand gibt dir Aufgaben", "Selbstbild: Ich bin neugierig.",
                      "Du bist: neugierig, vorsichtig", f"Tick 7 · Position: (x={sp[0]:.2f}, y={sp[1]:.2f})",
-                     "Blick: 0° (N)", "geradeaus (0°)", "Im Blickfeld: ", "Brunnen (Mitte",
-                     "blauer Ball (rechts", "Langeweile: 20/100", "Erinnerung: [vor 2 Ticks] Ball gefunden",
+                     "Blick: 0° (N)", "geradeaus (0°)", "Im Blickfeld: ", "Feuerstelle (Mitte",
+                     "roter Ball", "Langeweile: 20/100", "Erinnerung: [vor 2 Ticks] Ball gefunden",
                      "Letzte Aktion: gewartet", "Notizbuch: nb"):
             self.assertIn(part, txt)
         self.assertNotIn("Aufgabe:", txt)
@@ -230,12 +230,13 @@ class ZustandstextTests(unittest.TestCase):
         w = W.World()
         sp = W.SPAWN
         vis = O.visible_objects(A.CharState(*sp), w)
-        self.assertIn("brunnen", vis)
+        self.assertIn("huette", vis)
+        self.assertIn("feuerstelle", vis)
         self.assertIn("blue_ball", vis)
-        self.assertNotIn("tor", vis)                      # Stadttor liegt im Süden, Blick nach Norden
-        vis_south = O.visible_objects(A.CharState(sp[0], sp[1], 180.0), w)
-        self.assertIn("tor", vis_south)
-        self.assertNotIn("blue_ball", vis_south)
+        self.assertNotIn("zielscheibe", vis)              # Zielscheibe liegt östlich
+        vis_east = O.visible_objects(A.CharState(sp[0], sp[1], 90.0), w)
+        self.assertIn("zielscheibe", vis_east)
+        self.assertNotIn("huette", vis_east)
 
 
 if __name__ == "__main__":

@@ -2,15 +2,16 @@
 
 Alle Assets hier sind **CC0 1.0 Universal** (gemeinfrei, kommerziell nutzbar, keine Namensnennung nötig).
 
-## Map: `city/medieval_mmo_starter_realm_scene.glb`
+## Map „Waldlager": `forest/` + `dungeon/` (Auszug)
 
-- Quelle: **Medieval MMO Starter Realm** – Starter-Scene „Starter Town And Outlands" (eine GLB mit dem fertig gestalteten Städtchen + Außenland),
-  https://3dassets.dev/packs/medieval-mmo-starter-realm · Direktlink: https://cdn.3dassets.dev/assets/28840/v1/model.glb
-- Lizenz: CC0 1.0 Universal
-- Nutzung bei uns: das ummauerte Städtchen (±20 m, „Starter Town") wird per `world/build_city.py` aus der Szene geschnitten; die Außenland-Teile werden verworfen.
+- **Kenney – Mini Forest** (20 CC0-Modelle, GLB; benutzte Teile: patch-grass, patch-dirt, building-structure, building-roof, tent, stones, target, flag, rocks-low, rocks-high, tree, tree-high, fence, plant) — https://kenney.nl/assets/mini-forest · Zip-Spiegel: https://opengameart.org/content/mini-forest · Lizenz: `forest/LICENSE-Kenney-Mini-Forest.txt`
+- **Kenney – Mini Dungeon** (30 CC0-Modelle, GLB; benutzte Teile: pot, table, barrel, chest) — https://kenney.nl/assets/mini-dungeon · Zip-Spiegel: https://opengameart.org/content/mini-dungeon · Lizenz: `dungeon/LICENSE-Kenney-Mini-Dungeon.txt`
 
-## Figuren: `chars/character-robot.glb`, `chars/character-knight.glb`
+Die Map wird von `world/build_camp.py` aus diesen Teilen zusammengesetzt (Waldlichtung 16,8 × 16,8 m, Faktor 2,4).
 
-- Quelle: **Kenney – Mini Characters** (40 CC0-Modelle, animiert, GLB), https://kenney.nl/assets/mini-characters · Datei `kenney_mini-characters_2.0.zip` (OpenGameArt-Spiegel: https://opengameart.org/content/mini-characters)
-- Lizenz: CC0 1.0 Universal (siehe `chars/LICENSE-Kenney-Mini-Characters.txt`)
-- Nutzung bei uns: `character-robot.glb` = Figur der KI („Wesen"), `character-knight.glb` = Figur des Beobachters (zweiter Charakter, orange eingefärbt).
+## Figuren: `chars/worker.fbx`, `chars/character-knight.glb`
+
+- **KI-Figur:** Quaternius – Ultimate Animated Character Pack, `Worker_Male.fbx` (CC0, ~1 500 Dreiecke, Idle-Animation) — https://opengameart.org/content/animated-characters-pack
+- **Beobachter-Figur:** Kenney – Mini Characters, `character-knight.glb` (CC0, orange eingefärbt) — https://kenney.nl/assets/mini-characters · Lizenz: `chars/LICENSE-Kenney-Mini-Characters.txt`
+
+Die Figuren werden auf 1,75 m (KI) bzw. 1,65 m (Beobachter) skaliert.

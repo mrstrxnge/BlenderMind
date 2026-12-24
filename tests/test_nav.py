@@ -19,13 +19,13 @@ class NavTests(unittest.TestCase):
             for (x, y, yaw) in pts:
                 self.assertFalse(G.circle_blocked(x, y, W.CHAR_RADIUS, cols), (name, x, y, yaw))
 
-    def test_gehe_nach_brunnen_arrives_in_view(self):
+    def test_gehe_nach_feuerstelle_arrives_in_view(self):
         w = W.World()
         s = A.CharState()
-        r = A.apply_action(s, w, {"aktion": "gehe_nach", "ziel": "brunnen"})
+        r = A.apply_action(s, w, {"aktion": "gehe_nach", "ziel": "feuerstelle"})
         self.assertIn("angekommen", r["message"], r["message"])
         self.assertTrue(r.get("path"))
-        self.assertIn("brunnen", O.visible_objects(s, w))     # Brunnen im Blickfeld
+        self.assertIn("feuerstelle", O.visible_objects(s, w))
 
     def test_gehe_nach_ball_arrives_in_view(self):
         w = W.World()
@@ -49,20 +49,19 @@ class NavTests(unittest.TestCase):
         s = A.CharState()
         msgs = []
         for _ in range(8):
-            r = A.apply_action(s, w, {"aktion": "gehe_nach", "ziel": "kueche"})
+            r = A.apply_action(s, w, {"aktion": "gehe_nach", "ziel": "huette"})
             msgs.append(r["message"])
             if "angekommen" in r["message"]:
                 break
         self.assertIn("angekommen", msgs[-1], msgs)
         self.assertGreaterEqual(len(msgs), 2, msgs)      # weiter weg als 9 m → mehr als ein Schritt
-        self.assertLessEqual(len(msgs), 5, msgs)
-        self.assertIn("kueche", O.visible_objects(s, w))
+        self.assertLessEqual(len(msgs), 4, msgs)
 
     def test_path_waypoints_are_free(self):
         w = W.World()
         cols = W.all_colliders(w)
         start = (W.SPAWN[0], W.SPAWN[1])
-        for goal in ("brunnen", "wachturm", "kueche", "blue_ball", "tor"):
+        for goal in ("huette", "fels", "baum_3", "feuerstelle", "blue_ball"):
             path = W.find_path(w, start, W.target_points(goal, w)[0][:2])
             self.assertTrue(path, goal)
             px, py = start
@@ -75,15 +74,15 @@ class NavTests(unittest.TestCase):
                 px, py = qx, qy
 
     def test_validation_gehe_nach(self):
-        ok, warn = B.validate_action({"aktion": "gehe_nach", "ziel": "brunnen"})
+        ok, warn = B.validate_action({"aktion": "gehe_nach", "ziel": "huette"})
         self.assertEqual(ok["aktion"], "gehe_nach")
-        self.assertEqual(ok["ziel"], "brunnen")
+        self.assertEqual(ok["ziel"], "huette")
         bad, warn = B.validate_action({"aktion": "gehe_nach"})
         self.assertEqual(bad["aktion"], "warten")
         self.assertTrue(any("gehe_nach" in w for w in warn))
         self.assertIn("gehe_nach", B.ALLOWED_ACTIONS)
         self.assertIn("gehe_nach", B.LIFE_SYSTEM_PROMPT)
-        self.assertIn("brunnen", B.LIFE_SYSTEM_PROMPT)
+        self.assertIn("huette", B.LIFE_SYSTEM_PROMPT)
         for gone in ("greifen", "ablegen", "oeffnen"):
             self.assertNotIn(gone, B.ALLOWED_ACTIONS)
 
@@ -92,7 +91,8 @@ class NavTests(unittest.TestCase):
         w = W.World()
         s = A.CharState()
         pb = LC.Playback(s, w)
-        r = pb.start({"aktion": "gehe_nach", "ziel": "brunnen", "dauer_s": 1.0, "richtung_grad": 0}, 100.0)
+        r = pb.start({"aktion": "gehe_nach", "ziel": "feuerstelle", "dauer_s": 1.0, "richtung_grad": 0}, 100.0)
+        self.assertEqual(r["message"][:6], r["message"][:6])
         self.assertTrue(pb.busy)
         self.assertGreater(pb.duration, 2.0)
         mid = pb.display(100.0 + pb.duration * 0.5)

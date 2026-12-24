@@ -1,6 +1,6 @@
 # BlenderMind
 
-Ein kleines Sprachmodell (**Qwen3.5 4B**, ≤ 9 B, Apache 2.0) **lebt** als kleine Roboterfigur in einem fertig gestalteten Low-Poly-Städtchen (40 × 40 m, ummauerte Marktstadt, CC0-Map aus dem Netz). Es sieht die Welt durch seine eigene Kamera, entscheidet in Echtzeit selbst, was es tut (kein Spieler, kein Skript, keine Aufgaben), lernt Vorlieben, Abneigungen und kleine Vorhaben, erinnert sich für immer und redet über Chat mit dir. Du bist der **Beobachter** — eine zweite kleine Figur (Ritter, orange), mit der du in **First Person** (WASD + Maus) durch die Stadt läufst.
+Ein kleines Sprachmodell (**Qwen3.5 4B**, ≤ 9 B, Apache 2.0) **lebt** als kleine Low-Poly-Figur (Quaternius Worker, 1,75 m) in einem fertigen kleinen Waldlager (16,8 × 16,8 m, Kenney Mini Forest/Dungeon, CC0). Es sieht die Welt durch seine eigene Kamera, entscheidet in Echtzeit selbst, was es tut (kein Spieler, kein Skript, keine Aufgaben), lernt Vorlieben, Abneigungen und kleine Vorhaben, erinnert sich für immer und redet über Chat mit dir. Du bist der **Beobachter** — eine zweite kleine Figur (Ritter, orange), mit der du in **First Person** (WASD + Maus) durchs Waldlager läufst.
 
 Ausgeliefert als **DMG mit macOS-App**: Doppelklick startet alles (Welt, Modell, Schleife) — die App beenden (⌘Q oder Fenster schließen) beendet alles wieder, es bleibt kein Prozess im Hintergrund.
 
@@ -37,7 +37,7 @@ App (SwiftUI + SceneKit) ── startet / überwacht / beendet ──┬─ llam
 
 **Gedächtnis (v3):** **Context Handoff** alle 100 Ticks (+ beim Beenden): ein Text-Aufruf an das Modell fasst zusammen, was seit dem letzten Handoff passiert ist — `stand`, `ereignisse`, `entwicklungen`, `entscheidungen`, `aufgaben`, `fakten` → `handoff.json` + `handoffs/`; der neueste Handoff steht als „Dein Stand (Handoff von Tick N)" in jedem Zustandstext. **Remarkable Memory:** außergewöhnliche Erinnerungen (`remarkable_neu` je Handoff → `remarkable.jsonl`, max. 12, dedupliziert) werden passend zum Kontext als „Unverlierbar: …" geladen. **Memory Consolidation:** deterministisch alle 50 Ticks (Duplikate verschmelzen mit Zähler/`zuletzt`, alte unintuitive Erinnerungen ins `memory_archiv.jsonl`) plus LLM-Vorschläge im Handoff-Aufruf (`zusammenfassen` → `konsolidiert`, `veraltet` → entfernt, `beziehungen` → `beziehung`); Zuordnung über stabile Memory-IDs. **Kein Greifen/Ablegen** mehr — Bälle sind Beobachtungs-Objekte.
 
-**Welt & Figuren (v4):** Die Umwelt ist das **fertige CC0-Städtchen** „Medieval MMO Starter Realm" (3dassets.dev, Starter-Scene): ummauerte Marktstadt mit 21 Häusern (Rathaus, Kirche, Taverne, Schmiede, Laden, Bank, Küche, Kaserne, Häuser, Hütte, Wachturm, Pfeilmacher), Stadttor, Mauer mit Türmen, Marktplatz mit Brunnen, 3 Marktständen, Tisch, Bänken, Laternen, Kisten, Fässern und Karren. Das Wesen ist die Kenney-Figur `character-robot` (1,25 m), der Beobachter `character-knight` (orange). `world/build_city.py` schneidet die Stadt aus der Szene, importiert die Figuren und exportiert `world/world.blend`, `world/city.usdz` (SceneKit), `world/char_robot.usdz` und `world/city.json` (Objekte, Blocker, Spawn, Bälle). Regeln: nur Bauteile ≥ 2,6 m blockieren (Kanten 0,35 m eingerückt), kleine Requisiten sind Durchlauf-Deko.
+**Welt & Figuren (v4.1):** Die Umwelt ist ein **kleines Waldlager** (16,8 × 16,8 m) aus Kenney Mini Forest + Mini Dungeon (CC0, Faktor 2,4): Gras-Kacheln, Dirt-Pfad, Hütte, 2 Zelte, Feuerstelle, Tisch, Fass, Kiste, Zielscheibe, Fahne, Fels, Bäume, Zaun. Das Wesen ist die Quaternius-Figur `Worker_Male` (1,75 m, Idle-Pose), der Beobachter `character-knight` (orange, 1,65 m). `world/build_camp.py` baut alles und exportiert `world/world.blend`, `world/city.usdz` (Y-up, SceneKit), `world/char_robot.usdz` und `world/city.json` (16 Objekte, 16 Blocker, Spawn, Bälle).
 
 **Navigation:** Kleine Modelle können mehrstufige Wege nicht planen (sie drehen sich im Kreis). Deshalb gibt es die High-Level-Aktion **`gehe_nach`** mit `ziel` aus der Objektliste (`brunnen, taverne, rathaus, laden, bank, kirche, schmiede, kueche, kaserne, haus_gross, haus_mittel, haus_klein_1, haus_klein_2, huette, wachturm, pfeilmacher, tor, markt_1, markt_2, markt_3, tisch, sitzbank, kiste, fass, karre, amboss, red_ball, blue_ball`): der Loop berechnet einen **A\*-Pfad** auf dem 0,5-m-Raster (Kollision mit `blockers` aus city.json), läuft bis 9 m pro Schritt, dreht zum Ziel und das Playback folgt dem Pfad. Ankunftspunkte: 0,6 m vor der Objekt-Box (16 Richtungen, Blick zum Objekt) bzw. 0,55 m um einen Ball. Dazu deterministische Hinweise bei Dreh-Schleifen und Hindernis voraus.
 
@@ -77,7 +77,7 @@ python3 -m unittest tests.test_live_blender -v                    # Blender head
 blender -b world/world.blend -P tests/test_blender.py             # Szene, Render, Kamera (6 Tests)
 
 # Welt neu bauen (deterministisch, aus assets/city + assets/chars)
-blender -b --python-exit-code 1 -P world/build_city.py            # → world.blend, city.usdz, char_robot.usdz, city.json
+blender -b --python-exit-code 1 -P world/build_camp.py            # → world.blend, city.usdz, char_robot.usdz, city.json
 
 # Lauf im Terminal (headless, echter Server)
 llama-server -m models/qwen35-4b-q4.gguf --mmproj models/qwen35-4b-mmproj.gguf --port 8099 -ngl 99 -c 8192 --no-warmup &
@@ -115,8 +115,8 @@ tools/acceptance_app.sh 75
 | `agent/scene.py` | Zustand → Blender-Objekte (Roboter-Figur, Bälle, Beobachter-Figur an/aus) |
 | `agent/live.py` | Lebens-Schleife (headless, wall clock): Playback, Worker-Thread, Chat, Reflexion, `live.json`, CONTROL, `observer.json` |
 | `agent/log.py` | `log.jsonl`, `meta.json`, `frames/`, `current.png` |
-| `world/build_city.py`, `world/world.blend`, `world/city.usdz`, `world/char_robot.usdz`, `world/city.json` | Städtchen bauen + Szene/Assets/Daten |
-| `assets/city/`, `assets/chars/` | CC0-Map (3dassets.dev Starter-Scene) + Kenney-Mini-Charaktere (siehe `assets/README.md`) |
+| `world/build_camp.py`, `world/world.blend`, `world/city.usdz`, `world/char_robot.usdz`, `world/city.json` | Waldlager bauen + Szene/Assets/Daten |
+| `assets/forest/`, `assets/dungeon/`, `assets/chars/` | CC0-Kits (Kenney Mini Forest/Dungeon), Quaternius Worker + Kenney-Ritter (siehe `assets/README.md`) |
 | `app/BlenderMind/Sources/` | `GameScene.swift` (Szene + Beobachter-First-Person), `Engine.swift` (Prozesse/Dateien), `ContentView.swift` (HUD), `BlenderMindApp.swift` |
 | `packaging/build_app.sh` | Xcode-Build, Bundling (Blender, llama-server, Modell, agent/, world/), Signatur, DMG |
 | `tools/` | `speed_bench.py` (Modell-Latenz), `life_stats.py` (Kennzahlen/Autonomie), `show_episode.py`, `inspect_tick.py`, `acceptance_app.sh` |

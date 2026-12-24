@@ -73,13 +73,13 @@ class MindStoreTests(unittest.TestCase):
         self.assertEqual(len(s.retrieve(["xyzzy"], k=2)), 3)
 
     def test_seen(self):
-        self.assertEqual(self.store.note_seen(["brunnen", "red_ball"]), ["brunnen", "red_ball"])
-        self.assertEqual(self.store.note_seen(["red_ball", "kirche"]), ["kirche"])   # red_ball schon gesehen
-        self.assertEqual(self.store.note_seen(["unbekannt_ding"]), [])               # kein Weltobjekt → ignoriert
-        self.assertEqual(self.store.self_data["seen"], ["brunnen", "red_ball", "kirche"])
+        self.assertEqual(self.store.note_seen(["huette", "red_ball"]), ["huette", "red_ball"])
+        self.assertEqual(self.store.note_seen(["red_ball", "fels"]), ["fels"])   # red_ball schon gesehen
+        self.assertEqual(self.store.note_seen(["unbekannt_ding"]), [])           # kein Weltobjekt → ignoriert
+        self.assertEqual(self.store.self_data["seen"], ["huette", "red_ball", "fels"])
         # persistiert
         again = M.MindStore(self.mind_dir)
-        self.assertEqual(again.note_seen(["brunnen"]), [])
+        self.assertEqual(again.note_seen(["huette"]), [])
 
     def test_merge_reflection_caps(self):
         s = self.store

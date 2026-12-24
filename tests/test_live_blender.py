@@ -134,7 +134,7 @@ class LiveBlenderTests(unittest.TestCase):
         self.assertTrue(any(e.get("evt") == "tick" and e.get("render_ms", 0) > 0 for e in evts))
         # state_text des ersten Ticks: Selbst, Blickfeld, Langeweile; keine Greif-Zeilen mehr
         st0 = logs[0]["state_text"]
-        self.assertIn("Du lebst im Städtchen", st0)
+        self.assertIn("Du lebst im Waldlager", st0)
         self.assertIn("Selbstbild:", st0)
         self.assertIn("Langeweile:", st0)
         self.assertIn(f"Tick 1 · Position: (x={SPAWN[0]:.2f}, y={SPAWN[1]:.2f})", st0)

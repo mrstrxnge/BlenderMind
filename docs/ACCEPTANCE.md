@@ -49,3 +49,12 @@ Bundle: `dist/BlenderMind-35-4b.dmg` (3,4 GB), installiert unter `/Applications/
 - **Tests:** pure 75 OK; `test_blender` 6 OK; `test_live_blender` 6 OK.
 - **Echter Lauf `runs/v4test` (Qwen3.5 4B, 10 Ticks):** gehe_nach brunnen → tisch → taverne → markt_1; 17,8 m, 0 Kollisionen, p50 2,16 s, Render p50 184 ms.
 - **App:** `xcodebuild BUILD SUCCEEDED`; SceneKit-Snapshot zeigt Städtchen + Roboter + Bälle (USDZ-Pfad verifiziert); Bundle neu gebaut/installiert, Abnahme 3× PASS.
+
+
+## v4.1 — Waldlager + Worker-Figur (24.12.2026)
+
+- Assets: Kenney Mini Forest + Mini Dungeon (CC0, Auszug), Quaternius Worker_Male (CC0). Map 16,8 × 16,8 m, 16 Objekte, 16 Blocker, 141 erreichbare Zellen, alle Ziele erreichbar.
+- `world/build_camp.py` → world.blend (917 KB), city.usdz (380 KB, Y-up: x ±8.9, y −0.7..5.8, z ±8.4), char_robot.usdz (175 KB, 1.8 m), city.json (16 Objekte).
+- Tests: pure 75 OK · test_blender 6 OK · test_live_blender 6 OK.
+- Echter Lauf runs/v4test (Qwen3.5 4B, 10 Ticks): 17,9 m, 0 Kollisionen, p50 2,46 s, Render p50 126 ms.
+- App: `xcodebuild BUILD SUCCEEDED`; Snapshot: Lichtung mit Hütte, Zelten, Tisch, Bäumen, Worker-Figur.

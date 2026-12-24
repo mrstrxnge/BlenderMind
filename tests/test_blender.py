@@ -29,9 +29,9 @@ class SceneTests(unittest.TestCase):
                   "observer_root", "observer_model", "sun", "fill"):
             self.assertIn(n, bpy.data.objects, f"Objekt fehlt: {n}")
         meshes = [o for o in bpy.data.objects if o.type == "MESH"]
-        self.assertGreater(len(meshes), 400)          # Städtchen-Meshes importiert
-        self.assertIn("body-mesh", bpy.data.objects)   # Roboter-Figur
-        self.assertIn("body-mesh.001", bpy.data.objects)  # Beobachter-Figur
+        self.assertGreater(len(meshes), 80)           # Map-Meshes importiert
+        self.assertIn("Body", bpy.data.objects)        # KI-Figur (Worker_Male)
+        self.assertTrue(list(bpy.data.objects["observer_model"].children_recursive))
 
     def test_camera_for_yaw(self):
         self.state.yaw = 90.0

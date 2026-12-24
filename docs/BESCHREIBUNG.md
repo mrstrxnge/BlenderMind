@@ -50,3 +50,12 @@ Keine Aufgaben, kein Spieler-Charakter für das Wesen, kein Benchmark, kein Fine
 - **Kollision:** nur Bauteile ≥ 2,6 m (Kanten 0,35 m eingerückt) blockieren; kleine Requisiten (Karre, Fass, Kiste, Bank, Tisch) sind Durchlauf-Deko → 656 erreichbare Zellen, alle 28 Objekte erreichbar.
 - **Aktionen:** `oeffnen` entfällt (kein interaktives Tor) → `gehen, drehen, warten, gehe_nach`.
 - **Tests:** 75 pure Tests, 6 Blender-Szene-Tests, 6 Live-Blender-Tests grün; echter 4B-Lauf im Städtchen: Brunnen → Tisch → Taverne → Marktstand 1, 17,8 m, 0 Kollisionen, p50 2,16 s. Spec: `docs/superpowers/specs/2026-12-24-v4-staedtchen-design.md`.
+
+
+## v4.1 — Waldlager + neue Figur (24.12.2026)
+
+- **Map:** kleine, einfache Waldlichtung (16,8 × 16,8 m) aus Kenney Mini Forest/Dungeon (CC0, Faktor 2,4): Gras, Pfad, Hütte, 2 Zelte, Feuerstelle, Tisch, Fass, Kiste, Zielscheibe, Fahne, Fels, Bäume, Zaun; 16 Objekte, 16 Blocker.
+- **KI-Figur:** Quaternius Worker_Male (1,75 m, Idle-Pose, eingefärbt) — größer und hübscher als der 1,25-m-Kenney-Roboter; Beobachter-Ritter orange 1,65 m.
+- **Aktionen unverändert:** `gehen, drehen, warten, gehe_nach` (Ziele: huette, zelt_1, zelt_2, feuerstelle, tisch, fass, kiste, baum_1..4, zielscheibe, fahne, fels, red_ball, blue_ball).
+- **Fixes:** USDZ Y-up (Stadt war 90° gekippt), Beobachter-Kinder werden mit ausgeblendet, FBX-Alpha 1, POV-Kamera 0,46 m vor dem Kopf.
+- **Tests:** 75 pure + 6 Blender + 6 Live-Blender grün; echter 4B-Lauf: 17,9 m, 0 Kollisionen, p50 2,46 s, Render p50 126 ms.

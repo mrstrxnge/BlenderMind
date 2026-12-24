@@ -68,3 +68,12 @@ Die Figuren sind echte kleine Low-Poly-Figuren (≈ 780 Dreiecke, `colormap.png`
 ## 8. Nicht geändert
 
 Kontext-/Gedächtnissystem (v3: Handoff, Remarkable, Konsolidierung, Context Manager), First-Person-Beobachter (WASD, Maus-Look), Echtzeit-Playback, Chat, Reflexion.
+
+
+## Nachtrag v4.1 — „Waldlager" + größere KI-Figur (24.12.2026)
+
+- **Map:** statt der dichten 40-m-Stadt eine **kleine, einfache Waldlichtung** (16,8 × 16,8 m) aus Kenney Mini Forest + Mini Dungeon (beide CC0, Faktor 2,4): Gras-Kacheln (7×7), Dirt-Pfad, Hütte (Struktur+Dach), 2 Zelte, Feuerstelle (Steinring+Topf), Tisch, Fass, Kiste, Zielscheibe, Fahne, Fels, 4 Bäume (+4 Deko), Zaun West, 4 Kartenrand-Blocker. `world/build_camp.py` ersetzt `build_city.py` (alte Stadt-Assets entfernt); Ausgabedateien bleiben `world.blend`, `city.usdz`, `char_robot.usdz`, `city.json`.
+- **Objekte (16, `sight`):** huette, zelt_1, zelt_2, feuerstelle, tisch, fass, kiste, baum_1..4, zielscheibe, fahne, fels, red_ball, blue_ball. Spawn (0, −6,4), Blick Nord. 16 Blocker, 141 erreichbare 1-m-Zellen, alle Objekte erreichbar.
+- **KI-Figur:** Quaternius `Worker_Male` (1,75 m, Idle-Animation, eingefärbt: Haut, rotes Cap, türkises Hemd, braune Weste, blaue Hose) statt Kenney-Roboter (1,25 m). Beobachter: Ritter orange 1,65 m.
+- **Fixes:** USDZ-Export kippt Inhalt −90° um X (Y-up für SceneKit); `set_observer` blendet jetzt auch Kinder aus (hide_render vererbt nicht); Char-Materialien Alpha 1 statt 0; POV-Kamera 0,46 m vor dem Kopf (kein Eigen-Kopf im Bild).
+- **Texte:** „Du lebst im Waldlager…", Prompt-Beispiel `huette`, Memory/Reflexion „im Waldlager". Tests angepasst; 75 pure + 6 Blender + 6 Live-Blender grün; echter 4B-Lauf: feuerstelle → tisch → feuerstelle → red_ball → blue_ball, 17,9 m, 0 Kollisionen, p50 2,46 s, Render p50 126 ms.

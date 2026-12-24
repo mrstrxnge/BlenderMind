@@ -59,7 +59,7 @@ def build_life_state_text(state, world, tick, self_lines, boredom_line, memory_l
                           handoff_lines=None, remarkable_lines=None, chat_history_lines=None):
     """Zustandstext im Lebensmodus (v3): Selbst → Handoff/Remarkable → Lage → Erinnerungen → Chat → Aktion."""
     rays = G.five_rays(state.x, state.y, state.yaw, W.all_colliders(world), W.MAX_DIST)
-    lines = ["Du lebst im Städtchen. Niemand gibt dir Aufgaben — du entscheidest, was du tust."]
+    lines = ["Du lebst im Waldlager. Niemand gibt dir Aufgaben — du entscheidest, was du tust."]
     lines.extend(self_lines or [])
     lines.extend(handoff_lines or [])
     lines.extend(remarkable_lines or [])
