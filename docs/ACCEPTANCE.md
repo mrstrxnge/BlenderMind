@@ -1,0 +1,34 @@
+# Abnahme — BlenderMind v2 („Leben") + v2.2 (Beobachter, Tempo, Navigation)
+
+Protokoll vom 24.12.2026, MacBook Pro **M4 Pro, 24 GB**, macOS 27.0, Blender 5.3.1, llama.cpp 1.2.0.
+Bundle: `dist/BlenderMind-35-4b.dmg` (3,4 GB), installiert unter `/Applications/BlenderMind.app`, ad-hoc signiert (`codesign --verify --strict` OK), Manifest: Qwen3.5 4B (`qwen35-4b-q4.gguf` + `qwen35-4b-mmproj.gguf`).
+
+## Automatisierte Tests
+
+| Suite | Ergebnis |
+|---|---|
+| `tests.test_pure tests.test_brain tests.test_mind tests.test_live_pure tests.test_layout tests.test_nav` | **80 Tests OK** |
+| `tests.test_live_blender` (Blender headless, Fake-Brain: 4 Ticks, Restart, Chat, Beobachter, Stop) | **5/5 OK** |
+| `tests.test_blender` (Szene/Render/Kamera/Tür, `blender -b world/world.blend -P tests/test_blender.py`) | **7/7 OK** |
+| `tools/acceptance_app.sh 75` (installierte App 3×: Start → erster Tick → quit → Prozess-Check) | **FAILS=0**, erster Tick 40 s (kalt) / 12 s / 12 s (8B-Build); 7 s mit 4B-Build |
+
+## Abnahmepunkte (Spec §10)
+
+1. **Start:** Doppelklick → ein App-Fenster (SceneKit, kein Blender-Fenster), Modell lädt, das Wesen lebt sofort weiter; erster Tick ≤ 60 s (kalt 40 s, warm 7–12 s). 3D-Snapshots (`BM_SNAPSHOT`) geprüft: Hof mit Tisch, Kisten, Bällen, Baum, Kammer/Tür.
+2. **Flüssigkeit:** SceneKit-Zähler 118 fps (HUD-Snapshot); POV-Render p50 100–195 ms/Tick (`live_log.jsonl`, Ausreißer bis 0,55 s beim ersten Render); Loop-Takt 17–49 Hz; `live.json` 10 Hz + `observer.json`-Herzschlag ≤ 2 s.
+3. **Autonomie (20-Tick-Fenster ohne Chat, App-Lauf 1798123417-leben, Ticks 11–30):** `max_repeat` 2, 7 verschiedene (Aktion, Richtung) über 4 Aktionsarten, 4× `merk`, Langeweile 0→10→… (steigt und sinkt), 2 Kollisionen, `ok=true` (`tools/life_stats.py`).
+4. **Chat:** `runs/life_t2`: „Beobachter sagt: „Hallo! Ich bin dein Beobachter…"` im Zustandstext des nächsten Ticks; Antwort im selben Tick (`chat_antwort=true`, „Hallo! Ich suche weiter…"), `chat.jsonl` hat beide Seiten, 2× `gespraech` in `memory.jsonl`. In der App: Chat-Nachricht während Lauf 1798121460 → 2 `chat_antwort`.
+5. **Neustart:** `runs/life_t2` setzte bei Tick 13 an gespeicherter Position fort, „Getragen: blauer Ball", `Erinnerung: …`, `Selbstbild: …`, `magst: roter Ball` im Zustandstext; App-Läufe setzten fort (Tick 55, 76, 11→40, 41→…), ohne Datenverlust.
+6. **Persönlichkeit:** nach 1 Reflexion: `self.json` = Eigenschaften [neugierig, vorsichtig, gesellig, beständig], mag [roter Ball], Interessen, Vorhaben, Selbstbild („…beständiger kleiner Roboter…"); neuer Stand im nächsten Zustandstext; Reflexion als Zeile in `memory.jsonl`.
+7. **Endlos:** 61 Ticks in EINEM Lauf (App-Lauf 1798124659-leben, Ticks 88–148, 3,7 min, 73,9 m gelaufen, 0 Kollisionen, p50 2,74 s); Autonomie-Fenster Ticks 91–110: `max_repeat` 2, 10 verschiedene Aktionen (5 Arten), 12 `merk`, Langeweile 0→68→0 (`ok=true`); Chat mitten im Lauf (Tick 106) beantwortet; nach quit keine Restprozesse.
+8. **Beenden:** `acceptance_app.sh` 3× → nach ⌘Q/quit keine Prozesse (`BlenderMind`, `llama-server`, `live.py`) mehr; `meta.json` mit `gestoppt: true`, Tick, Dauer, Endposition; Blender reflektiert + speichert vor dem Ende (Stop-Weg max. 8 s).
+9. **DMG:** `dist/BlenderMind-35-4b.dmg` 3,4 GB, `hdiutil verify` VALID, App in `/Applications` startet, `codesign --verify --strict` OK. „Neu beginnen" archiviert `mind/` → `mind_alt_<ts>/` (Unit-Test `test_mind` + `Engine.newLife`).
+10. **Beobachter (First Person):** Snapshots: Blick aus Augenhöhe (1,6 m), Horizont gerade (Yaw-/Pitch-Rig), keine eigene Figur; Maus-Bewegung schaut um (Cursor entkoppelt/versteckt, Center-Warp), `Esc` gibt die Maus frei, Klick ins 3D-Bild aktiviert wieder; WASD mit Kollision gegen `layout.json`-Objekte. `observer.json` im Run-Ordner; Zustandszeile z. B. `Beobachter (zweiter Charakter, orange): 11.6 m schräg links.` in jedem Tick (Herzschlag-Fix); orange Kapsel im POV-Frame gesehen (Vision-Check `bm_obs_check`).
+11. **Tempo (v2.2):** in-App p50 **2,61 s** über 30 Ticks (Qwen3.5 4B) vs. 4,3–5,4 s mit Qwen3-VL 8B → ~1,8–2× schneller; sauber (ohne Blender/SceneKit-Last) 1,35 s p50; 10-Tick-Loops 2,34 s (4B) / 2,07 s (Qwen3-VL 4B) / 1,19 s (2B) / 1,17 s (LFM3-VL 2B, aber Greif-Schleifen). Details: README „Modell & Tempo".
+12. **Navigation (v2.2):** `gehe_nach` mit A*-Pfad: `tests/test_nav.py` (8 Tests: Annäherungspunkte frei, Tisch→ablegen, Ball→greifen, 9-m-Schritte + Tür öffnen, Pfad kollisionsfrei, Validierung, Playback folgt Pfad). Echter 12-Tick-Loop mit Kopie des App-Mind-Stands (Ball in der Hand, an der Wand): T89 `gehe_nach table` 9,0 m → T93 `gehe_nach table` „Bei Tisch angekommen" → T94 `ablegen table` „roter Ball auf dem Tisch abgelegt." → T95 `greifen red_ball` → T97 `ablegen table` ✓. Zustandstext hat jetzt `Im Blickfeld: Tisch (links, 12.0 m) · …` und Affordanz-Zeilen (`Ablegen: JETZT möglich …`, `Greifen: JETZT möglich …`); Hinweise bei Dreh-/Ablege-Schleifen nennen `gehe_nach`.
+
+## Bekannte Schwächen (offen)
+
+- Das 4B-Modell „zentriert" den Tisch gern, bevor es ihn erreicht (dreht 2–4 Ticks, bis der Hinweis/gehe_nach greift) — kosmetisch, blockiert aber nicht mehr.
+- 2B-Modelle sind schnell, folgen Text-Feedback aber schlecht (Greif-Schleifen) → nur Turbo-Option.
+- MLX-Engine (~2–2,5× schneller laut Berichten) nicht eingebaut.
