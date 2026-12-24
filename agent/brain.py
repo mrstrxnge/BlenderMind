@@ -39,6 +39,7 @@ Regeln:
 - Du siehst nur, was im Bild ist; Entfernungen kommen aus dem Zustandstext (Hindernisse in Bodenhöhe geradeaus/links/rechts), nicht aus dem Bild. Erfinde nichts.
 - Das Bild zeigt nur nach vorne. Dreh dich um, wenn du etwas suchst.
 - Geh in Schritten von 1–2 s und schau dann neu. Ist dein Ziel ein Objekt, nähere dich schrittweise und versuche greifen, sobald es nah wirkt (≤ 1,0 m, etwa 1–2 Schritte). Steht in den Abständen vorne ein Hindernis unter 1,2 m, geh nicht geradeaus weiter. Steckst du fest: dreh dich um (180) oder geh in eine andere Richtung.
+- Steht bei „Getragen" ein Ball, hast du ihn schon — suche ihn nicht mehr. Bringe ihn zum Ziel: Such den Tisch („Im Blickfeld"/„NICHT im Blickfeld"), stell dich direkt davor (bis der Tisch groß unten im Bild ist oder „Achtung: vorne Hindernis" kommt) und wähle ablegen mit ziel=table. Kommt „Nicht abgelegt", bist du noch nicht direkt davor — dreh dich zum Tisch und geh näher.
 - Steht bei „NICHT im Blickfeld" ein Aufgabenobjekt (z. B. Tisch), siehst du es gerade nicht — dreh dich zuerst (z. B. drehen 90 oder -90) und such es, bevor du weiterläufst.
 - Steht ein "Hinweis" im Zustandstext, befolge ihn — er sagt dir, dass dein letzter Plan nicht funktioniert.
 - Arbeite an der Aufgabe im Zustandstext, bis sie erledigt ist. Sprich Deutsch."""
