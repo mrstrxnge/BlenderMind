@@ -188,6 +188,22 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
         startMovement()
     }
 
+    /// Hot-Reload: Szene komplett neu aufbauen (nach Karten-Änderung), Timer/Key-Monitor bleiben.
+    func reload(layoutURL: URL, cityUSDZ: URL, robotUSDZ: URL) {
+        exitLookMode()
+        for c in scene.rootNode.childNodes { c.removeFromParentNode() }
+        loaded = false
+        cameraNode = nil
+        charNode = SCNNode()
+        playerNode.childNodes.forEach { $0.removeFromParentNode() }
+        camYawNode = nil
+        camPitchNode = nil
+        obstacles = []
+        heightmap = nil
+        lookMode = false
+        load(layoutURL: layoutURL, cityUSDZ: cityUSDZ, robotUSDZ: robotUSDZ)
+    }
+
     // MARK: - Beobachter-Charakter (WASD)
 
     private func buildObstacles(_ blob: CityBlob) {
@@ -228,6 +244,9 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
         playerNode.isHidden = true      // First Person: die Kamera IST der Beobachter (Augenhöhe)
         scene.rootNode.addChildNode(playerNode)
     }
+
+    /// Bodenhöhe für die Live-Ansicht (öffentlich).
+    func terrainHeight(_ x: Double, _ y: Double) -> Double { groundHeight(x, y) }
 
     /// Bodenhöhe (Blender-z) bilinear aus der Höhenkarte; sonst ground_z.
     private func groundHeight(_ x: Double, _ y: Double) -> Double {
@@ -318,9 +337,11 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
     @objc private func appWillResignActive() { exitLookMode() }
 
     private func startMovement() {
-        let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in self?.stepMovement() }
-        RunLoop.main.add(t, forMode: .common)
-        moveTimer = t
+        if moveTimer == nil {
+            let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in self?.stepMovement() }
+            RunLoop.main.add(t, forMode: .common)
+            moveTimer = t
+        }
         if keyMonitor == nil {
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .mouseMoved]) { [weak self] ev in
                 guard let self else { return ev }

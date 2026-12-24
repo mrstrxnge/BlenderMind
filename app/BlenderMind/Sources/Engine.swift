@@ -99,6 +99,12 @@ final class Engine: ObservableObject {
 
     private var mapsRoot: URL { supportDir.appendingPathComponent("maps", isDirectory: true) }
     private var activeMapURL: URL { supportDir.appendingPathComponent("active_map.txt") }
+    // Hot-Reload der bearbeiteten Map (source.blend) + Live-Ansicht für Blender
+    private var mapWatchTimer: Timer?
+    private var lastSourceMtime: TimeInterval = 0
+    private var reloadingMap = false
+    private var expectedBlenderRestart = false
+    private var liveBeing = (x: 0.0, y: 0.0, yaw: 0.0)
     /// Aktive Welt-Dateien (city.json, city.usdz, world.blend, char_robot.usdz):
     /// mitgelieferte Map aus Resources/world oder eigene aus Application Support/maps/<Name>/
     var worldDir: URL {
@@ -134,6 +140,8 @@ final class Engine: ObservableObject {
         rebuildStaleMaps()
         loadMaps()
         loadActiveMap()
+        startMapWatcher()
+        writeLiveView()
         cleanupOrphans()
     }
 
@@ -174,6 +182,114 @@ final class Engine: ObservableObject {
     func editMap(_ id: String) {
         guard hasSource(id) else { return }
         NSWorkspace.shared.open(mapsRoot.appendingPathComponent(id).appendingPathComponent("source.blend"))
+    }
+
+    // MARK: - Hot-Reload: source.blend speichern → App baut neu und lädt die Szene sofort neu
+
+    private var activeSourceURL: URL? {
+        guard hasSource(activeMapId) else { return nil }
+        return mapsRoot.appendingPathComponent(activeMapId).appendingPathComponent("source.blend")
+    }
+
+    private func startMapWatcher() {
+        mapWatchTimer?.invalidate()
+        lastSourceMtime = activeSourceURL.map { modTime($0) } ?? 0
+        let t = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in self?.checkMapSource() }
+        RunLoop.main.add(t, forMode: .common)
+        mapWatchTimer = t
+    }
+
+    private func checkMapSource() {
+        guard !reloadingMap, let src = activeSourceURL else { return }
+        let m = modTime(src)
+        if m <= lastSourceMtime { return }
+        if Date().timeIntervalSince1970 - m < 0.8 { return }   // Blender ist noch am Schreiben
+        reloadingMap = true
+        lastSourceMtime = m
+        rebuildAndReloadMap()
+    }
+
+    private func rebuildAndReloadMap() {
+        guard let src = activeSourceURL else { reloadingMap = false; return }
+        let pack = mapsRoot.appendingPathComponent(activeMapId)
+        let script = resourceURL("world/build_flatmap.py")
+        let bl = blenderURL()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let b = Process()
+            b.executableURL = bl
+            b.arguments = ["-b", src.path, "--python-exit-code", "1", "-P", script.path]
+            var env = ProcessInfo.processInfo.environment
+            env["BM_PACK_DIR"] = pack.path
+            b.environment = env
+            b.standardOutput = FileHandle.nullDevice
+            b.standardError = FileHandle.nullDevice
+            try? b.run()
+            b.waitUntilExit()
+            DispatchQueue.main.async { self?.finishMapReload() }
+        }
+    }
+
+    private func finishMapReload() {
+        reloadingMap = false
+        let dir = worldDir
+        game.reload(layoutURL: dir.appendingPathComponent("city.json"),
+                    cityUSDZ: dir.appendingPathComponent("city.usdz"),
+                    robotUSDZ: dir.appendingPathComponent("char_robot.usdz"))
+        // KI-Welt: laufenden Blender-Prozess mit neuer world.blend neu starten (läuft aus mind/ weiter)
+        if running, serverPort > 0, let bl = blender, bl.isRunning {
+            expectedBlenderRestart = true
+            bl.terminate()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                guard let self, self.running, self.serverPort > 0, let rd = self.runDir else { return }
+                self.startBlender(port: self.serverPort, dir: rd)
+            }
+        }
+        status = "Karte neu geladen — Änderungen aktiv."
+        if let p = ProcessInfo.processInfo.environment["BM_RELOAD_LOG"], !p.isEmpty {
+            let line = "reload \(Int(Date().timeIntervalSince1970))\n"
+            let u = URL(fileURLWithPath: p)
+            if let fh = try? FileHandle(forWritingTo: u) {
+                _ = try? fh.seekToEnd()
+                try? fh.write(contentsOf: Data(line.utf8))
+                try? fh.close()
+            } else {
+                try? line.write(to: u, atomically: true, encoding: .utf8)
+            }
+        }
+    }
+
+    // MARK: - Live-Ansicht für Blender (KI + Beobachter in Originalgröße)
+
+    func hasLiveBlend(_ id: String) -> Bool {
+        id != "builtin" && fm.fileExists(atPath: mapsRoot.appendingPathComponent(id).appendingPathComponent("live.blend").path)
+    }
+
+    /// Öffnet live.blend in der Blender-GUI mit dem Live-Script: Figuren bewegen sich wie im Simulator.
+    func openLiveView(_ id: String) {
+        guard hasLiveBlend(id) else { return }
+        let pack = mapsRoot.appendingPathComponent(id)
+        let script = resourceURL("world/blender_live_view.py")
+        let blend = pack.appendingPathComponent("live.blend")
+        let sys = URL(fileURLWithPath: "/Applications/Blender.app/Contents/MacOS/Blender")
+        let b = Process()
+        b.executableURL = fm.fileExists(atPath: sys.path) ? sys : blenderURL()
+        b.arguments = [blend.path, "-P", script.path]
+        b.standardOutput = FileHandle.nullDevice
+        b.standardError = FileHandle.nullDevice
+        try? b.run()
+    }
+
+    /// live_view.json: Positionen für die Blender-Live-Ansicht (KI, Beobachter, Bodenhöhe).
+    private func writeLiveView() {
+        let p = game.playerPos
+        let d: [String: Any] = [
+            "ts": Date().timeIntervalSince1970,
+            "being": ["x": liveBeing.x, "y": liveBeing.y, "yaw": liveBeing.yaw, "z": game.terrainHeight(liveBeing.x, liveBeing.y)],
+            "observer": ["x": p.x, "y": p.y, "yaw": game.playerYaw, "z": game.terrainHeight(p.x, p.y)],
+        ]
+        if let data = try? JSONSerialization.data(withJSONObject: d) {
+            try? data.write(to: supportDir.appendingPathComponent("live_view.json"))
+        }
     }
 
     private func mapName(at dir: URL) -> String {
@@ -420,6 +536,10 @@ final class Engine: ObservableObject {
     }
 
     private func blenderFinished(_ proc: Process) {
+        if expectedBlenderRestart {       // geplanter Neustart nach Karten-Reload
+            expectedBlenderRestart = false
+            return
+        }
         let code = proc.terminationStatus
         pollUI()
         liveTimer?.invalidate()
@@ -597,6 +717,7 @@ final class Engine: ObservableObject {
         if let data = try? JSONSerialization.data(withJSONObject: payload) {
             try? data.write(to: dir.appendingPathComponent("observer.json"))
         }
+        writeLiveView()
     }
 
     private func pollLive() {
@@ -605,6 +726,8 @@ final class Engine: ObservableObject {
         let url = dir.appendingPathComponent("live.json")
         if let data = try? Data(contentsOf: url), let live = try? JSONDecoder().decode(LiveState.self, from: data) {
             game.apply(live)
+            liveBeing = (live.x, live.y, live.yaw)
+            writeLiveView()
             if live.tick != tick { tick = live.tick }
             if abs(live.boredom - boredom) > 0.05 { boredom = live.boredom }
             if (live.pause ?? false) != paused { paused = live.pause ?? false }

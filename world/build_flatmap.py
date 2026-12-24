@@ -30,6 +30,7 @@ OUT_BLEND = os.path.join(OUT_DIR, "world.blend")
 OUT_JSON = os.path.join(OUT_DIR, "city.json")
 OUT_CITY_USDZ = os.path.join(OUT_DIR, "city.usdz")
 OUT_ROBOT_USDZ = os.path.join(OUT_DIR, "char_robot.usdz")
+OUT_LIVE_BLEND = os.path.join(OUT_DIR, "live.blend")
 
 CHAR_H, KNIGHT_H = 1.75, 1.65
 STEP = 0.5            # Physik-Raster
@@ -368,5 +369,40 @@ with open(OUT_JSON, "w", encoding="utf-8") as f:
     json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
 log("CITY_JSON", name, len(blockers), "blockers", os.path.getsize(OUT_JSON), "bytes")
 
+# --- Live-Ansicht: live.blend mit BEIDEN Figuren sichtbar (KI + Beobachter) in Originalgröße,
+#     live_camera (folgt der KI; Script bewegt sie live), Live-Script als Textblock eingebettet.
+char_root.location = (SPAWN[0], SPAWN[1], 0.0)
+obs_root.location = (SPAWN[0] + 1.6, SPAWN[1] - 0.6, 0.0)
+obs_root.hide_render = False
+obs_root.hide_viewport = False
+for _o in obs_root.children_recursive:
+    _o.hide_render = False
+    _o.hide_viewport = False
+
+lc_d = bpy.data.cameras.new("live_camera")
+lc_d.lens = 35.0
+lc_d.clip_start = 0.05
+lc_d.clip_end = 400.0
+lc = bpy.data.objects.new("live_camera", lc_d)
+sc.collection.objects.link(lc)
+lc_loc = Vector((SPAWN[0] + 3.2, SPAWN[1] - 4.5, 2.4))
+lc.location = lc_loc
+lc.rotation_euler = (Vector((SPAWN[0], SPAWN[1], 1.0)) - lc_loc).to_track_quat("-Z", "Y").to_euler()
+sc.camera = lc
+try:
+    _txt = bpy.data.texts.new("blender_live_view.py")
+    _txt.from_string(open(os.path.join(ROOT, "world", "blender_live_view.py"), encoding="utf-8").read())
+except Exception as _e:  # noqa: BLE001
+    log("LIVE_TEXT_ERR", str(_e)[:80])
+bpy.ops.wm.save_as_mainfile(filepath=OUT_LIVE_BLEND)
+log("SAVED_LIVE", OUT_LIVE_BLEND, os.path.getsize(OUT_LIVE_BLEND))
+
+# world.blend: Beobachter wieder verstecken, POV-Kamera aktiv (KI-Sicht)
+obs_root.hide_render = True
+obs_root.hide_viewport = True
+for _o in obs_root.children_recursive:
+    _o.hide_render = True
+    _o.hide_viewport = True
+sc.camera = cam
 bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND)
 log("SAVED", OUT_BLEND, os.path.getsize(OUT_BLEND), "total_sec", round(time.time() - t0, 1))

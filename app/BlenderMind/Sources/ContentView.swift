@@ -123,6 +123,13 @@ struct ContentView: View {
                             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.18)))
                         }
                         .buttonStyle(.plain)
+                        if engine.hasLiveBlend(m.id) {
+                            Button { engine.openLiveView(m.id) } label: {
+                                Image(systemName: "play.circle.fill").font(.title2)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Live-Ansicht in Blender öffnen (KI + Beobachter live, Originalgröße)")
+                        }
                         if engine.hasSource(m.id) {
                             Button { engine.editMap(m.id) } label: {
                                 Image(systemName: "pencil.circle.fill").font(.title2)
@@ -132,7 +139,7 @@ struct ContentView: View {
                         }
                     }
                 }
-                Text("Eigene Karten: Ordner nach ~/Library/Application Support/BlenderMind/maps/<Name>/ legen (city.json, city.usdz, world.blend, char_robot.usdz; source.blend = bearbeitbare Map). Map in Blender ändern und speichern → beim nächsten App-Start wird sie automatisch neu gebaut (Stift-Symbol öffnet source.blend).")
+                Text("Eigene Karten: source.blend in Blender ändern + speichern → App baut automatisch neu und lädt die Szene sofort neu (Hot-Reload). Stift = bearbeiten, ▶ = Live-Ansicht in Blender (KI + Beobachter in Originalgröße bewegen sich live mit).")
                     .font(.caption).foregroundStyle(.secondary).frame(width: 430, alignment: .leading)
                 Text("Klick auf die Karte startet das Leben (andere Karte = App startet neu).")
                     .font(.caption2).foregroundStyle(.secondary)

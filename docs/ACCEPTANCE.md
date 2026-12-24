@@ -116,3 +116,7 @@ Bundle: `dist/BlenderMind-35-4b.dmg` (3,4 GB), installiert unter `/Applications/
 - source.blend im Kartenpaket; App baut bei neuerem source.blend automatisch neu (world.blend, city.json, city.usdz, char_robot.usdz). Getestet: touch source.blend 21:07:24 → App-Start → world.blend/city.json 21:07:41 neu.
 - build_flatmap.py generalisiert (Boden-Erkennung, 0,5-m-Raycast-Physik mit LOW_STEP/HEADROOM, Merge-Fix, alle Meshes in city.usdz); tools/rebuild_map.sh; Menü-Stift öffnet source.blend.
 - Bundle enthält world/*.py + assets/chars. Menü-Snapshot geprüft (Stift bei Map_200x200, Haken auf Map_200x200).
+
+## v6.8 — Hot-Reload + Live-Ansicht in Blender (24.12.2026)
+- source.blend speichern → App baut in ~3 s neu und lädt Szene + KI-Blender neu (Watcher 1 s, Log-Haken BM_RELOAD_LOG). Getestet: touch → reload, mtime world/live/city neu, Blender-PID neu, App läuft.
+- live.blend: KI + Beobachter sichtbar in Originalgröße (1,77 inkl. Hut / 1,65 m), live_camera folgt; Script `blender_live_view.py` liest `live_view.json` (10 Hz von der App) und bewegt Figuren/Kamera. Script-Test: char auf (-1.5; 21.64), Kamera (1.7; 17.14; 2.4) ✓. Menü: ▶-Button neben Stift (Snapshot geprüft).

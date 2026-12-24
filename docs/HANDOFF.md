@@ -2,6 +2,12 @@
 
 Alle Angaben waren beim Schreiben wahr; vor dem Handeln Git-Status/Dateien prüfen.
 
+## Stand v6.8 (24.12.2026) — Hot-Reload + Blender-Live-Ansicht
+- Hot-Reload im Betrieb: `Engine.startMapWatcher` prüft 1×/s source.blend (aktive eigene Karte). Neuer mtime (≥0,8 s alt) → `build_flatmap.py` im Hintergrund → `game.reload(...)` (SceneController.reload: Szene/Kamera/Spieler neu, Timer/Key-Monitor bleiben) + KI-Blender wird neu gestartet (`expectedBlenderRestart`, blenderFinished ignoriert alten Exit). Getestet: touch 21:27:14 → reload.log 21:27:17 → world/live/city neu, Blender-PID 67508→67529, App läuft weiter.
+- Live-Ansicht: `build_flatmap.py` baut zusätzlich `live.blend` (beide Figuren sichtbar, Originalgröße 1,75/1,65 m, `live_camera` folgt der KI, Script als Textblock) ; `world/blender_live_view.py` (bpy.app.timers, 0,12 s) liest `~/Library/Application Support/BlenderMind/live_view.json` (App schreibt being+observer inkl. Bodenhöhe in pollLive/writeObserver) und bewegt char_root/observer_root/live_camera; erster Tick setzt Viewport auf Kameraperspektive. Menü-▶ (`Engine.openLiveView`) startet `/Applications/Blender.app` mit `live.blend -P world/blender_live_view.py`. Getestet: Script-Test bewegte char_root auf (-1.5; 21.64), Kamera folgte.
+- Blender hat keine eingebaute Live-Sync-Funktion zu fremden Apps — Script+Datei ist der übliche Weg (Addons wie Live-Link sind auch nachinstalliert).
+- Bundle: world/*.py wird mitkopiert (inkl. blender_live_view.py). Keine Blender-Grundfunktion für Live-Sync; SceneKit bleibt Spielansicht.
+
 ## Stand v6.7 (24.12.2026) — Map in Blender bearbeiten ohne manuelles Konvertieren
 - Kartenpaket enthält jetzt `source.blend` (bearbeitbare Map; Kopie von Lukas' Desktop-Datei). App-Start prüft bei eigenen Karten: source.blend neuer als world.blend/city.json/city.usdz → baut automatisch neu (`Engine.rebuildStaleMaps` ruft gebündeltes Blender mit `world/build_flatmap.py` + `BM_PACK_DIR`). Getestet: touch source → App-Start → world.blend/city.json neu (1–2 s).
 - `world/build_flatmap.py` generalisiert: Boden = flächengrößtes Mesh (Name ground/terrain/map/floor bevorzugt), Physik-Raycasts 0,5 m über ganze Karte mit Überhang-/Steig-Regeln (LOW_STEP 0,45, HEADROOM 1,35), Blocker-Row-Merge-Bug gefixt (794 → 8), city.usdz exportiert ALLE Karten-Meshes; Paketname = Ordnername; `tools/rebuild_map.sh <pack>` für CLI.
