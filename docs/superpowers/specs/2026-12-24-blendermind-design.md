@@ -53,7 +53,7 @@ Ausgeliefert wird das als **DMG mit einer macOS-App**: Doppelklick startet Welt,
   docs/superpowers/specs/2026-12-24-blendermind-design.md   (diese Datei)
   world/build_world.py        # erzeugt world.blend prozedural (deterministisch)
   agent/observe.py  brain.py  act.py  loop.py  log.py
-  tasks.yaml                  # Aufgaben + Erfolgsprädikate
+  tasks.json                  # Aufgaben + Erfolgsprädikate
   tools/benchmark.py          # Modell-/Aufgaben-Benchmark
   app/BlenderMind/            # SwiftUI-Projekt (XcodeGen)
   packaging/build_app.sh      # bündelt Blender, llama-server, Modell, Agent → .app → .dmg
@@ -65,7 +65,9 @@ Ausgeliefert wird das als **DMG mit einer macOS-App**: Doppelklick startet Welt,
 ## 4. Welt „Der Hof"
 
 - 24 × 24 m, rundum 3 m hohe Mauern, Boden Rasen (hellgrün), Himmel hellblau, Sonne + Fülllicht. Low-Poly, alles prozedural in `build_world.py` (keine externen Assets).
-- Feste Objekte (Name → Position, Maße):
+- Startpunkt des Charakters: (0.0, −1.5), Blick 0° (Norden = +y, Osten = +x).
+
+Feste Objekte (Name → Position, Maße):
   - `table` (Tisch, Ablagefläche) bei (2.5, 3.0), Platte 1.6 × 0.9 m, Höhe 0.79 m
   - `crate_1` (−1.5, 2.2) 0.7³ · `crate_2` (−0.6, 2.6) 0.6³
   - `tree` (5, 6): Stamm (Kollision) + Krone
@@ -74,7 +76,7 @@ Ausgeliefert wird das als **DMG mit einer macOS-App**: Doppelklick startet Welt,
 - Bewegliche Objekte: `red_ball` (0.6, 1.6, r=0.15), `blue_ball` (−1.2, 4.2, r=0.15) — können gegriffen, getragen, abgelegt werden.
 - Farben sind eindeutig und kontrastreich (rot/blau/braun/grün) — das Modell muss sie aus dem Bild erkennen können.
 
-**Aufgaben (`tasks.yaml`)** — Erfolg prüft immer Blender:
+**Aufgaben (`tasks.json`)** — Erfolg prüft immer Blender:
 
 | id | Aufgabentext an den Charakter | Erfolgsprädikat | Max. Ticks |
 |---|---|---|---|
@@ -115,12 +117,12 @@ Ausgeliefert wird das als **DMG mit einer macOS-App**: Doppelklick startet Welt,
 ```
 Aufgabe: Finde den roten Ball und lege ihn auf den Tisch.
 Tick 5/40 · Position: (x=0.00, y=-1.50) m · Blick: 12° (Norden = +y, Osten = +x)
-Abstände Augenhöhe: geradeaus 2.1 m · schräg links 2.3 m · links 1.8 m · schräg rechts 2.7 m · rechts 3.0 m
+Abstände Boden (0,25 m): geradeaus 2.1 m · schräg links 2.3 m · links 1.8 m · schräg rechts 2.7 m · rechts 3.0 m
 Letzte Aktion: gehen 1.2 s → 1.4 m gelaufen, nicht kollidiert
 Getragen: leer · Notizbuch: roter Ball in der Mitte gesehen
 ```
 
-- Raycasts: 5 Strahlen in Augenhöhe (±60°, ±30°, 0°) gegen alle Kollider, Trefferabstand in Metern (max. 30 m ⇒ „frei").
+- Raycasts: 5 Strahlen in **0,25 m Höhe** (±60°, ±30°, 0°) gegen alle Kollider, Trefferabstand in Metern (max. 30 m ⇒ „frei"). Begründung: Strahlen auf Augenhöhe (1,6 m) treffen Tisch, Kisten und Bälle nicht; 0,25 m liefert genau die gehrelevanten Hindernisse (Balloberkante 0,30 m wird noch getroffen).
 - Es werden **keine Objektkoordinaten** in den Zustand geschrieben; das Bild liefert Semantik („was ist was"), die Raycasts Grobgeometrie („wie weit ist vorne frei").
 - Der Systemprompt erklärt Rolle, Schema, Regeln (deutsch), inkl. Hinweis: nur behaupten, was im Bild/Zustand steht; Entfernungen nur aus dem Zustand.
 
@@ -140,7 +142,7 @@ Tick: Zustand lesen → POV rendern (PNG) → Zustandstext bauen → HTTP an lla
 
 - `log.jsonl` pro Tick: tick, position, blick, zustandstext, roh_antwort, aktion, ergebnis (meter, kollidiert, greifen/ablegen), latenz_s, prompt_tok, out_tok.
 - `meta.json`: Modell, Aufgabe, Erfolg, Ticks, Gesamtdauer, Modell-/Serverflags.
-- `frames/tick_XXXX.png` = POV-Bild; `episode.mp4` = 2 fps Aneinanderreihung (ffmpeg), optional dritte-Person-Übersichtsframe in M4.
+- `frames/tick_XXXX.png` = POV-Bild; `episode.mp4` = 2 fps Aneinanderreihung (ffmpeg, nur wo installiert — auf dem Entwicklungs-Mac; die App selbst braucht kein ffmpeg, sie zeigt die Live-Frames und behält frames + log).
 - Metriken (Benchmark, `tools/benchmark.py`): Erfolgsquote pro Aufgabe/Modell, Ticks bis Erfolg, Latenz p50/p90 pro Entscheidung, gelaufene Meter, Kollisionsanteil, Abdeckung.
 
 ## 9. App-Hülle (SwiftUI, macOS 14+)
@@ -149,7 +151,7 @@ Tick: Zustand lesen → POV rendern (PNG) → Zustandstext bauen → HTTP an lla
 - Beim Start: freien Port wählen → `llama-server` starten, `/health` pollen (max. 120 s, Status „Modell lädt…") → Blender starten (`-b world.blend -P agent/loop.py -- --server … --task … --run-dir …`) → Lauf-Ordner pollen (0,5 s).
 - Beenden: `applicationWillTerminate` → SIGTERM an beide Kinder, max. 2 s warten, dann SIGKILL; zusätzlich beim Start verwaiste PIDs aus `pids`-Datei aufräumen; Single-Instance-Lock (zweiter Doppelklick aktiviert das bestehende Fenster).
 - Fehlerfälle: Kindprozess stirbt → Fehlerhinweis im Fenster, anderer Prozess sauber beenden; Server startet nicht → Log-Tail anzeigen.
-- Einstellungen: Modell (8B/4B), max. Ticks (Default 40), Aufgabe (Dropdown aus `tasks.yaml` + Freitext).
+- Einstellungen: Modell (8B/4B), max. Ticks (Default 40), Aufgabe (Dropdown aus `tasks.json` + Freitext).
 
 ## 10. Verpackung (DMG)
 
@@ -160,7 +162,7 @@ BlenderMind.app/Contents/
   Resources/bin/llama-server         ~50–100 MB
   Resources/models/<modell>.gguf, mmproj.gguf
   Resources/world/world.blend
-  Resources/agent/*.py  tasks.yaml
+  Resources/agent/*.py  tasks.json
 ```
 
 - `packaging/build_app.sh`: XcodeGen + `xcodebuild` (DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer), Ressourcen kopieren, `codesign --force --deep -s -`, `hdiutil create -format UDZO` mit `Applications`-Symlink.
