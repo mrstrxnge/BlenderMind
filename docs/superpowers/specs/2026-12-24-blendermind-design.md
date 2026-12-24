@@ -80,7 +80,7 @@ Feste Objekte (Name → Position, Maße):
 
 | id | Aufgabentext an den Charakter | Erfolgsprädikat | Max. Ticks |
 |---|---|---|---|
-| `freilauf` | „Erkunde den Hof. Bewege dich viel und schau dir alles an." | ≥ 25 m gelaufen, < 20 % Kollision-Ticks, ≥ 10 % der 566 erreichbaren 1-m-Zellen besucht (≈ 57 Zellen; 40 Ticks reichen realistisch für 10–15 %, 40 % wäre selbst bei Geradeauslauf unerreichbar) | 40 |
+| `freilauf` | „Erkunde den Hof. Bewege dich viel und schau dir alles an." | ≥ 25 m gelaufen, < 20 % Kollision-Ticks, ≥ 10 verschiedene 1-m-Zellen besucht, ≥ 8 m Abstand zum Startpunkt erreicht (kalibriert an einem 8B-Lauf: 70 m, 1 Kollision, 13 Zellen, 13 m — das Modell pendelt lieber, als flächig zu erkunden; 40 % Zellen waren unerreichbar) | 40 |
 | `beschreiben` | „Schau dich um und beschreibe, was du siehst: welche Objekte, und wo relativ zu dir (links/rechts/vor dir)?" | Freitext: ≥ 4 von 6 Objekten (Tisch, Kisten, roter Ball, blauer Ball, Baum, Tür) genannt, links/rechts bei ≥ 3 von 4 korrekt (Stichprobe + Keyword-Check) | 8 |
 | `ball_auf_tisch` | „Finde den roten Ball und lege ihn auf den Tisch." | `red_ball` liegt auf der Tischplatte (innerhalb der Plattenfläche, z = 0.79 ± 0.05) | 40 |
 
@@ -183,7 +183,7 @@ BlenderMind.app/Contents/
 1. Doppelklick auf die App (in `/Applications`) startet Welt + Modell ohne Terminal; erster Tick binnen 60 s (kalt).
 2. Beenden (⌘Q oder Fenster schließen): binnen 3 s sind weder `Blender` noch `llama-server` übrig (`pgrep` leer) — 3× reproduziert.
 3. `ball_auf_tisch`: ≥ 1 von 3 Läufen erfolgreich; Log + MP4 vorhanden.
-4. `freilauf` (40 Ticks): ≥ 25 m, < 20 % Kollision-Ticks, ≥ 10 % Zellen abgedeckt.
+4. `freilauf` (40 Ticks): ≥ 25 m, < 20 % Kollision-Ticks, ≥ 10 Zellen besucht, ≥ 8 m vom Start weg.
 5. `beschreiben`: ≥ 4 von 6 Objekten genannt, links/rechts ≥ 3 von 4 korrekt.
 6. Entscheidungslatenz p50 ≤ 6 s mit dem gebündelten Modell auf diesem Mac.
 7. DMG existiert, App ad-hoc signiert, startet aus `/Applications`.

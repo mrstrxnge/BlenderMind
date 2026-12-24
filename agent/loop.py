@@ -151,6 +151,7 @@ def main(argv):
             "latency_p50": round(lat_sorted[len(lat_sorted) // 2], 2) if lat_sorted else None,
             "latency_p90": round(lat_sorted[min(len(lat_sorted) - 1, int(len(lat_sorted) * 0.9))], 2) if lat_sorted else None,
             "moved_total": round(world.moved_total, 2), "collided_ticks": world.collided_ticks,
+            "max_spawn_dist": round(world.max_spawn_dist, 2),
             "coverage": round(world.coverage(), 3), "held": world.held, "door_open": world.door_open,
             "described_objects": W.World.describe_objects("\n".join(transcript)),
             "final": {"x": round(state.x, 3), "y": round(state.y, 3), "yaw": round(state.yaw, 1)},

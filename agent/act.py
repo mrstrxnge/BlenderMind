@@ -42,6 +42,8 @@ def _walk(state, world, richtung_grad, dauer_s):
         state.x, state.y = nx, ny
         moved += step
         world.visited_cells.add((int((nx + 12.0) // 1) - 12, int((ny + 12.0) // 1) - 12))
+        from math import hypot
+        world.max_spawn_dist = max(world.max_spawn_dist, hypot(nx - W.SPAWN[0], ny - W.SPAWN[1]))
     world.moved_total += moved
     if collided:
         world.collided_ticks += 1

@@ -201,10 +201,19 @@ class WeltTests(unittest.TestCase):
         w = W.World()
         self.assertFalse(w.predicate("freilauf"))
         w.moved_total = 30.0
-        for ix in range(-12, 12):  # drei Viertel der Hofzellen abdecken
+        for ix in range(-12, 12):  # ein paar Zellen abdecken
             for iy in range(-12, 4):
                 w.visited_cells.add((ix, iy))
+        self.assertFalse(w.predicate("freilauf"))   # noch nicht weit vom Start weg
+        w.max_spawn_dist = 9.0
         self.assertTrue(w.predicate("freilauf"))
+        w.collided_ticks = 10
+        w.ticks = 40
+        self.assertFalse(w.predicate("freilauf"))   # 25 % Kollision-Ticks
+        w.collided_ticks = 7
+        self.assertTrue(w.predicate("freilauf"))
+        w.visited_cells = set([(0, 0)])
+        self.assertFalse(w.predicate("freilauf"))   # zu wenig Zellen
 
 
 class ZustandstextTests(unittest.TestCase):

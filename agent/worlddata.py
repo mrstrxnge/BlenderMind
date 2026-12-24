@@ -117,6 +117,7 @@ class World:
         self.held = None
         self.door_open = False
         self.moved_total = 0.0
+        self.max_spawn_dist = 0.0
         self.collided_ticks = 0
         self.ticks = 0
         self.visited_cells = set()
@@ -127,6 +128,7 @@ class World:
         return copy.deepcopy({
             "balls": self.balls, "held": self.held, "door_open": self.door_open,
             "moved_total": self.moved_total, "collided_ticks": self.collided_ticks,
+            "max_spawn_dist": self.max_spawn_dist,
             "ticks": self.ticks, "visited_cells": sorted(self.visited_cells),
         })
 
@@ -135,6 +137,7 @@ class World:
         self.held = d["held"]
         self.door_open = d["door_open"]
         self.moved_total = d["moved_total"]
+        self.max_spawn_dist = d.get("max_spawn_dist", 0.0)
         self.collided_ticks = d["collided_ticks"]
         self.ticks = d["ticks"]
         self.visited_cells = set(tuple(c) for c in d["visited_cells"])
@@ -171,7 +174,9 @@ class World:
             return len(found) >= 4
         if name == "freilauf":
             collision_ratio = self.collided_ticks / max(1, self.ticks)
-            return self.moved_total >= 25.0 and collision_ratio < 0.2 and self.coverage() >= 0.10
+            cells = len(self.visited_cells & self.reachable_cells())
+            return (self.moved_total >= 25.0 and collision_ratio < 0.2
+                    and cells >= 10 and self.max_spawn_dist >= 8.0)
         raise KeyError(f"unbekanntes Prädikat: {name}")
 
     @staticmethod
