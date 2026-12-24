@@ -3,14 +3,110 @@
 Alle Angaben waren beim Schreiben wahr; vor dem Handeln Git-Status/Dateien prüfen.
 
 
+## KI-Übergabe | Hier anfangen | 24.12.2026 nach v6.10
+
+**Auftrag für die nächste Implementierung:** Erst A. Dann B. Dann C. Ziel dieser Lieferung ist C grün. D bis H sind getrennte Folgeaufträge. Diese Datei beschreibt einen Plan. Sie schaltet keine Funktion ein.
+
+**Beispiel für fertig:** Figur steht auf freier Karte. Neugier hoch. Kein Chat. Figur wählt selbst eine unbesuchte Stelle, läuft um eine Wand und meldet das echte Ergebnis im Tick-Log. Kommt „warte 5 Sekunden“, gewinnt das Kommando. Danach neu entscheiden. Kein altes Ziel nachholen.
+
+### Lies das zuerst
+
+- Prüfe Branch, `git status --short`, letzte Commits und Tests. Fremde Änderungen behalten. Prüfe jede genannte Funktion im aktuellen Code.
+- v6.10 hat A*, Kollision, `geh_zu`, Chat-Aufgaben, Bedürfnisse, Gedächtnis und Playback. Behalten. Kein zweiter Pathfinder. Kein neues Gehirn als separater Prozess. Kein Umbau von App, Renderer oder Modellformat in A–C.
+- Lies `docs/superpowers/specs/2026-12-24-navigation-chat-design.md`. Dessen Nicht-Ziele gelten für v6.10. Hier beginnt die nächste Etappe. Der alte Entwurf weiter unten beschreibt den Stand **vor** v6.10.
+- Architekturidee von [Pino](https://protocol.pinos.world/). Alle Schwellen, Gewichte, Dateinamen für neue Module und Testwerte unten sind **BlenderMind-Entscheidungen**. Pinos interner Code ist unbekannt.
+- Einheiten: XY in Metern, Dauer in Sekunden, Winkel in Grad. Position immer aus `CharState.x/y`. Nie aus Bild, Text oder angezeigter Zwischenposition.
+- Ablauf pro Etappe: Test schreiben → Fehler reproduzieren → kleinste Änderung → Tests ausführen → Ergebnis unten eintragen. Bei rotem Test Ursache prüfen. Kein „fertig“ ohne Nachweis.
+
+### A | Zeit richtig zählen
+
+**Problem im geprüften Stand:** `agent/live.py` ruft `needs.step(dt)` ohne Aktion auf. Der Aufruf mit Aktion hat `dt=0`. Damit fehlt die Erholung über Zeit. `agent/livecore.py::Playback.start` gibt Warten keine Bewegungsdauer. Ein Chat-Kommando kann eine eigene Wartefrist haben.
+
+1. Schreibe eine reine Hilfsfunktion in `agent/pino.py`. Eingaben: Needs, Intervallbeginn, Intervallende, Aktionsname, Aktionsbeginn, Aktionsende. Verwende dieselbe Uhr wie `live.py`.
+2. Teile das Intervall an den Aktionsgrenzen. Innerhalb der Aktion rufe `needs.step(teil_dt, akt=aktionsname)` auf. Außerhalb rufe `needs.step(teil_dt)` auf. Nur positive Zeiten. Keine Zeit doppelt zählen. Bestehende 5-s-Kappe pro Update behalten, dafür die letzten maximal 5 s verwenden.
+3. In `live.py` vor jedem Aktionswechsel bis jetzt abrechnen. Bewegung endet bei `playback.end_t`. Für `warten` eigenes Ende setzen: Start + `dauer_s`, bei Kommando-Warten höchstens bis `task["bis"]`. Neue Aktion beendet vorige. Während einer freien Ruhezeit vor der nächsten Autopilot-Auswahl bis zum Ende warten. Chat, Stop, Aufgabe und Plan dürfen sie vorzeitig beenden. Pause schließt Intervall. Beim Fortsetzen Restzeit erhalten und Zeitbasis neu setzen. Ereignisse wie Chat und neue Zelle weiter genau einmal mit dt=0 verrechnen.
+4. Test in `tests/test_autonomy.py` (neu): Start Müdigkeit und Ruhe je 0.50. Drei Sekunden warten → beide 0.47. Zwei Sekunden gehen → Müdigkeit 0.4732, Ruhe 0.4736. Prüfe `needs.v` mit Toleranz 1e-6. Zehn Sekunden Pause → keine Änderung. Teste auch ein Update über das Aktionsende hinweg.
+
+### B | Ziel finden und bewerten
+
+**Neue Datei** `agent/autonomy.py`. Reines Python. Keine Blender-Imports, kein Modell, kein Zufall, keine Dateioperationen. Bestehendes NavGrid als Parameter übergeben. Weder Welt noch Needs verändern.
+
+1. `pick_goal(nav, x, y, visited, cell_of, excluded)` liefert `(tx, ty, weg_m)` oder `None`. `visited` ist `world.visited_cells`. `cell_of` ist `agent.worlddata.cell_of`. `excluded` enthält vorübergehend gesperrte 1-m-Zellen.
+2. Suche um `nav.ij(x,y)` im Quadrat mit Radius `ceil(8/nav.step)` Rasterfelder. Nur `nav.ok(i,j)`. Nimm `nav.center(i,j)`. Luftlinie d im geschlossenen Bereich 2 bis 8 m. Verwerfe besuchte und gesperrte Zellen. Achtung: NavGrid hat 0.5 m, Besuchsraster 1 m. Vergleiche immer `cell_of(tx,ty)` mit visited und excluded.
+3. Sortiere aufsteigend nach `(abs(d-4.0), tx, ty)`. Pro 1-m-Zelle nur ersten Punkt behalten. Prüfe höchstens die ersten 12 Punkte in dieser Reihenfolge per `nav.path(x,y,tx,ty)`. Leerer Pfad oder None → weiter. Summiere euklidische XY-Segmentlängen ab echter Startposition. Über 12 m → weiter. Gib ersten gültigen Treffer zurück. Sonst None. Das heißt nur „kein lokaler Treffer“.
+4. `choose(v, goal, repeats)` erhält `needs.v`, Ergebnis aus Schritt 3 und Anzahl direkt vorangegangener Autopilot-Wartezüge. Liefert `"explore"`, `"rest"` oder `None`. Berechne ohne Rundung:
+
+```text
+rest    = max(v["muedigkeit"], v["ruhe"]) - 0.10 * min(repeats, 3)
+explore = v["neugier"] - 0.02 * weg_m
+```
+
+5. Ohne Ziel entfällt explore. Höchster Wert gewinnt. Bei Gleichstand gewinnt rest. Ist der höchste Wert kleiner als 0.45, gib None zurück. Gesellschaft bleibt dem bestehenden Chat-/Modellpfad überlassen. Kein automatisches Verfolgen des Beobachters.
+6. Tests: Neugier 0.80, Weg 4 m, Müdigkeit 0.30, Ruhe 0.20 → explore mit 0.72. Müdigkeit 0.90 und repeats=0 → rest. Kein Ziel und beide Ruhewerte 0.20 → None. Teste Gleichstand, exakt 0.45, negative Koordinaten, gesperrte Zelle, Wand ohne Durchgang, maximal 12 Pfadabfragen und identische Ausgabe bei gleicher Eingabe.
+
+### C | Autopilot anschließen
+
+**Datei** `agent/live.py`, im vorhandenen Block `if due and not pending_stop`. Behalte genau einen Weg zur Ausführung über `result_q` und `playback.start`. Letzteres ruft bereits `apply_action` auf. Doppelter Aufruf bewegt die Figur doppelt.
+
+1. Priorität strikt von oben nach unten. Erste passende Zeile gewinnt. Maximal eine Aktion pro Tick.
+
+| Bedingung | Tun |
+|---|---|
+| Pause, Shutdown, laufendes Playback oder laufende Entscheidung | Keine neue Entscheidung starten. Bestehende Steuerung behalten. |
+| `gate.pending` oder `gate.force` | Freies Ziel löschen. Bestehenden Chatpfad nehmen. |
+| `task` vorhanden | Freies Ziel löschen. Nur `_task_item(now)`. Ist die Aufgabe gerade beendet, diesen Durchlauf keine freie Aktion starten. |
+| `plan_queue` gefüllt | Freies Ziel löschen. Genau einen Eintrag wie bisher ausführen. |
+| `--no-autopilot`, erste Entscheidung nach Prozessstart (auch nach Resume eines gespeicherten Laufs), Langeweile ≥70, neue Objekte oder 25 Autopilot-Aktionen in Folge | Freies Ziel löschen. Normale Modellentscheidung. |
+| Freies Ziel vorhanden | Dasselbe Ziel weiterverfolgen. |
+| Sonst | B aufrufen. Bei None normale Modellentscheidung. |
+
+2. Ersetze den alten Warte-Zweig mit `P.autopilot_ok` an dieser Stelle. Dessen Bedingung „letzte Aktion = warten“ würde Erkundung verhindern. Bestehende Funktion und ihre Tests behalten. Neue Zelle allein beendet keinen Weg.
+3. Freies Ziel nur im RAM als `auto_goal = (tx,ty)`. Niemals in `task` oder `plan_queue` schreiben. Bei neuem Kommando inklusive Stop, Kartenwechsel, Hot-Reload oder Reset sofort verwerfen. Stop darf im selben Durchlauf keine neue freie Bewegung auslösen. Bereits eingereihte veraltete Autopilot-Items vor `playback.start` verwerfen und `inflight` freigeben. Bereits angewandte Bewegung nicht zurückspulen.
+4. Bei rest: `warten`, `dauer_s=3.0`. Bei explore: internes Aktionsformat aus `_task_item` kopieren, `aktion="geh_zu"`, `_ziel=auto_goal`, `_tol=0.5`, `dauer_s=3.0`. Beide ohne Sprache, Merktext oder Folgeplan. `source="autopilot"`, Tokenzahlen 0. Keine Kommando-Statuszeile. Kein `brain.decide` für diese Aktion. Hintergrundreflexion separat lassen.
+5. Wertung nach jeder ausgeführten Autopilot-Bewegung in dieser Reihenfolge:
+   - `arrived` wahr → Erfolg. Ziel löschen. Zähler für dieses Ziel löschen.
+   - Sonst `blocked`, `stuck`, `collided` oder `moved_m < 0.05` → Fehlschlag. Sonst Fehlschlagserie auf 0 setzen. Fehlende boolesche Felder gelten als falsch, fehlendes `moved_m` als 0.
+   - Zwei Fehlschläge in Folge oder sechs Bewegungen zum selben Ziel ohne Ankunft → aufgeben. Zielzelle für die nächsten zehn abgeschlossenen Ticks sperren. Beispiel: Abbruch in Tick 20, gesperrt in 21–30, frei ab 31. Ziel und Zielzähler löschen. Nie Ankunft vortäuschen.
+   - Sonst Ziel behalten. Nächster Zug startet vom neuen CharState. Nie direkt `state.x/y` setzen.
+6. `still` zählt alle direkt aufeinanderfolgenden ausgeführten Autopilot-Aktionen. `repeats` zählt nur aufeinanderfolgende Autopilot-Wartezüge. Bei jeder anderen ausgeführten Aktion jeweiligen Zähler auf 0 setzen. Kartenwechsel löscht auch Sperren und Zähler.
+7. Tick-Log erweitern um `auto_intent`, `auto_goal_xy`, `auto_result` für Autopilot-Aktionen. Werte für Ergebnis: `rest`, `moving`, `retry`, `arrived`, `aborted`. `retry` bedeutet Fehlschlag mit weiterem Versuch, `moving` bedeutet Fortschritt ohne Ankunft. Bei Ankunft/Abbruch das eben verwendete Ziel loggen. Bei rest Ziel null. Bestehendes `quelle` behalten.
+8. Tests mit FakeBrain: Nach Starttick hohe Neugier erzwingen. Hindernis mit Durchgang → Umweg und Ankunft. Zwei Blockaden → Abbruch. Chat, Stop, Aufgabe, Queue, Pause, Kartenwechsel und `--no-autopilot` einzeln prüfen. Nach 25 automatischen Zügen ohne höhere Priorität genau eine Modellentscheidung. Kein zusätzlicher Modellaufruf pro Wegpunkt.
+
+### Abnahme A–C
+
+Im Repo-Stamm ausführen. Erster Befehl für A/B und nach C. Zweiter Befehl mit verfügbarer Blender-Installation. Direkte Blender-Aufrufe immer mit `--python-exit-code 1`.
+
+```bash
+python3 -m unittest tests.test_autonomy tests.test_pure tests.test_brain tests.test_mind tests.test_live_pure tests.test_nav tests.test_nav_grid tests.test_context
+python3 -m unittest tests.test_live_blender
+```
+
+- Auf Creek Village und Map_200x200 je einen Lauf mit 30 abgeschlossenen Ticks prüfen. Karte, Startposition, Zahl neuer Besuchszellen, Ankünfte, Abbrüche und Modellentscheidungen festhalten. Zusätzlich „komm zu mir“, „warte 5 Sekunden“, „stop“ einzeln prüfen. Log muss zum tatsächlichen Weg passen.
+- Fehlt Blender oder eine Karte, markiere genau diesen Test als **nicht ausgeführt** und schreibe den Grund dazu. Keine alten Testzahlen übernehmen.
+- Status erst nach Durchführung ändern: A offen · B offen · C offen. Pro Etappe Commit, Testbefehl, Ergebnis und offene Fehler eintragen.
+
+### D–H | Folgeaufträge nach C, getrennt umsetzen
+
+**D · Erinnerungen und Fakten.** `agent/mind.py::add_memory` um optionale Felder `tags` (Liste) und `source_tick` (Zahl oder null) erweitern. Alte Einträge ohne Felder lesbar halten. Für echte Ankunft Tags `["ort","ankunft"]`, für Abbruch `["ort","blockade"]`. Pro abgeschlossenem Ziel genau ein Ereignis aus dem Ergebnis von C. Zwischenpunkte nicht als Ankunft speichern. Bei „Wo warst du?“ die letzten zwei bestätigten Ankünfte nach absteigender Eintrags-ID liefern. Keine Treffer → „Keine bestätigte Ankunft gespeichert.“ Modelltext allein gilt nie als Beleg. Test: Abbruch nach früherer Ankunft darf die Antwort nicht verfälschen.
+
+**E · Modell wählt Absicht.** In `agent/brain.py` einen optionalen Adapter für `{"intent":"explore"}` und `{"intent":"rest"}` ergänzen. Nur diese beiden Werte, keine zusätzlichen Schlüssel. Ziel immer in B berechnen. Ungültige Absicht oder explore ohne Ziel → einmal 1 s warten und Warnung loggen. Alte gültige Aktionen und Chat unverändert lassen. Test: Modell liefert eigene Koordinaten → keine Bewegung. Keine zweite Modellanfrage zur Reparatur.
+
+**F · Objektbeziehungen.** In `world/build_objekte.py` explizite Elternbeziehung aus Blender als optionales `parent_id` exportieren. Nur auf ein ebenfalls exportiertes Objekt derselben Karte verweisen. Sonst null. In `agent/worlddata.py` alte Karten ohne Feld laden. Test: Tisch mit untergeordnetem Becher, danach Karte ohne Tisch. Keine Beziehung aus bloßer Nähe erfinden. Keine neuen Aktionen zum Greifen, Öffnen oder Essen.
+
+**G · Bewegung und Blick.** In `agent/livecore.py` die vorhandene Playback-Bahn rein lesend bei `min(now + 0.9, end_t)` abtasten. Aktuellen und zukünftigen XY-Punkt für Blickrichtung verwenden. Bei Abstand unter 0.01 m bisherige Blickrichtung behalten. Nur visuelle Ausrichtung ändern. Niemals Physik, Weg oder Ankunftszeit verändern. Test: identischer Endzustand mit und ohne Blickvorschau, auch bei 90°-Kurve und Pause.
+
+**H · Lernen bei bestehender Reflexion.** Nur bestätigte Ergebnisse aus D verarbeiten. Pro neuem explore-Erfolg +0.01, pro Abbruch −0.01 auf einen gespeicherten explore-Bonus. Nach jedem Ereignis auf [−0.10, +0.10] begrenzen. Start 0. Bonus in B vor Auswahl zum explore-Wert addieren. Letzte verarbeitete Eintrags-ID zusammen mit Bonus speichern. Zweite Reflexion ohne neue Ereignisse ändert nichts. Test: Neustart, dieselbe Erinnerung zweimal lesen → Bonus nur einmal ändern. Keine Erinnerungen löschen.
+
+**Weiterhin offen:** Eigene Stimmungsachsen, echte Fuß-IK, dynamische Hindernisse und ein separater Socket-Dienst brauchen eigene Spezifikationen. Keine davon ist Voraussetzung für A–H.
+
 ## Stand v6.10 (24.12.2026) — Navigation + Chat-Kommandos (Etappen 1–3 umgesetzt)
 - Neu: `agent/navgrid.py` (0,5-m-Raster + A*, Ecken-Regel, nearest), `agent/kommando.py` (Parser: kommen/folgen/warten/stop/wo/gehen_zu + Objektsuche), `worlddata.nav_grid()` + `OBJECTS` aus `objekte.json` (Geometrie, keine Aufgaben), `act.py`-Aktion `geh_zu` (+ `zu_beobachter` delegiert), Aufgaben-Slot + Statuszeilen (`von: system`) in `live.py`, `task_line` im Zustand, `world/build_objekte.py`, `objekte.json` im Kartenpaket + Repo (Creek 4753 Objekte).
 - Prioritäten im Tick: offene Chatfrage (LLM) > Kommando-Aufgabe (Code, `quelle: kommando`) > Plan-Queue > Autopilot > LLM. Befehle kosten **keinen** Modellaufruf; Statuszeilen schreibt der Code („→ Ich komme zu dir (6.0 m).“ → „✓ Bei dir angekommen.“).
 - Tests: 96 pure (inkl. `test_nav_grid.py` A*/Parser/Objekte) + 8 Live-Blender (neuer `test_command_kommen_via_parser`) OK; Flat-Map-Probe: „komm zu mir“ → 2 Schritte (7,2 m), exakt beim Beobachter, dann normaler LLM-Betrieb.
 - Spec: `docs/superpowers/specs/2026-12-24-navigation-chat-design.md`. Offen (später): LLM-Intent-Mini-Schema, gewichteter Autopilot, Memory-Fragen-Tagging.
 
-## Architekturentwurf (24.12.2026) — Pino-inspirierte, weltbewusste Navigation
-**Status: Konzept / noch nicht implementiert.** Dieser Abschnitt hält die Architekturentscheidung aus dem Gespräch fest. Er ist kein Bericht über bereits vorhandene Funktionen und soll vor der Umsetzung gegen den aktuellen Code geprüft werden.
+## Archiv vor v6.10 | Architekturentwurf (24.12.2026) — Pino-inspirierte, weltbewusste Navigation
+**Historisch. Die Angaben zum damaligen Ist-Zustand und die Schritte 1–3 sind durch v6.10 überholt. Für neue Arbeit gilt die KI-Übergabe oben.** Dieser Abschnitt hält die Architekturentscheidung aus dem Gespräch fest. Er ist kein Bericht über bereits vorhandene Funktionen und soll vor der Umsetzung gegen den aktuellen Code geprüft werden.
 
 ### Leitgedanke
 Pinos relevante Architekturidee ist die klare Trennung zwischen Entscheidungsinstanz („Mind“) und Welt („World“): Die Mind formuliert eine Absicht bzw. wählt eine angebotene Möglichkeit; die Welt kennt ihren Zustand, führt die Aktion aus und meldet das Ergebnis zurück. Bedürfnisse und Teile des Autopiloten können deterministisch außerhalb des LLM laufen.
@@ -250,7 +346,7 @@ App (SwiftUI + SceneKit) ─ startet/überwacht/beendet:
 - Token-Sparmodus dauerhaft (caveman-Skill + Memory-Eintrag); Effizienz-Skills installiert: `caveman, i-have-adhd, strategic-compact, context-engineering, writing-for-agents, handoff` (`~/.hermes/skills/efficiency/`).
 - Blender-Aufrufe: immer `--python-exit-code 1`; Builds/Signaturen in `$TMPDIR` (FinderInfo-xattr sonst codesign-Fehler).
 
-## Offene Punkte / nächste Schritte
+## Ältere offene Punkte bis v6 | Vor Übernahme gegen v6.10 prüfen
 0a. v6: App-Bundle mit Creek Village neu bauen + abnehmen (läuft); GameScene.swift-Änderungen (heightmap/bounds, keine Bälle) kompilieren prüfen.
 0b. v6-Beobachtung: Nach Autopilot-Kette (25 Runden) fragt wieder das Modell; prüfen ob 4B genug erkundet (gehen/drehen) statt nur zu ruhen.
 0. v5: App-Bundle nach Pino-Umbau neu bauen + abnehmen; `runs/v4test` von v5-Änderungen belegt (Datei-Name historisch).
