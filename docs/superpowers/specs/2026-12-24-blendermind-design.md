@@ -123,6 +123,7 @@ Getragen: leer · Notizbuch: roter Ball in der Mitte gesehen
 ```
 
 - Raycasts: 5 Strahlen in **0,25 m Höhe** (±60°, ±30°, 0°) gegen alle Kollider, Trefferabstand in Metern (max. 30 m ⇒ „frei"). Begründung: Strahlen auf Augenhöhe (1,6 m) treffen Tisch, Kisten und Bälle nicht; 0,25 m liefert genau die gehrelevanten Hindernisse (Balloberkante 0,30 m wird noch getroffen).
+- Zusätzlich zwei deterministische Sensor-Zeilen, nur mit direkt erfassbaren Zuständen: **„In Greifreichweite: …"** (Bälle ≤ 1,0 m) und — nur für Objekte, die in der Aufgabe vorkommen — **„Im Blickfeld: … (links/Mitte/rechts)"** bzw. „NICHT im Blickfeld: …" mit Aufforderung umzudrehen. Die Blickfeld-Zeile verrät keine Positionen, nur ob das Aufgabenobjekt im Kamerabild (±50°) und unverdeckt zu sehen ist; bei `beschreiben`/`freilauf` entfällt sie (Aufgabe nennt keine Objekte).
 - Es werden **keine Objektkoordinaten** in den Zustand geschrieben; das Bild liefert Semantik („was ist was"), die Raycasts Grobgeometrie („wie weit ist vorne frei").
 - Der Systemprompt erklärt Rolle, Schema, Regeln (deutsch), inkl. Hinweis: nur behaupten, was im Bild/Zustand steht; Entfernungen nur aus dem Zustand.
 

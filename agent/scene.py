@@ -18,8 +18,10 @@ def setup_world_objects(state, world):
         b = world.balls[name]
         o = D[name]
         if b["support"] == "held":
+            # 0,35 m voraus, z=0,95: unterhalb des POV-Bildrands → das Modell hält den
+            # getragenen Ball nicht für einen Ball auf dem Boden (Zustandstext: Getragen).
             a = math.radians(state.yaw)
-            o.location = (state.x + math.sin(a) * 0.5, state.y + math.cos(a) * 0.5, 1.1)
+            o.location = (state.x + math.sin(a) * 0.35, state.y + math.cos(a) * 0.35, 0.95)
         else:
             o.location = (b["x"], b["y"], b["z"])
 

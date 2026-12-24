@@ -86,6 +86,14 @@ class InteraktionTests(unittest.TestCase):
         self.assertTrue(self.w.predicate("ball_auf_tisch"))
         self.assertIn("tisch", r["message"].lower())
 
+    def test_place_table_requested_far_away_fails(self):
+        self._hold("red_ball")
+        s = A.CharState(0.0, -1.5, 0.0)
+        r = A.apply_action(s, self.w, {"aktion": "ablegen", "ziel": "table"})
+        self.assertEqual(self.w.held, "red_ball")
+        self.assertEqual(self.w.balls["red_ball"]["support"], "held")
+        self.assertIn("nicht abgelegt", r["message"].lower())
+
     def test_place_on_grass_keeps_predicate_false(self):
         self._hold("red_ball")
         s = A.CharState(0.0, -1.5, 0.0)
@@ -220,6 +228,27 @@ class ZustandstextTests(unittest.TestCase):
         txt = O.build_state_text(A.CharState(), w, "T", 2, 40, {"message": "b"}, ["a: 1.2 m", "b: 0.0 m"], "nb")
         self.assertIn("Getragen: roter Ball", txt)
         self.assertIn("b: 0.0 m", txt)
+
+    def test_goal_objects_line(self):
+        w = W.World()
+        s = A.CharState()
+        task = "Finde den roten Ball und lege ihn auf den Tisch."
+        line = O.goal_objects_line(s, w, task)
+        self.assertIn("Im Blickfeld:", line)
+        self.assertIn("roter Ball (Mitte)", line)
+        self.assertIn("Tisch (rechts)", line)
+        # nach Umdrehen (Blick nach Süden) ist nichts mehr im Blickfeld
+        s.yaw = 180.0
+        line2 = O.goal_objects_line(s, w, task)
+        self.assertIn("NICHT im Blickfeld:", line2)
+        self.assertNotIn("Im Blickfeld: roter", line2)
+        # getragener Ball wird nicht als "nicht im Blickfeld" gemeldet
+        w.held = "red_ball"
+        w.balls["red_ball"]["support"] = "held"
+        line3 = O.goal_objects_line(A.CharState(), w, task)
+        self.assertNotIn("roter Ball", line3)
+        # Aufgaben ohne Objektnamen (beschreiben, freilauf) bekommen keine Zeile
+        self.assertIsNone(O.goal_objects_line(s, w, "Schau dich um und beschreibe, was du siehst."))
 
     def test_state_text_reach_and_obstacle_warning(self):
         w = W.World()

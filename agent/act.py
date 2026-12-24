@@ -74,7 +74,7 @@ def _grab(state, world, ziel):
     return {"moved_m": 0.0, "collided": False, "message": f"{W.DISPLAY_NAMES[best]} gegriffen."}
 
 
-def _place(state, world):
+def _place(state, world, ziel=None):
     if not world.held:
         return {"moved_m": 0.0, "collided": False, "message": "Du hältst nichts zum Ablegen."}
     name = world.held
@@ -82,6 +82,10 @@ def _place(state, world):
     dx, dy = _fwd(state.yaw)
     px, py = state.x + dx * W.PLACE_DIST, state.y + dy * W.PLACE_DIST
     on_table = W.TABLE_TOP["x"][0] <= px <= W.TABLE_TOP["x"][1] and W.TABLE_TOP["y"][0] <= py <= W.TABLE_TOP["y"][1]
+    if ziel == "table" and not on_table:
+        return {"moved_m": 0.0, "collided": False,
+                "message": ("Nicht abgelegt: Der Tisch ist nicht direkt vor dir. Du legst nur 0,6 m voraus ab — "
+                            "stell dich 0,6 m vor den Tisch (er muss im Bild vor dir sein) und wähle dann ablegen.")}
     if on_table:
         ball.update(x=px, y=py, z=W.TABLE_TOP["z"] + W.BALL_RADIUS, support="table")
         world.held = None
@@ -123,7 +127,7 @@ def apply_action(state, world, action):
     if akt == "greifen":
         return _grab(state, world, ziel)
     if akt == "ablegen":
-        return _place(state, world)
+        return _place(state, world, ziel)
     if akt == "oeffnen":
         return _open_door(state, world)
     return {"moved_m": 0.0, "collided": False, "message": "gewartet."}

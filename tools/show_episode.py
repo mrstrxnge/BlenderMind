@@ -1,9 +1,13 @@
 import json, sys, os
 
 def show(d):
-    m = json.load(open(os.path.join(d, "meta.json")))
-    print("META", {k: m.get(k) for k in ("success", "ticks", "latency_p50", "latency_p90", "moved_total",
-                                        "collided_ticks", "coverage", "described_objects", "held")})
+    mpath = os.path.join(d, "meta.json")
+    if os.path.exists(mpath):
+        m = json.load(open(mpath))
+        print("META", {k: m.get(k) for k in ("success", "ticks", "latency_p50", "latency_p90", "moved_total",
+                                            "collided_ticks", "coverage", "described_objects", "held")})
+    else:
+        print("META: läuft noch")
     for line in open(os.path.join(d, "log.jsonl")):
         r = json.loads(line)
         a = r["action"]

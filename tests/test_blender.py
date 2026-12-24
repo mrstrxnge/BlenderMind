@@ -50,9 +50,9 @@ class SceneTests(unittest.TestCase):
         self.world.balls["red_ball"]["support"] = "held"
         S.setup_world_objects(self.state, self.world)
         loc = bpy.data.objects["red_ball"].location
-        self.assertAlmostEqual(loc.x, 1.5, places=3)   # 0,5 m nach Osten
+        self.assertAlmostEqual(loc.x, 1.35, places=3)   # 0,35 m nach Osten, außerhalb des POV-Bildrands
         self.assertAlmostEqual(loc.y, 2.0, places=3)
-        self.assertAlmostEqual(loc.z, 1.1, places=3)
+        self.assertAlmostEqual(loc.z, 0.95, places=3)
 
     def test_door_rotation_follows_state(self):
         S.setup_world_objects(self.state, self.world)

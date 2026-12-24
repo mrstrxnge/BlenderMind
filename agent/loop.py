@@ -101,8 +101,7 @@ def main(argv):
                 circle = max(xs) - min(xs) < 0.6 and max(ys) - min(ys) < 0.6
             if repeat:
                 hint = ("Hinweis: Du wiederholst seit 3 Ticks dieselbe Aktion ohne Erfolg. "
-                        "Wähle JETZT etwas anderes: greifen (wenn in Greifreichweite), ablegen, "
-                        "oder gehen/ drehen mit einer ANDEREN Richtung.")
+                        "Wechsle die Aktion oder die Richtung (z. B. drehen ±90 und umschauen).")
             elif last_collided:
                 hint = "Hinweis: Vor dir ist ein Hindernis. Wechsle die Richtung (rückwärts 180 oder seitlich ±90) — nicht nochmal geradeaus."
             elif circle:

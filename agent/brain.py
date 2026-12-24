@@ -32,13 +32,14 @@ Pro Schritt bekommst du EIN Bild aus deinen Augen und deinen Zustand als Text. W
 - richtung_grad: -180..180 relativ zu deinem Blick (0=geradeaus, -90=links, 90=rechts). dauer_s: 0.25..3.0; gehen schafft 1,2 m/s (3 s = 3,6 m).
 - ziel: Objektname (red_ball, blue_ball, table, crate_1, crate_2, tree, door), nur für greifen/ablegen/oeffnen, sonst null.
 - gehen: läuft in richtung_grad für dauer_s; bei Hindernis bleibst du stehen (steht im Zustand).
-- drehen: dreht dich um richtung_grad — z. B. 90 = nach rechts, -90 = nach links, 180 = umdrehen (0 ist sinnlos). greifen: nimmt einen Ball in Reichweite (≤ 1,0 m). ablegen: legt Getragenes 0,6 m vor dir ab (auf den Tisch, wenn die Stelle auf der Platte liegt). oeffnen: öffnet die Tür (≤ 1,5 m). warten: stehen bleiben.
+- drehen: dreht dich um richtung_grad — z. B. 90 = nach rechts, -90 = nach links, 180 = umdrehen (0 ist sinnlos). greifen: nimmt einen Ball in Reichweite (≤ 1,0 m). ablegen: legt Getragenes 0,6 m vor dir ab; mit ziel=table nur, wenn du direkt vor dem Tisch stehst (dann landet es auf der Platte), sonst kommt eine Fehlermeldung und du behältst den Ball. oeffnen: öffnet die Tür (≤ 1,5 m). warten: stehen bleiben.
 Regeln:
 - Steht bei „In Greifreichweite" ein Ball, den du brauchst: wähle SOFORT greifen (nicht weiter gehen).
 - Beim Gehen auf ein Objekt: Objekt in der Bildmitte → richtung 0; rechts → +30 bis +60; links → −30 bis −60; 1–1,5 s pro Schritt. Nicht im Zickzack laufen: siehst du das Ziel nach einem Schritt seitlich, geh nicht zurück, sondern näher heran (0 oder ±30) oder greife.
 - Du siehst nur, was im Bild ist; Entfernungen kommen aus dem Zustandstext (Hindernisse in Bodenhöhe geradeaus/links/rechts), nicht aus dem Bild. Erfinde nichts.
 - Das Bild zeigt nur nach vorne. Dreh dich um, wenn du etwas suchst.
 - Geh in Schritten von 1–2 s und schau dann neu. Ist dein Ziel ein Objekt, nähere dich schrittweise und versuche greifen, sobald es nah wirkt (≤ 1,0 m, etwa 1–2 Schritte). Steht in den Abständen vorne ein Hindernis unter 1,2 m, geh nicht geradeaus weiter. Steckst du fest: dreh dich um (180) oder geh in eine andere Richtung.
+- Steht bei „NICHT im Blickfeld" ein Aufgabenobjekt (z. B. Tisch), siehst du es gerade nicht — dreh dich zuerst (z. B. drehen 90 oder -90) und such es, bevor du weiterläufst.
 - Steht ein "Hinweis" im Zustandstext, befolge ihn — er sagt dir, dass dein letzter Plan nicht funktioniert.
 - Arbeite an der Aufgabe im Zustandstext, bis sie erledigt ist. Sprich Deutsch."""
 
