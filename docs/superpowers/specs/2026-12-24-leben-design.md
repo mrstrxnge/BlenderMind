@@ -1,6 +1,7 @@
 # BlenderMind v2 — „Leben" Design-Spec
 
 Datum: 2026-12-24 · Status: zur Prüfung · ersetzt den Aufgaben-Betrieb aus v1
+**Fassung 2:** Der Beobachter sieht die Welt in einem eigenen Game-Fenster der App (SceneKit); Blender läuft headless als Simulation und Auge.
 Grundlage: `2026-12-24-blendermind-design.md` (v1). **Welt, Geometrie, Aktionen, Kamera,
 Schema-Basis, App-Hülle und Bundling aus v1 gelten weiter**, soweit diese Spec nichts anderes sagt.
 
@@ -20,45 +21,30 @@ Selbstbild, Chatverlauf.
 
 | | |
 |---|---|
-| **Bleibt** | Hof (`world.blend`, `worlddata`, `geometry`), Aktionsausführung (`act`: gehen/drehen/greifen/ablegen/oeffnen/warten), Auge 448×336 @104° EEVEE, Zustandstext-Bausteine (Raycasts, Greifreichweite, Notizbuch), `Brain` (JSON-Schema, Validierung, llama-server-Client), Hinweise (Hindernis/Wiederholung/Kreis), App-Hülle (Start/Stopp = alles zu), Bundling/DMG |
-| **Ändert** | Schleife: Blender **GUI** statt headless; Aktionen laufen **in Echtzeit** ab (Timer, 30 Hz); **kein Tick-Limit**; LLM-Aufruf im Worker-Thread; neues Schema-Feld `merk`; App-UI wird Lebens-Panel + Chat; Zustand wird dauerhaft gespeichert und wiederhergestellt; Stop/Pause per Steuerdatei statt Signal |
+| **Bleibt** | Hof (`world.blend`, `worlddata`, `geometry`), Aktionsausführung (`act`: gehen/drehen/greifen/ablegen/oeffnen/warten), Auge 448×336 @104° EEVEE, Zustandstext-Bausteine (Raycasts, Greifreichweite, Notizbuch), `Brain` (JSON-Schema, Validierung, llama-server-Client), Hinweise (Hindernis/Wiederholung/Kreis), App-Hülle (Start/Stopp = alles zu), Bundling/DMG, POV-Bild in der App |
+| **Ändert** | Schleife: Blender bleibt **headless**, aber eine wall-clock-Schleife (~30 Hz) spielt Aktionen **in Echtzeit** ab; **kein Tick-Limit**; LLM-Aufruf im Worker-Thread; neues Schema-Feld `merk`; App-Fenster wird zum **SceneKit-Game-Fenster** mit HUD (Selbst, Chat, Denk-Zeile); Zustand wird dauerhaft gespeichert und wiederhergestellt; Stop/Pause per Steuerdatei statt Signal |
 | **Entfällt** | Aufgabenauswahl in der App, Aufgaben-Prädikate als Betriebsmodus, Benchmark-Abnahme v1. `tasks.json` bleibt nur als Test-Fixture für Scripted-Tests |
 
-## 3. Architektur (Kernmechanik in einer 6-s-Probe bestätigt)
+## 3. Architektur (Kernmechanik)
 
-**Ein Blender-Prozess im GUI-Modus** = Welt + Beobachteransicht.
+**Blender läuft headless als Simulation + Auge. Die Weltansicht ist ein eigenes Game-Fenster in der App (SceneKit) — Blender-UI sieht der Beobachter nie.**
 
 ```
-App (SwiftUI)                                   Blender GUI (ein Prozess)
- ─ startet/überwacht/beendet ── llama-server     └─ world.blend sichtbar im EEVEE-Viewport (~60 fps)
- ─ schreibt chat_in.jsonl / CONTROL                 ├─ live.py: bpy.app.timers @30 Hz
- ─ pollt runs/<id>/, mind/  ◄── Dateien ──          │    bewegt Charakter entlang der laufenden Aktion
-                                                    │    schreibt world.json (alle ~0,25 s)
-                                                    ├─ Worker-Thread: Brain.decide (HTTP, blockiert nur sich)
-                                                    └─ Main: POV-Render (bpy.ops.render, ~0,11–0,23 s)
+App (SwiftUI + SceneKit)                        Blender -b (ein Prozess, kein Fenster)
+ ├─ Game-Fenster: SCNView, 60 fps  ◄── live.json (10 Hz)   ├─ live.py: Echtzeit-Schleife (wall clock, ~30 Hz)
+ │   freie Maus-Kamera (allowsCameraControl)                │    Aktion über ihre Dauer abspielen
+ ├─ HUD: Selbst, Langeweile, Chat, Denk-Zeile               │    Live-Zustand für die App schreiben
+ ├─ startet/überwacht/beendet ── llama-server (Kind)        │    CONTROL / chat_in.jsonl lesen
+ └─ schreibt chat_in.jsonl / CONTROL            ────────►   ├─ Worker-Thread: Brain.decide (HTTP)
+                                                             └─ Main: POV-Render 448×336 (0,07 s) → Tick-Abschluss
 ```
 
-- Start: `Blender world.blend -P agent/live.py -- --server URL --mind-dir DIR --run-dir DIR`
-  (GUI, mit `--headless` für Tests stattdessen `-b`).
-- **Timer (Main-Thread, Intervall 0,016–0,033 s):** Interpoliert die laufende Aktion: Position
-  und Blick entlang der Bahn (`act` rechnet die Bahn vor: Endpunkt/Kollision, Zwischenpunkte per
-  Fortschritt), setzt Bälle/Tür (`scene.setup_world_objects` mit Zwischenzustand), schreibt
-  `world.json` alle ~0,25 s, liest `CONTROL`/`chat_in.jsonl` (nur bei Änderung), startet fällige Ticks.
-- **Entscheidungs-Takt:** Ein Tick beginnt, sobald (a) die letzte Aktion abgelaufen ist und
-  (b) mindestens `min_tick_s = 1.0` seit dem letzten Tick-Start vergangen ist und (c) kein Tick
-  in Arbeit ist und (d) `pause` nicht gesetzt ist. Ablauf eines Ticks: POV rendern → Zustandstext
-  bauen → Worker-Thread startet `Brain.decide` (Bild + Text) → Timer läuft weiter (Charakter
-  steht/geht) → Ergebnis kommt per `queue.Queue` → validieren (`brain.validate_action`) →
-  Aktion als Bahn mit Dauer an die Echtzeit-Wiedergabe übergeben → Log/Memory/Auto-Erlebnisse →
-  Langeweile aktualisieren → `world.json` schreiben → (alle 15 Ticks) Reflexion anstoßen.
-- **Während das Modell denkt** (2–6 s) bewegt sich der Charakter mit der laufenden Aktion weiter
-  oder steht; die Weltansicht friert nie ein.
-- **Kontrolle per Datei** `<run>/CONTROL` (eine Zeile): `pause`, `resume`, `stop`. `stop` löst
-  Reflexion + Speichern aus, beendet dann Blender sauber (`wm.quit_blender()`). Die App schickt
-  bei Stopp/⌘Q `stop`, wartet bis 8 s, danach SIGTERM/SIGKILL (wie v1).
-- **Probe (M4 Pro, 24.12.2026):** Timer-Median 46 ms (max 240 ms inkl. Render), POV-Render im
-  GUI Median 0,113 s / max 0,229 s, genau 1 Fenster (kein Render-Popup). 30-Hz-Ziel per
-  0,016-s-Intervall möglich; die 0,11–0,23 s POV-Pause ist der einzige kurze Hänger, 1× pro Tick.
+- **Blender headless** (`blender -b world.blend -P agent/live.py -- --server URL --mind-dir DIR --run-dir DIR`): eine wall-clock-Schleife (~30 Hz). Sie spielt die laufende Aktion aus (Startzeit + Bahn; `act.compute_path` rechnet Endpunkt/Kollision/Zwischenpunkte vor), setzt Charakter/Blick/Bälle/Tür sichtbar (`scene.setup_world_objects` mit Zwischenzustand), schreibt **`live.json`** alle ~0,1 s, liest `CONTROL` und `chat_in.jsonl` (nur bei Änderung) und stößt fällige Ticks an.
+- **Game-Fenster (App):** eine SceneKit-Szene, prozedural aus `Resources/world/layout.json` gebaut (Export aus `worlddata.py` — gleiche Maße und Farben wie `world.blend`): Boden, vier Wände + Kammer, Tür, Tisch, zwei Kisten, Baum, Bälle, Charakter (Kapsel + Kopf + zwei Augen). Himmelblau, eine gerichtete Sonne mit Schatten + Ambient. Koordinaten: Blender `(x, y, z)` → SceneKit `(x, z, −y)`; Blick `eulerAngles.y = −yaw`. Der Beobachter schwenkt mit Maus/Trackpad frei (Orbit, Zoom, Pan via `SCNView.allowsCameraControl = true`), Startansicht = Übersicht von Süden auf den Hof. Die App liest `live.json` (Timer 10 Hz) und setzt Charakter/Bälle/Tür mit 0,1-s-Überblendung (`SCNTransaction`) → 60-fps-Bild, kein Hänger.
+- **Entscheidungs-Takt:** Ein Tick beginnt, wenn (a) die letzte Aktion abgelaufen ist, (b) ≥ `min_tick_s = 1.0` seit dem letzten Tick-Start vergangen ist, (c) kein Tick in Arbeit/kein Ergebnis offen ist, (d) nicht `pause` gilt. Ablauf: POV rendern (448×336, EEVEE, ~0,07 s) → Zustandstext bauen → Worker-Thread startet `Brain.decide` → die Schleife läuft weiter (Charakter bewegt sich) → Ergebnis via `queue.Queue` → validieren → neue Bahn mit Dauer an die Wiedergabe → Log/Memory/Auto-Erlebnisse → Langeweile → (alle 15 Ticks) Reflexion.
+- **Kontrolle per Datei** `<run>/CONTROL` (eine Zeile): `pause`, `resume`, `stop`. `stop` → Reflexion + Speichern + Schleife beendet Blender sauber (Exit 0). Die App schickt bei Stopp/⌘Q `stop`, wartet bis 8 s, danach SIGTERM→SIGKILL wie v1.
+- **Warum zwei Renderer:** Der EEVEE-Headless-Render (0,07 s) ist das Auge des Wesens und darf nie im Beobachterbild hängen. Die Beobachteransicht braucht 60 fps und eine freie Kamera — SceneKit ist in macOS eingebaut (keine Abhängigkeit) und dafür ~200 Zeilen Code. Weltwahrheit bleiben die `worlddata`-Konstanten: `world.blend` (Auge), `layout.json` (Game-Fenster) und die Logik entstehen alle daraus; ein Test prüft den Export.
+- **`live.json`** (von `live.py` ~10×/s geschrieben): `{"tick":128,"x":…,"y":…,"yaw":…,"balls":{"red_ball":{"x":…,"y":…,"z":…,"support":"ground|table|held"}},"held":null,"door_open":false,"boredom":62,"aktion":"gehen","aktion_ende":1735062000.5}` — alles, was die Szene zum Zeichnen braucht.
 
 ## 4. Zustandstext (Leben-Modus)
 
@@ -191,23 +177,20 @@ magst, such es auf; wenn du dich langweilst, such Neues"); Chat-Regeln; alle v1-
 Entfernung, Reichweite, `greifen`/`ablegen`, Hindernis- und Wiederholungs-Hinweise bleiben.
 Kein `Aufgabe:`-Feld mehr; der Spruch „Arbeite an der Aufgabe…" entfällt.
 
-## 9. App (SwiftUI) — Änderungen
+## 9. App (SwiftUI + SceneKit) — ein Fenster, Game-Look
 
-- Fenster „BlenderMind": **Links** POV-Bild (so oft wie der Tick es liefert) + Statuszeile
-  (Modell, Tick, Latenz) + **Langeweile-Balken** (aus `log.jsonl`/`world.json`) + **Selbst-Panel**
-  (Eigenschaften, mag, mag nicht, Interessen, Vorhaben, selbstbild; aus `self.json`). **Rechts**
-  oben **Chat** (Verlauf + Eingabefeld + Senden), darunter der **Denk-Log** (wie v1).
-  **Unten:** Start/Stopp · Pause/Weiter · „Weltansicht zeigen" (holt das Blender-Fenster nach
-  vorn) · „Neu beginnen" (Rückfrage) · Modell-Picker (8b/4b, soweit gebündelt) · Status.
-- Start wie v1, aber Blender **ohne `-b`**, mit `-P agent/live.py` und `--mind-dir`; App legt
-  `mind/` an, falls nicht vorhanden; `run-dir` = `runs/<ts>-leben` (Logs/Frames je Sitzung).
-- Pause/Weiter schreiben `CONTROL` (`pause`/`resume`). Stopp/⌘Q: `stop` schreiben, bis 8 s auf
-  Blender-Ende warten (er speichert + reflektiert), danach SIGTERM→SIGKILL wie v1; Serverende wie v1.
-- **Server-Watchdog (neu):** stirbt `llama-server` unerwartet, startet die App ihn neu
-  (max. 3× in Folge, 2 s Abstand) und vermerkt es in `server.log`/Statuszeile; `live.py` wartet
-  bei HTTP-Fehlern bis 20 s auf `/health` und setzt den Tick fort (kein Absturz der Episode).
-- Chat senden: Zeile an `chat_in.jsonl`; Chat-Verlauf zeigt sofort die eigene Nachricht (grau),
-  die Antwort erscheint, wenn `chat.jsonl` sie enthält.
+- **Ein Fenster** „BlenderMind" ist die 3D-Ansicht (`SCNView`, `allowsCameraControl = true`) — der Hof, der Charakter, freie Maus-Kamera. Kein Blender-Fenster, kein Blender-UI.
+- **Schlanke Overlays** über der Szene (ein-/ausklappbar, klein gehalten):
+  - oben links **Selbst-Panel**: Langeweile-Balken (0–100), Eigenschaften, mag / mag nicht, Interessen, Vorhaben, Selbstbild, kleines POV-Bild (120 px, das, was der Charakter gerade sieht);
+  - unten links die **letzte Denk-Zeile** (`💭 …`) und die letzte Aktion;
+  - rechts das **Chat-Panel**: Verlauf (lädt aus `chat.jsonl`), Eingabefeld, Senden;
+  - unten eine schmale Leiste: **Start/Stopp · Pause/Weiter · Neu beginnen (mit Rückfrage) · Modell-Picker (8b/4b, soweit gebündelt) · Status** (Modell, Tick, Latenz, fps).
+- **Start:** wie v1, aber Blender **headless** (`-b … -P agent/live.py -- --server … --mind-dir … --run-dir …`); `mind-dir` = `~/Library/Application Support/BlenderMind/mind`, `run-dir` = `runs/<ts>-leben`. Die Szene wird beim Start aus `layout.json` gebaut (einmal).
+- **Szene ↔ Zustand:** 10-Hz-Timer liest `live.json`; Charakter (Position + Blick), Bälle (Boden/Tisch/in der Hand 0,35 m voraus, z = 0,95 wie in Blender), Tür (offen = −90° um das Scharnier bei x = −0,6, y = −12; Blender-Rotation +90° ⇒ SceneKit-Winkel −90°) werden per `SCNTransaction` (0,1 s) gesetzt.
+- **Pause/Weiter** schreiben `CONTROL` (`pause`/`resume`). **Stopp/⌘Q:** `stop` schreiben, bis 8 s auf Blender-Ende warten (er reflektiert + speichert), danach SIGTERM→SIGKILL; llama-server beenden wie v1.
+- **Server-Watchdog:** stirbt `llama-server` unerwartet, startet die App ihn neu (max. 3× in Folge, 2 s Abstand) und vermerkt es in `server.log`/Statuszeile; `live.py` wartet bei HTTP-Fehlern bis 20 s auf `/health` und macht dann mit dem nächsten Tick weiter (Episode läuft nicht ab).
+- **Chat senden:** Zeile an `chat_in.jsonl`; die eigene Nachricht erscheint sofort im Verlauf (grau), die Antwort, sobald `chat.jsonl` sie enthält (Timer 0,5 s).
+- Kein Aufgaben-Picker, kein „Weltansicht"-Knopf, keine Max-Ticks mehr.
 
 ## 10. Tests (headless, ohne echtes LLM)
 
@@ -227,13 +210,10 @@ Kein `Aufgabe:`-Feld mehr; der Spruch „Arbeite an der Aufgabe…" entfällt.
   Prozess beendet sich nach `--test-ticks 4`. **Restart-Test:** zweiter Lauf mit demselben
   `--mind-dir` setzt bei Tick 5 fort und an der gespeicherten Position; Chat-Nachricht in
   `chat_in.jsonl` vor Start → Zustandstext des ersten Ticks enthält „Beobachter sagt".
-- **GUI-Probe (`tools/probe_gui.py`, manuell):** Timer-Median ≤ 60 ms, POV-Render ≤ 0,3 s — schon
-  gelaufen (Werte §3), bleibt als Werkzeug.
+- **Layout-Export (`tests/test_layout.py`):** `layout.json` (aus `worlddata.py` erzeugt) enthält genau Boden, 4 Wände + Kammer, Tür, Tisch, 2 Kisten, Baum, 2 Bälle, Charakter mit den Werten aus `worlddata` (Namen, Positionen, Maße) — das Game-Fenster baut dieselbe Welt wie `world.blend`.
 - **Abnahme v2 (alle Punkte):**
-  1. Doppelklick auf `/Applications/BlenderMind.app`: App + Blender-Fenster mit Hof, erster Tick
-     ≤ 60 s, Charakter bewegt sich sichtbar; Maus-Orbit im Viewport funktioniert (Stichprobe).
-  2. Flüssigkeit (aus `live_log.jsonl`): Timer-Median ≤ 60 ms in einem 30-s-Fenster; POV-Render
-     ≤ 0,3 s, 1× pro Tick.
+  1. Doppelklick auf `/Applications/BlenderMind.app`: **ein** App-Fenster mit der 3D-Ansicht des Hofs (kein Blender-Fenster), erster Tick ≤ 60 s, Charakter sichtbar in Bewegung; Maus-Orbit/Zoom/Pan funktioniert (Stichprobe).
+  2. Flüssigkeit: SCNView-Zähler (`showsStatistics`) ≥ 50 fps in der Stichprobe; Alter von `live.json` ≤ 0,3 s über 30 s; POV-Render ≤ 0,3 s/Tick (`live_log.jsonl`).
   3. Autonomie, 20 Ticks ohne Chat: keine 3× dieselbe (aktion, richtung) hintereinander;
      Langeweile im Log steigt und sinkt mindestens einmal; ≥ 1 `erkenntnis` aus `merk`;
      ≥ 5 verschiedene Aktionen über die 20 Ticks.
@@ -247,7 +227,7 @@ Kein `Aufgabe:`-Feld mehr; der Spruch „Arbeite an der Aufgabe…" entfällt.
   7. Endlos: ≥ 60 Ticks in einem Lauf ohne Absturz; harter Kill (SIGKILL) → Neustart verliert
      höchstens den laufenden Tick.
   8. Beenden: ⌘Q → `stop` → Zustand gespeichert → `pgrep -fl "BlenderMind|llama-server|Blender.app"`
-     leer, 3× reproduziert.
+     leer, 3× reproduziert (Blender läuft headless, es gibt kein Blender-Fenster).
   9. DMG: `BlenderMind-8b.dmg` gebaut, App in `/Applications` ad-hoc signiert und startet;
      „Neu beginnen" archiviert `mind/`.
 
@@ -255,25 +235,17 @@ Kein `Aufgabe:`-Feld mehr; der Spruch „Arbeite an der Aufgabe…" entfällt.
 
 | M | Inhalt |
 |---|---|
-| M1 | `mind.py` (Store,merge,retrieve, Langeweile) + Tests |
-| M2 | `live.py` (GUI-Timer, Echtzeit-`Playback`, Worker-Thread, POV, `world.json`, CONTROL, headless + Fake-Brain) + Tests |
+| M1 | `mind.py` (Store, merge, retrieve, Langeweile) + Tests |
+| M2 | `live.py` (headless: wall-clock-Schleife, `Playback`, Worker-Thread, POV, `live.json`, CONTROL, `--fake-brain`, `--test-ticks`) + `layout.json`-Export + Tests |
 | M3 | Chat-Flow, Reflexion, Schema/Prompt/Zustandstext v2 |
-| M4 | App-Umbau (Selbst-Panel, Chat, Pause, Neu beginnen, Blender-GUI, CONTROL, Server-Watchdog) |
+| M4 | App-Umbau: SceneKit-Game-Fenster + HUD (Selbst, Chat, Denk-Zeile, Leiste), Pause, Neu beginnen, CONTROL, Server-Watchdog |
 | M5 | Bundling/DMG, Abnahme v2, README |
 
 ## 12. Risiken
 
-- **Eigeninitiative eines 8B-Modells** ist begrenzt (pendeln, wiederholen): Hebel sind Langeweile-Zeile,
-  Selbst-Vorhaben, Erinnerungen, `merk`, v1-Hinweise; keine Garantie auf „Entdeckergeist".
-  Abnahme prüft nur, dass Verhalten vielfältig genug und Langeweile wirksam sichtbar ist.
-- **llama-server-Absturz** (im v1-Benchmark einmal passiert): App-Watchdog startet neu; `live.py`
-  wartet bis 20 s auf `/health` und überspringt den Tick, statt abzubrechen.
-- **GUI-Hänger durch POV-Render** (0,11–0,23 s, 1×/Tick): nur bei der Wiedergabe des Charakters
-  sichtbar; alternative Verkleinerung (336×252) bleibt offen, wenn es stört.
-- **Blender-Fenster ist editierbar:** Der Beobachter kann versehentlich Objekte verschieben.
-  Kollision/Logik hängen an `worlddata`-Konstanten, nicht an der Szene — die Simulation bleibt
-  korrekt; README sagt „nicht speichern".
-- **Kontext:** Bild ~400 Tok + Zustand/Selbst/Erinnerungen ~450 Tok → ~900–1200 Prompt-Tok, passt
-  in `-c 8192`. `merk` + Chat wachsen nur im Store, nicht im Kontext (Retrieval kappt).
-- **„Bewusstsein":** wird hier als persistenter Selbst- und Gedächtniszustand verstanden, der das
-  Verhalten prägt — mehr behauptet die Spec nicht.
+- **Eigeninitiative eines 8B-Modells** ist begrenzt (pendeln, wiederholen): Hebel sind Langeweile-Zeile, Selbst-Vorhaben, Erinnerungen, `merk`, v1-Hinweise; keine Garantie auf „Entdeckergeist". Abnahme prüft nur, dass Verhalten vielfältig genug und Langeweile wirksam sichtbar ist.
+- **llama-server-Absturz** (im v1-Benchmark einmal passiert): App-Watchdog startet neu; `live.py` wartet bis 20 s auf `/health` und überspringt den Tick, statt abzubrechen.
+- **Zwei Renderer** (Blender-EEVEE fürs Auge, SceneKit für den Beobachter) sehen leicht unterschiedlich aus (Licht, Farben): beide bauen auf denselben `worlddata`-Werten auf, müssen aber nicht pixelgleich sein. `world.blend` wird fürs Auge weiterverwendet; `layout.json` wird per Skript aus `worlddata` erzeugt (Test prüft die Objektliste).
+- **SceneKit-Kamera:** `allowsCameraControl` = Standard-Orbit/Zoom/Pan (kein WASD-Fliegen). Fürs Zuschauen reicht das; WASD wäre eine spätere Erweiterung.
+- **Kontext:** Bild ~400 Tok + Zustand/Selbst/Erinnerungen ~450 Tok → ~900–1200 Prompt-Tok, passt in `-c 8192`. `merk` + Chat wachsen nur im Store, nicht im Kontext (Retrieval kappt).
+- **„Bewusstsein":** wird hier als persistenter Selbst- und Gedächtniszustand verstanden, der das Verhalten prägt — mehr behauptet die Spec nicht.
