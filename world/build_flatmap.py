@@ -87,6 +87,13 @@ if w and w.use_nodes:
         bg.inputs[0].default_value = (0.55, 0.72, 0.95, 1.0)
         bg.inputs[1].default_value = 1.0
 
+# Große Karten: Raster automatisch gröber halten (max ~420 Zellen pro Achse, sonst zu groß)
+_longest = max(X1 - X0, Y1 - Y0)
+if _longest / STEP > 420:
+    STEP = math.ceil(_longest / 420.0 * 2) / 2.0
+    SLOPE_MAX = SLOPE_MAX * STEP / 0.5
+    log("STEP", STEP, "fuer Karte", _longest, "m")
+
 # ---------------------------------------------------------------- 2) Physik (ganze Karte, 0,5 m)
 gw, gh = int(round((X1 - X0) / STEP)), int(round((Y1 - Y0) / STEP))
 hz = [[None] * gw for _ in range(gh)]
@@ -221,7 +228,7 @@ for _o in [ground] + obstacles:
         continue
     _dx, _dy, _dz = _b[1] - _b[0], _b[3] - _b[2], _b[5] - _b[4]
     _r = max(_dx, _dy) / 2.0
-    if max(_r, _dz) < 0.25:
+    if max(_r, _dz) < 0.08:      # auch kleine Requisiten (z. B. Katze 0,2 m) als Namen aufnehmen
         continue
     _nm = re.sub(r"\.\d+$", "", _o.name)
     _exported[_o] = len(_obj_items)

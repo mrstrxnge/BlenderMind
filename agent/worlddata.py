@@ -44,9 +44,14 @@ def nav_grid():
     if _NAV is None:
         from . import geometry as G
         from . import navgrid as NG
+        import math as _m
         cols = all_colliders()
+        # 0,5-m-Raster; sehr große Karten automatisch gröber (max ~420 Zellen/Achse)
+        _longest = max(BOUNDS[1] - BOUNDS[0], BOUNDS[3] - BOUNDS[2])
+        _step = 0.5 if _longest / 0.5 <= 420 else _m.ceil(_longest / 420.0 * 2) / 2.0
         _NAV = NG.build_grid(BOUNDS, cols, in_bounds, G.circle_blocked, CHAR_RADIUS + 0.02,
-                             height_at_fn=height_at if _HEIGHTMAP else None, step=0.5)
+                             height_at_fn=height_at if _HEIGHTMAP else None, step=_step,
+                             max_slope=0.55 * _step / 0.5)
     return _NAV
 
 NAME = CITY.get("name", "Creek Village")
