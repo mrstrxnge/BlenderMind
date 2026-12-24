@@ -101,9 +101,15 @@ def tick_due(now, playback_done, inflight, last_tick_start, min_tick_s, paused, 
 class ChatGate:
     """Offene Beobachter-Nachrichten ↔ Antworten des Wesens."""
 
+    GENERIC = {"hallo", "hi", "hey", "moin", "servus", "hallo!", "hi!",
+               "hallo, wie geht es dir?", "hallo wie geht es dir?", "wie geht es dir?",
+               "hallo! wie geht es dir?", "hallo, wie geht's?", "hallo wie geht's?"}
+
     def __init__(self):
         self.pending = []
         self.force = False
+        self.tries = 0
+        self.last_answers = []
 
     def receive(self, texts, mind, tick):
         got = [t for t in (texts or []) if isinstance(t, str) and t.strip()]
@@ -114,17 +120,42 @@ class ChatGate:
             mind.add_memory("gespraech", "Beobachter: " + text, tick)
         if got:
             self.force = True
+            self.tries = 0
 
     def state_lines(self):
-        return [f"Beobachter sagt: „{t}“" for t in self.pending[:3]]
+        lines = [f"Beobachter sagt: „{t}“" for t in self.pending[:3]]
+        if lines:
+            last = self.pending[-1].replace("„", "").replace("“", "").replace("\n", " ")[:160]
+            lines.append(
+                f"AUFGABE JETZT: Der Beobachter hat dir geschrieben: „{last}“. "
+                "Setze `sagen` = deine direkte, inhaltliche Antwort darauf (1–2 kurze Sätze, Deutsch). "
+                "Kein Smalltalk wie „Hallo, wie geht es dir?“, wiederhole nicht, was du schon gesagt hast.")
+            if self.tries > 0:
+                lines.append("WICHTIG: Deine letzte Antwort war keine echte Antwort auf die Nachricht — "
+                             "antworte jetzt KONKRET auf das, was der Beobachter gefragt hat.")
+        return lines
+
+    @staticmethod
+    def _norm(text):
+        """Kleinschreibung, Satzzeichen/Striche weg, Leerraum normalisieren (für Floskel-/Wiederholungsvergleich)."""
+        t = "".join(c if (c.isalnum() or c.isspace()) else " " for c in text.lower())
+        return " ".join(t.split())
 
     def answer_with(self, sagen, tick, mind):
-        """Wenn eine Nachricht offen ist und das Wesen spricht: ablegen und für beantwortet erklären."""
+        """Wenn eine Nachricht offen ist und das Wesen spricht: ablegen und für beantwortet erklären.
+        Reine Grüße oder Wiederholungen der letzten Antworten gelten nicht als Antwort (bis 3 Versuche)."""
         sagen = (sagen or "").strip()
-        if self.pending and sagen:
-            mind.add_chat("wesen", sagen)
-            mind.add_memory("gespraech", "Ich: " + sagen, tick)
-            self.pending.clear()
-            self.force = False
-            return True
-        return False
+        if not self.pending or not sagen:
+            return False
+        norm = self._norm(sagen)
+        bad = norm in {self._norm(g) for g in self.GENERIC} or norm in self.last_answers[-3:]
+        if bad and self.tries < 3:
+            self.tries += 1
+            return False
+        mind.add_chat("wesen", sagen)
+        mind.add_memory("gespraech", "Ich: " + sagen, tick)
+        self.last_answers.append(norm)
+        self.pending.clear()
+        self.force = False
+        self.tries = 0
+        return True

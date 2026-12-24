@@ -98,7 +98,9 @@ class ChatGateTests(unittest.TestCase):
         self.gate.receive(["Hallo, wie geht es dir?"], self.mind, tick=3)
         self.assertEqual(self.gate.pending, ["Hallo, wie geht es dir?"])
         self.assertTrue(self.gate.force)
-        self.assertEqual(self.gate.state_lines(), ["Beobachter sagt: „Hallo, wie geht es dir?“"])
+        lines = self.gate.state_lines()
+        self.assertEqual(lines[0], "Beobachter sagt: „Hallo, wie geht es dir?“")
+        self.assertTrue(any("AUFGABE JETZT" in l for l in lines))
         self.assertEqual(self.mind.chat[-1]["von"], "beobachter")
         self.assertEqual(self.mind.memory[-1]["art"], "gespraech")
         ok = self.gate.answer_with("Mir geht es gut, danke!", tick=4, mind=self.mind)
@@ -119,10 +121,25 @@ class ChatGateTests(unittest.TestCase):
         self.assertTrue(self.gate.answer_with("Ja!", tick=3, mind=self.mind))
         self.assertEqual(self.gate.pending, [])
 
+    def test_chat_gate_rejects_generic_and_repeat(self):
+        self.gate.receive(["wie gefällt dir Creek Village?"], self.mind, tick=5)
+        self.assertFalse(self.gate.answer_with("Hallo, wie geht es dir?", tick=6, mind=self.mind))   # Floskel
+        self.assertEqual(self.gate.pending, ["wie gefällt dir Creek Village?"])
+        self.assertIn("KONKRET", " ".join(self.gate.state_lines()))
+        self.assertTrue(self.gate.answer_with("Sehr schön — der Bach und die alten Häuser gefallen mir.", tick=7, mind=self.mind))
+        self.gate.receive(["und was noch?"], self.mind, tick=8)
+        self.assertFalse(self.gate.answer_with("sehr schön - der bach und die alten häuser gefallen mir.", tick=9, mind=self.mind))  # Wiederholung
+        self.assertTrue(self.gate.answer_with("Die Brücke und das Wasserrad mag ich am liebsten.", tick=10, mind=self.mind))
+        # nach 3 Fehlversuchen wird auch eine Floskel angenommen (nie ewig hängen bleiben)
+        self.gate.receive(["hallo?"], self.mind, tick=11)
+        for _ in range(3):
+            self.assertFalse(self.gate.answer_with("Hallo!", tick=12, mind=self.mind))
+        self.assertTrue(self.gate.answer_with("Hallo!", tick=13, mind=self.mind))
+
     def test_chat_gate_multiple_messages_capped_in_state(self):
         self.gate.receive(["eins", "zwei", "drei", "vier"], self.mind, tick=1)
         lines = self.gate.state_lines()
-        self.assertEqual(len(lines), 3)
+        self.assertEqual(len([l for l in lines if l.startswith("Beobachter sagt:")]), 3)
         self.assertTrue(lines[0].startswith("Beobachter sagt: „eins"))
         # eine Antwort beantwortet den Block
         self.assertTrue(self.gate.answer_with("Antwort", tick=2, mind=self.mind))
