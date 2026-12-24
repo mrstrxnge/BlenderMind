@@ -90,6 +90,10 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
     private var moveTimer: Timer?
     private let playerRadius = 0.3
     private let playerSpeed = 2.8
+    // Mess-Haken: dauerhaft rendern (BM_FORCE_PLAY=1) und fps in Datei schreiben (BM_FPS_FILE)
+    private let forcePlay = ProcessInfo.processInfo.environment["BM_FORCE_PLAY"] == "1"
+    private let fpsFile = ProcessInfo.processInfo.environment["BM_FPS_FILE"] ?? ""
+    private var lastFpsWrite = 0.0
 
     @Published var fps: Double = 0
     weak var view: SCNView?
@@ -109,13 +113,17 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
 
         scene.background.contents = NSColor(calibratedRed: 0.55, green: 0.72, blue: 0.95, alpha: 1)
 
-        // Licht: Sonne + Ambient
+        // Licht: Sonne + Ambient. Schatten (zweiter Renderdurchgang über 7 Mio Tris) standardmäßig aus;
+        // mit BM_SHADOW=1 wieder an (A/B-Messung).
+        let shadowsOn = ProcessInfo.processInfo.environment["BM_SHADOW"] == "1"
         let sun = SCNNode()
         sun.light = SCNLight()
         sun.light?.type = .directional
-        sun.light?.castsShadow = true
-        sun.light?.shadowRadius = 2
-        sun.light?.shadowColor = NSColor(white: 0, alpha: 0.35)
+        sun.light?.castsShadow = shadowsOn
+        if shadowsOn {
+            sun.light?.shadowRadius = 2
+            sun.light?.shadowColor = NSColor(white: 0, alpha: 0.35)
+        }
         sun.light?.intensity = 1100
         sun.eulerAngles = SCNVector3(-CGFloat.pi / 3, -CGFloat.pi / 5, 0)
         scene.rootNode.addChildNode(sun)
@@ -389,9 +397,9 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
         playerNode.position = SCNVector3(CGFloat(playerPos.x), CGFloat(groundHeight(playerPos.x, playerPos.y)), CGFloat(-playerPos.y))
         playerNode.eulerAngles.y = CGFloat(-playerYaw * .pi / 180.0)
         updateCamera()
-        // isPlaying nur an, solange Bewegung läuft (Wesen unterwegs oder Eingabe frisch)
+        // isPlaying nur an, solange Bewegung läuft (Wesen unterwegs oder Eingabe frisch); BM_FORCE_PLAY für Messungen
         if let v = view {
-            let needed = Date().timeIntervalSince1970 < max(beingActiveUntil, recentInputUntil)
+            let needed = forcePlay || Date().timeIntervalSince1970 < max(beingActiveUntil, recentInputUntil)
             if v.isPlaying != needed { v.isPlaying = needed }
         }
     }
@@ -424,7 +432,14 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
         }
         fpsLock.unlock()
         if measured > 0 {
-            DispatchQueue.main.async { [weak self] in self?.fps = measured }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.fps = measured
+                if !self.fpsFile.isEmpty, now - self.lastFpsWrite >= 1.0 {
+                    self.lastFpsWrite = now
+                    try? String(format: "%.1f", measured).write(toFile: self.fpsFile, atomically: true, encoding: .utf8)
+                }
+            }
         }
     }
 }

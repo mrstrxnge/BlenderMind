@@ -43,7 +43,12 @@ struct GameView: NSViewRepresentable {
         v.allowsCameraControl = false
         v.autoenablesDefaultLighting = false
         v.isPlaying = false          // render on demand; SceneController schaltet isPlaying bei Bewegung an
-        v.antialiasingMode = .multisampling4X
+        // MSAA ist bei der großen Szene (7 Mio Tris) teuer: Standard aus, per BM_AA umschaltbar (Tests)
+        switch ProcessInfo.processInfo.environment["BM_AA"] ?? "none" {
+        case "4x": v.antialiasingMode = .multisampling4X
+        case "2x": v.antialiasingMode = .multisampling2X
+        default: v.antialiasingMode = .none
+        }
         v.backgroundColor = NSColor(calibratedRed: 0.55, green: 0.72, blue: 0.95, alpha: 1)
         v.delegate = controller
         controller.view = v
