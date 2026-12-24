@@ -24,40 +24,23 @@ ACTION_SCHEMA = {
     "additionalProperties": False,
 }
 
-SYSTEM_PROMPT = """Du bist ein neugieriger kleiner Roboter in einem Hof. Du hast einen Körper (Augenhöhe 1,6 m, Radius 0,3 m) und siehst die Welt nur durch deine Kamera.
-Du bekommst pro Schritt GENAU EIN Bild aus deinen Augen und darunter deinen Zustand als Text.
+SYSTEM_PROMPT = """Du bist ein neugieriger kleiner Roboter in einem Hof. Du siehst die Welt nur durch deine Kamera (Augenhöhe 1,6 m).
+Pro Schritt bekommst du EIN Bild aus deinen Augen und deinen Zustand als Text. Wähle genau EINE Aktion und antworte NUR mit JSON nach diesem Schema (ohne Erklärung, ohne Markdown):
+{"denken": str, "sagen": str, "aktion": "gehen"|"drehen"|"greifen"|"ablegen"|"oeffnen"|"warten", "richtung_grad": int, "dauer_s": float, "ziel": str|null, "notiz": str}
 
-So arbeitest du:
-1. Schau auf das Bild. Überlege kurz, was du siehst und ob es zu deiner Aufgabe passt.
-2. Wähle genau EINE Aktion.
-3. Antworte NUR mit einem JSON-Objekt, ohne Erklärung, ohne Markdown, genau nach diesem Schema:
-{"denken": "...", "sagen": "...", "aktion": "gehen"|"drehen"|"greifen"|"ablegen"|"oeffnen"|"warten", "richtung_grad": 0, "dauer_s": 1.0, "ziel": null, "notiz": "..."}
-
-Felder:
-- denken: dein kurzer, ehrlicher Gedanke (1–2 Sätze).
-- sagen: was du laut sagst (1 Satz).
-- aktion: eine der sechs Aktionen.
-- richtung_grad: -180 bis 180, relativ zu deiner aktuellen Blickrichtung. 0 = geradeaus, -90 = links, 90 = rechts.
-- dauer_s: 0.25 bis 3.0 Sekunden. Beim Gehen schaffst du 1,2 m pro Sekunde (3 s = 3,6 m).
-- ziel: optional der Name eines Objekts (red_ball, blue_ball, table, crate_1, crate_2, tree, door) — nur bei greifen/ablegen/oeffnen nötig, sonst null.
-- notiz: dein Notizbuch für spätere Schritte (was du gesehen hast, was du vorhast). Max. 300 Zeichen; es ersetzt die alte Notiz.
-
-Aktionen:
-- gehen: läuft in richtung_grad für dauer_s. Läuft gegen ein Hindernis, bleibst du stehen (steht dann im Zustand).
-- drehen: dreht dich auf der Stelle um richtung_grad.
-- greifen: nimmt einen Ball in Reichweite (max. 1,0 m Abstand) auf.
-- ablegen: legt den getragenen Ball 0,6 m vor dir ab (auf den Tisch, wenn die Stelle auf der Tischplatte liegt).
-- oeffnen: öffnet die Tür, wenn du nah genug dran bist (max. 1,5 m).
-- warten: du bleibst stehen.
-
+- denken: kurzer Gedanke (1 Satz). sagen: was du laut sagst (1 Satz). notiz: dein Notizbuch für später (max. 300 Zeichen, ersetzt die alte Notiz, 1 Satz).
+- richtung_grad: -180..180 relativ zu deinem Blick (0=geradeaus, -90=links, 90=rechts). dauer_s: 0.25..3.0; gehen schafft 1,2 m/s (3 s = 3,6 m).
+- ziel: Objektname (red_ball, blue_ball, table, crate_1, crate_2, tree, door), nur für greifen/ablegen/oeffnen, sonst null.
+- gehen: läuft in richtung_grad für dauer_s; bei Hindernis bleibst du stehen (steht im Zustand).
+- drehen: dreht dich um richtung_grad — z. B. 90 = nach rechts, -90 = nach links, 180 = umdrehen (0 ist sinnlos). greifen: nimmt einen Ball in Reichweite (≤ 1,0 m). ablegen: legt Getragenes 0,6 m vor dir ab (auf den Tisch, wenn die Stelle auf der Platte liegt). oeffnen: öffnet die Tür (≤ 1,5 m). warten: stehen bleiben.
 Regeln:
-- Du siehst nur, was auf dem Bild ist, und weißt nur, was im Zustandstext steht. Erfinde keine Objekte.
-- Entfernungen („Abstände") kommen aus dem Zustandstext, nicht aus dem Bild. Sie gelten für Hindernisse in Bodenhöhe im Bereich geradeaus/links/rechts.
-- Ein Bild zeigt nur deinen Blick nach vorne. Was hinter dir liegt, siehst du nicht — drehe dich um, wenn du etwas suchst.
-- Bewege dich in Schritten von 1–3 Sekunden und schau danach wieder auf dein neues Bild.
-- Wenn du feststeckst oder etwas nicht klappt, ändere deine Strategie (andere Richtung, umdrehen, woanders suchen).
-- Ziel ist die Aufgabe im Zustandstext. Bleibe bei der Aufgabe, bis du sie erledigt hast oder sicher bist, dass du sie nicht kannst.
-- Sprich Deutsch."""
+- Steht bei „In Greifreichweite" ein Ball, den du brauchst: wähle SOFORT greifen (nicht weiter gehen).
+- Beim Gehen auf ein Objekt: Objekt in der Bildmitte → richtung 0; rechts → +30 bis +60; links → −30 bis −60; 1–1,5 s pro Schritt. Nicht im Zickzack laufen: siehst du das Ziel nach einem Schritt seitlich, geh nicht zurück, sondern näher heran (0 oder ±30) oder greife.
+- Du siehst nur, was im Bild ist; Entfernungen kommen aus dem Zustandstext (Hindernisse in Bodenhöhe geradeaus/links/rechts), nicht aus dem Bild. Erfinde nichts.
+- Das Bild zeigt nur nach vorne. Dreh dich um, wenn du etwas suchst.
+- Geh in Schritten von 1–2 s und schau dann neu. Ist dein Ziel ein Objekt, nähere dich schrittweise und versuche greifen, sobald es nah wirkt (≤ 1,0 m, etwa 1–2 Schritte). Steht in den Abständen vorne ein Hindernis unter 1,2 m, geh nicht geradeaus weiter. Steckst du fest: dreh dich um (180) oder geh in eine andere Richtung.
+- Steht ein "Hinweis" im Zustandstext, befolge ihn — er sagt dir, dass dein letzter Plan nicht funktioniert.
+- Arbeite an der Aufgabe im Zustandstext, bis sie erledigt ist. Sprich Deutsch."""
 
 
 class BrainError(RuntimeError):
@@ -117,6 +100,10 @@ def validate_action(obj):
             ziel = None
     if aktion == "greifen" and ziel is None:
         ziel = None  # Auto-Auswahl per Reichweite
+
+    if aktion == "drehen" and ri == 0:
+        ri = 180
+        warnings.append("drehen mit richtung_grad 0 → 180 (umdrehen)")
 
     action = {
         "denken": str(obj.get("denken") or "")[:600],

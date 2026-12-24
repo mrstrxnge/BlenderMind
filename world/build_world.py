@@ -159,7 +159,7 @@ def build():
     cam = bpy.context.active_object
     cam.name = "char_camera"
     cam.data.name = "char_camera"
-    cam.data.lens = 18.0
+    cam.data.lens = 14.0
     cam.data.sensor_width = 36.0
     cam.data.clip_start = 0.05
     cam.data.clip_end = 200.0

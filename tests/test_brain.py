@@ -47,6 +47,16 @@ class ValidateTests(unittest.TestCase):
         self.assertLessEqual(len(a["denken"]), 600)
         self.assertLessEqual(len(a["sagen"]), 300)
 
+    def test_validate_drehen_zero_becomes_180(self):
+        a, w = B.validate_action({"aktion": "drehen", "richtung_grad": 0})
+        self.assertEqual(a["richtung_grad"], 180)
+        self.assertTrue(any("180" in x for x in w))
+        a, w = B.validate_action({"aktion": "drehen", "richtung_grad": -90})
+        self.assertEqual(a["richtung_grad"], -90)
+        self.assertEqual(w, [])
+        a, _ = B.validate_action({"aktion": "gehen", "richtung_grad": 0})
+        self.assertEqual(a["richtung_grad"], 0)
+
     def test_validate_non_dict_raises(self):
         with self.assertRaises(ValueError):
             B.validate_action("nur text")

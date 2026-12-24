@@ -17,7 +17,18 @@ def _fmt_dist(v):
     return ">30 m (frei)" if v >= W.MAX_DIST - 0.05 else f"{v:.1f} m"
 
 
-def build_state_text(state, world, task_text, tick, max_ticks, last_result, recent, notebook, stuck):
+def balls_in_reach(state, world):
+    """Ballnamen, die der Charakter jetzt greifen könnte (≤ REACH Abstand)."""
+    out = []
+    for name, b in world.balls.items():
+        if b["support"] not in ("ground", "table"):
+            continue
+        if ((b["x"] - state.x) ** 2 + (b["y"] - state.y) ** 2) ** 0.5 <= W.REACH + 1e-6:
+            out.append(name)
+    return out
+
+
+def build_state_text(state, world, task_text, tick, max_ticks, last_result, recent, notebook, hint=""):
     """Kompakter Zustandstext für das Modell (Spec §6)."""
     rays = G.five_rays(state.x, state.y, state.yaw, W.all_colliders(world), W.MAX_DIST)
     lines = [
@@ -27,14 +38,18 @@ def build_state_text(state, world, task_text, tick, max_ticks, last_result, rece
         f"geradeaus {_fmt_dist(rays['geradeaus'])} · schräg links {_fmt_dist(rays['schraeg_links'])} · "
         f"links {_fmt_dist(rays['links'])} · schräg rechts {_fmt_dist(rays['schraeg_rechts'])} · "
         f"rechts {_fmt_dist(rays['rechts'])}",
-        f"Letzte Aktion: {last_result.get('message', 'noch keine')}",
     ]
+    if rays["geradeaus"] < 1.2:
+        lines.append(f"Achtung: vorne Hindernis in {rays['geradeaus']:.1f} m — nicht geradeaus weitergehen.")
+    reach = balls_in_reach(state, world)
+    lines.append("In Greifreichweite: " + (", ".join(W.DISPLAY_NAMES[n] for n in reach) if reach else "nichts"))
+    lines.append(f"Letzte Aktion: {last_result.get('message', 'noch keine')}")
     if recent:
         lines.append("Davor: " + " | ".join(recent[-2:]))
     held = W.DISPLAY_NAMES.get(world.held) if world.held else "nichts"
     lines.append(f"Getragen: {held} · Notizbuch: {notebook or '(leer)'}")
-    if stuck:
-        lines.append("Hinweis: Du steckst fest — ändere die Richtung oder drehe dich.")
+    if hint:
+        lines.append(hint)
     return "\n".join(lines)
 
 

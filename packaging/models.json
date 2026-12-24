@@ -1,0 +1,4 @@
+[
+  {"id": "8b", "label": "Qwen3-VL 8B", "model": "qwen3vl-8b-q4.gguf", "mmproj": "qwen3vl-8b-mmproj.gguf"},
+  {"id": "4b", "label": "Qwen3-VL 4B", "model": "qwen3vl-4b-q4.gguf", "mmproj": "qwen3vl-4b-mmproj.gguf"}
+]

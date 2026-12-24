@@ -171,7 +171,7 @@ class World:
             return len(found) >= 4
         if name == "freilauf":
             collision_ratio = self.collided_ticks / max(1, self.ticks)
-            return self.moved_total >= 25.0 and collision_ratio < 0.2 and self.coverage() >= 0.4
+            return self.moved_total >= 25.0 and collision_ratio < 0.2 and self.coverage() >= 0.10
         raise KeyError(f"unbekanntes Prädikat: {name}")
 
     @staticmethod

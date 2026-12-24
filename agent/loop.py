@@ -72,11 +72,14 @@ def main(argv):
         recent = []
         transcript = []
         notebook = ""
-        stuck_streak = 0
         prev_xy = (state.x, state.y)
+        pos_hist = [(state.x, state.y)]
+        act_hist = []
+        last_collided = False
         latencies = []
         success = False
         tick = 0
+        early_stop = task["predicate"] != "beschreiben"
 
         for tick in range(1, max_ticks + 1):
             world.ticks = tick
@@ -88,8 +91,25 @@ def main(argv):
             if args.godview:
                 O.render_view("god_camera", logger.god_frame_path(tick))
 
+            hint = ""
+            repeat = (len(act_hist) >= 3 and len(set(act_hist[-3:])) == 1
+                      and act_hist[-1][0] in ("gehen", "drehen"))
+            circle = False
+            if len(pos_hist) >= 5:
+                xs = [p[0] for p in pos_hist[-5:]]
+                ys = [p[1] for p in pos_hist[-5:]]
+                circle = max(xs) - min(xs) < 0.6 and max(ys) - min(ys) < 0.6
+            if repeat:
+                hint = ("Hinweis: Du wiederholst seit 3 Ticks dieselbe Aktion ohne Erfolg. "
+                        "Wähle JETZT etwas anderes: greifen (wenn in Greifreichweite), ablegen, "
+                        "oder gehen/ drehen mit einer ANDEREN Richtung.")
+            elif last_collided:
+                hint = "Hinweis: Vor dir ist ein Hindernis. Wechsle die Richtung (rückwärts 180 oder seitlich ±90) — nicht nochmal geradeaus."
+            elif circle:
+                hint = ("Hinweis: Du kommst nicht von der Stelle. Wähle etwas anderes: greifen/ablegen, "
+                        "oder drehen und dann in neuer Richtung gehen.")
             state_text = O.build_state_text(state, world, task_text, tick, max_ticks, last_result,
-                                            recent, notebook, stuck_streak >= 3)
+                                            recent, notebook, hint)
             entry = {"tick": tick, "x": round(state.x, 3), "y": round(state.y, 3), "yaw": round(state.yaw, 1),
                      "state_text": state_text}
 
@@ -111,16 +131,20 @@ def main(argv):
             transcript.append(action.get("sagen", "") + " " + action.get("denken", ""))
 
             disp = math.hypot(state.x - prev_xy[0], state.y - prev_xy[1])
-            stuck_streak = stuck_streak + 1 if disp < 0.05 else 0
             prev_xy = (state.x, state.y)
+            pos_hist.append((state.x, state.y))
+            act_hist.append((action["aktion"], int(action["richtung_grad"])))
+            last_collided = bool(result.get("collided"))
 
             entry.update({"raw": raw, "action": action, "warnings": warnings, "result": result,
                           "latency_s": lat, "prompt_tokens": ptok, "out_tokens": otok, "tok_per_s": tps})
             logger.log_tick(entry)
 
-            if world.predicate(task["predicate"], transcript="\n".join(transcript)):
+            if early_stop and world.predicate(task["predicate"], transcript="\n".join(transcript)):
                 success = True
                 break
+        if not early_stop:
+            success = world.predicate(task["predicate"], transcript="\n".join(transcript))
 
         lat_sorted = sorted(latencies)
         meta.update({

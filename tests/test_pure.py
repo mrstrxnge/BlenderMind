@@ -203,23 +203,32 @@ class ZustandstextTests(unittest.TestCase):
     def test_state_text_contains_fields(self):
         w = W.World()
         s = A.CharState()
-        txt = O.build_state_text(s, w, "Testaufgabe", 1, 40, {"message": "gewartet"}, [], "nichts gesehen", False)
+        txt = O.build_state_text(s, w, "Testaufgabe", 1, 40, {"message": "gewartet"}, [], "nichts gesehen")
         for part in ("Aufgabe: Testaufgabe", "Tick 1/40", "Position: (x=0.00, y=-1.50)",
                      "Blick: 0° (N)", "geradeaus", "Getragen: nichts", "Notizbuch: nichts gesehen",
-                     "Letzte Aktion: gewartet"):
+                     "Letzte Aktion: gewartet", "In Greifreichweite: nichts"):
             self.assertIn(part, txt)
 
     def test_state_text_stuck_hint(self):
         w = W.World()
-        txt = O.build_state_text(A.CharState(), w, "T", 3, 40, {"message": "x"}, [], "", True)
+        txt = O.build_state_text(A.CharState(), w, "T", 3, 40, {"message": "x"}, [], "", "Hinweis: Du steckst fest.")
         self.assertIn("steckst fest", txt)
 
     def test_state_text_held_and_recent(self):
         w = W.World()
         w.held = "red_ball"
-        txt = O.build_state_text(A.CharState(), w, "T", 2, 40, {"message": "b"}, ["a: 1.2 m", "b: 0.0 m"], "nb", False)
+        txt = O.build_state_text(A.CharState(), w, "T", 2, 40, {"message": "b"}, ["a: 1.2 m", "b: 0.0 m"], "nb")
         self.assertIn("Getragen: roter Ball", txt)
         self.assertIn("b: 0.0 m", txt)
+
+    def test_state_text_reach_and_obstacle_warning(self):
+        w = W.World()
+        s = A.CharState(0.6, 0.8, 0.0)  # 0.8 m vor dem roten Ball
+        txt = O.build_state_text(s, w, "T", 1, 40, {"message": "x"}, [], "")
+        self.assertIn("In Greifreichweite: roter Ball", txt)
+        s2 = A.CharState(0.0, 11.0, 0.0)  # 0.85 m vor der Nordwand
+        txt2 = O.build_state_text(s2, w, "T", 1, 40, {"message": "x"}, [], "")
+        self.assertIn("Achtung: vorne Hindernis", txt2)
 
 
 if __name__ == "__main__":
