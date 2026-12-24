@@ -4,6 +4,10 @@
 
 Quelle: assets/creek/Creek_Village_V5_Static.glb (Y-up, gelieferte Vorschau, Geometrie unverändert).
 Ausgabe: world/city.usdz (Y-up, für SceneKit; Blender dreht beim Import Y→Z, Export kippt −90° X zurück).
+
+Wichtig: Die GLB nutzt für Terrain/Gras/Laub/Borke VERTEXFARBEN (COLOR_0, 0 Texturen) — SceneKit/USD
+rendert die nicht und die Flächen werden schwarz. Deshalb wird hier für genau diese Materialien die
+mittlere Vertexfarbe als Base-Color gesetzt (Darstellungs-Kopie; die Map-Dateien selbst bleiben unberührt).
 """
 import math
 import os
@@ -18,6 +22,50 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=SRC)
 objs = [o for o in bpy.data.objects if o.type == "MESH"]
 print("CVG import meshes", len(objs), "mats", len(bpy.data.materials))
+
+# --- Vertexfarben mitteln und als Material-Basisfarbe setzen (nur Materialien mit COLOR_0-Nutzung)
+acc = {}   # mat name -> [r, g, b, n]
+for o in objs:
+    me = o.data
+    if not me.color_attributes:
+        continue
+    ca = me.color_attributes[0]
+    n = len(ca.data)
+    if n == 0:
+        continue
+    sr = sg = sb = 0.0
+    step = max(1, n // 4000)            # Stichprobe reicht für den Mittelwert
+    cnt = 0
+    for i in range(0, n, step):
+        c = ca.data[i].color
+        sr += c[0]; sg += c[1]; sb += c[2]; cnt += 1
+    if cnt == 0:
+        continue
+    r, g, b = sr / cnt, sg / cnt, sb / cnt
+    mats = [m for m in me.materials if m is not None]
+    if not mats:
+        continue
+    for m in mats:
+        a = acc.setdefault(m.name, [0.0, 0.0, 0.0, 0.0])
+        a[0] += r; a[1] += g; a[2] += b; a[3] += 1.0
+
+fixed = 0
+for name, (r, g, b, n) in acc.items():
+    m = bpy.data.materials.get(name)
+    if not m or not m.use_nodes or n <= 0:
+        continue
+    bs = m.node_tree.nodes.get("Principled BSDF") or next((nd for nd in m.node_tree.nodes if nd.type == "BSDF_PRINCIPLED"), None)
+    if bs is None:
+        continue
+    inp = bs.inputs.get("Base Color")
+    if inp is None:
+        continue
+    for l in list(inp.links):
+        m.node_tree.links.remove(l)
+    inp.default_value = (min(1.0, r / n), min(1.0, g / n), min(1.0, b / n), 1.0)
+    fixed += 1
+    print("CVG vcol-mat", name, "->", tuple(round(x, 3) for x in inp.default_value[:3]))
+print("CVG vcol materials fixed", fixed, "of", len(acc))
 
 roots = [o for o in bpy.data.objects if o.parent is None]
 exp = bpy.data.objects.new("exp_root", None)

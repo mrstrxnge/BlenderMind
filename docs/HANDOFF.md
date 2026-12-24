@@ -2,6 +2,11 @@
 
 Alle Angaben waren beim Schreiben wahr; vor dem Handeln Git-Status/Dateien prüfen.
 
+## Stand v6.3 (24.12.2026) — Trittfallen + dunkle Map
+- Trittfallen-Ursache: Top-down-Raycasts trafen Baumkronen/Dachtraufen über begehbarem Boden → ganze Zellen blockiert (unsichtbare Wände unter Bäumen/Traufen); 1-m-Raster + Radius 0,3 machte Gassen dicht.
+- Fix: `world/build_creek.py` 0,5-m-Raster, Überhang-Regel (zweiter Ray ≤1,35 m über Boden; nur Wände/Zäune/Kisten/Felsen/Stämme/Wasser blockieren), 32 852 begehbare Zellen (8 213 m²), 1 166 Blocker, Spawn (24,25; 2,25); `CHAR_RADIUS`/`playerRadius` 0,22.
+- Dunkle Map: GLB ohne Texturen, Terrain/Gras/Laub/Borke nur Vertexfarben (COLOR_0) → SceneKit schwarz. `world/convert_glb.py` setzt mittlere Vertexfarbe als Base-Color (10 Mats) → grün (SceneKit-Snapshot geprüft).
+
 ## Stand v6.2 (24.12.2026) — Hobby „malen" entfernt (Pino-Klon)
 - Auf Lukas' Wunsch: kein hardcodiertes Hobby. Aktionen nur gehen/drehen/warten; `agent/art.py` gelöscht; `kunst/`-Ordner/Zähler/„malen"-Fähigkeit weg; Bedürfnis „Ausdruck" weg (4: Müdigkeit, Neugier, Gesellschaft, Ruhe); Angebot/Autopilot/Prompt/Schema/Validierung ohne malen.
 - Tests: 88 pure + 7 Live-Blender OK; echter 4B-Lauf OK (Chat-Antwort inhaltlich).

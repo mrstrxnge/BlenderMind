@@ -88,7 +88,7 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
     private var pressedKeys = Set<String>()
     private var keyMonitor: Any?
     private var moveTimer: Timer?
-    private let playerRadius = 0.3
+    private let playerRadius = 0.22
     private let playerSpeed = 2.8
     // Mess-Haken: dauerhaft rendern (BM_FORCE_PLAY=1) und fps in Datei schreiben (BM_FPS_FILE)
     private let forcePlay = ProcessInfo.processInfo.environment["BM_FORCE_PLAY"] == "1"

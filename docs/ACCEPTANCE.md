@@ -89,3 +89,9 @@ Bundle: `dist/BlenderMind-35-4b.dmg` (3,4 GB), installiert unter `/Applications/
 ## v6.2 — Hobby „malen" entfernt (24.12.2026)
 - Kein hartcodiertes Hobby mehr: Aktionen nur `gehen|drehen|warten` (Schema/Prompt/Validierung/Playback), `agent/art.py` gelöscht, `kunst/`-Ordner + Zähler + Fähigkeit „malen" weg, Bedürfnis „Ausdruck" weg (4 Bedürfnisse: Müdigkeit, Neugier, Gesellschaft, Ruhe), Angebot ohne malen, Autopilot nur noch bei `warten`.
 - Tests: 88 pure OK (inkl. `test_malen_is_rejected`/`test_malen_is_rejected` in Nav/Pino, `malen` in removed_actions) · Live-Blender 7 OK. Echter 4B-Lauf (4 Ticks): gültige Aktionen, Chat-Antwort „Ich erkunde neue Ecken und beobachte die Natur."
+
+## v6.3 — Weniger Trittfallen + Anzeige-Farben (24.12.2026)
+- Physik neu über die ganze Map mit 0,5-m-Raster (216×200): 32 852 begehbare Halbmeter-Zellen (8 213 m², vorher 2 571 m²). Überhang-Regel: Baumkronen/Dachtraufen über 1,35 m blockieren nicht mehr (zweiter Ray knapp über dem Boden prüft nur echte Hindernisse: Wände, Zäune, Kisten, Felsen, Stämme, Wasser) → 5 690 Überhang-Zellen geöffnet; 1 166 Blocker.
+- Kollisionsradius 0,22 m (statt 0,3) → 1-m-Gassen bleiben für KI und WASD-Charakter begehbar (vorher blieben Halbmeter-Ränder/Zellen hängen).
+- Anzeige-Farben: Gelieferte GLB hat 0 Texturen; Terrain/Gras/Laub/Borke nutzen nur Vertexfarben (COLOR_0) → SceneKit/USD rendert schwarz. `world/convert_glb.py` setzt für diese 10 Materialien die mittlere Vertexfarbe als Base-Color (Anzeige-Kopie) → Hügel/Wiese grün, Bäume grün/braun (Snapshot geprüft).
+- Tests: 88 pure OK, Live-Blender 7 OK.

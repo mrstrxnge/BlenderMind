@@ -18,7 +18,7 @@ NAME = CITY.get("name", "Creek Village")
 BOUNDS = tuple(CITY.get("bounds") or (-10.0, 10.0, -10.0, 10.0))
 GROUND_Z = float(CITY.get("ground_z", 0.0))
 _HEIGHTMAP = CITY.get("heightmap")
-CHAR_RADIUS = 0.3
+CHAR_RADIUS = 0.22   # kleiner als halbe 0,5-m-Zelle → 1-m-Gassen bleiben begehbar
 EYE_HEIGHT = 1.6
 SPEED = 1.2
 STEP_HZ = 30
@@ -112,7 +112,7 @@ class World:
             x0, x1, y0, y1 = BOUNDS
             for ix in range(int(math.floor(x0)), int(math.ceil(x1))):
                 for iy in range(int(math.floor(y0)), int(math.ceil(y1))):
-                    if in_bounds(ix + 0.5, iy + 0.5, 0.3) and not G.circle_blocked(ix + 0.5, iy + 0.5, CHAR_RADIUS, cols):
+                    if in_bounds(ix + 0.5, iy + 0.5, CHAR_RADIUS) and not G.circle_blocked(ix + 0.5, iy + 0.5, CHAR_RADIUS, cols):
                         cells.add((ix, iy))
             self._reachable = cells
         return self._reachable

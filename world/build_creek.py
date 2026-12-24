@@ -27,13 +27,14 @@ OUT_BLEND = os.path.join(ROOT, "world", "world.blend")
 OUT_ROBOT_USDZ = os.path.join(ROOT, "world", "char_robot.usdz")
 OUT_JSON = os.path.join(ROOT, "world", "city.json")
 
-STEP = 1.0                      # Raster für Höhenkarte, Begehbarkeit, Blocker
+STEP = 0.5                      # Raster für Höhenkarte, Begehbarkeit, Blocker
 CHAR_H = 1.75
 KNIGHT_H = 1.65
 WALK_WHITELIST = ("V4_Terrain", "Inner bend rounded gravel", "Bridge individual worn plank",
                   "Bridge approach stone tread", "Mill waterside boardwalk plank",
                   "Worn porch approach step", "Mill porch lower stair", "Worn stone threshold")
-SLOPE_MAX = 0.9                 # max. Höhendifferenz zwischen 1-m-Nachbarn
+SLOPE_MAX = 0.6                 # max. Höhendifferenz zwischen 0,5-m-Nachbarn (Stufen an Brücke/Veranda)
+HEADROOM = 1.35                 # Überhänge (Baumkronen, Dachtraufen) über dieser Höhe blockieren NICHT
 TERRAIN_NAME = "V4_Terrain_110x100m_Excavated_S_creek"
 
 sc = bpy.context.scene
@@ -63,26 +64,55 @@ tb = obj_box(terrain)
 X0, X1, Y0, Y1 = int(round(tb[0] + 0.5)), int(round(tb[1] - 0.5)), int(round(tb[2] + 0.5)), int(round(tb[3] - 0.5))
 log("BOUNDS", X0, X1, Y0, Y1, "terrain", [round(v, 1) for v in tb], "objects", len(bpy.data.objects))
 
-# ------------------------------------------------------------------ 2) Physik: Höhenkarte + Begehbarkeit (ganze Map, 1 m)
+# ------------------------------------------------------------------ 2) Physik: Höhenkarte + Begehbarkeit (ganze Map, 0,5 m)
+# Wichtig gegen „Trittfallen": Von oben raycasten trifft Baumkronen und Dachtraufen, die über begehbarem
+# Boden hängen — das blockierte früher ganze Zellen (unsichtbare Wände unter Bäumen/Traufen). Jetzt zählt
+# für solche Überhänge ein zweiter Ray knapp über dem Boden (≤ HEADROOM): nur echte Hindernisse am Boden
+# (Wände, Zäune, Kisten, Felsen, Stämme, Wasser) blockieren; Überhänge darüber nicht.
 dg = bpy.context.evaluated_depsgraph_get()
 gw = int(round((X1 - X0) / STEP))
 gh = int(round((Y1 - Y0) / STEP))
 hz = [[None] * gw for _ in range(gh)]
 walk_raw = [[False] * gw for _ in range(gh)]
+
+
+def terrain_z_at(x, y):
+    """Reine Terrain-Höhe (nur Terrain-Objekt, ohne Gras/Kronen/Dächer)."""
+    mwi = terrain.matrix_world.inverted()
+    o = mwi @ Vector((x, y, 90.0))
+    d = (mwi.to_3x3() @ Vector((0.0, 0.0, -1.0))).normalized()
+    hit, loc, _n, _i = terrain.ray_cast(o, d)
+    return (terrain.matrix_world @ loc).z if hit else None
+
+
 t0 = time.time()
+n_over = 0
 for j in range(gh):
     y = Y0 + (j + 0.5) * STEP
     for i in range(gw):
         x = X0 + (i + 0.5) * STEP
-        hit, loc, _n, _idx, obj, _m = sc.ray_cast(dg, Vector((x, y, 80.0)), Vector((0, 0, -1)))
+        tz = terrain_z_at(x, y)
+        hit, loc, _n, _idx, obj, _m = sc.ray_cast(dg, Vector((x, y, 90.0)), Vector((0, 0, -1)))
         if not hit:
             continue
         z = loc.z
-        hz[j][i] = z
         nm = re.sub(r"\.\d+$", "", obj.name)
-        if z < 9.0 and any(k in nm for k in WALK_WHITELIST):
-            walk_raw[j][i] = True
-log("RAY", gw, gh, "sec", round(time.time() - t0, 1))
+        if any(k in nm for k in WALK_WHITELIST):
+            hz[j][i] = z                      # Terrain/Steg/Brücke direkt
+            walk_raw[j][i] = z < 30.0
+            continue
+        # Anderes Objekt von oben getroffen: Überhang (Krone/Traufe) oder echtes Hindernis am Boden?
+        base = tz if tz is not None else z
+        if z - base > HEADROOM:
+            # Zweiter Ray von knapp über dem Boden nach unten: Hindernis zwischen Boden und HEADROOM?
+            hit2, loc2, _n2, _i2, obj2, _m2 = sc.ray_cast(dg, Vector((x, y, base + HEADROOM)), Vector((0, 0, -1)))
+            if hit2 and loc2.z > base + 0.15:
+                continue                      # Wand, Zaun, Kiste, Fels, Stamm, Wasser → blockiert
+            n_over += 1
+            hz[j][i] = base                   # Überhang ignorieren, Boden darunter ist begehbar
+            walk_raw[j][i] = base > 1.4
+        # sonst: flaches Objekt am Boden (Fels, Beete, Wasser) → blockiert
+log("RAY", gw, gh, "sec", round(time.time() - t0, 1), "ueberhaenge_offen", n_over)
 
 walk = [[False] * gw for _ in range(gh)]
 for j in range(1, gh - 1):
