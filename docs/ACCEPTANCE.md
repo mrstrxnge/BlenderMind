@@ -95,3 +95,10 @@ Bundle: `dist/BlenderMind-35-4b.dmg` (3,4 GB), installiert unter `/Applications/
 - Kollisionsradius 0,22 m (statt 0,3) → 1-m-Gassen bleiben für KI und WASD-Charakter begehbar (vorher blieben Halbmeter-Ränder/Zellen hängen).
 - Anzeige-Farben: Gelieferte GLB hat 0 Texturen; Terrain/Gras/Laub/Borke nutzen nur Vertexfarben (COLOR_0) → SceneKit/USD rendert schwarz. `world/convert_glb.py` setzt für diese 10 Materialien die mittlere Vertexfarbe als Base-Color (Anzeige-Kopie) → Hügel/Wiese grün, Bäume grün/braun (Snapshot geprüft).
 - Tests: 88 pure OK, Live-Blender 7 OK.
+
+## v6.4 — Flacher, einfacher, Bach als Fläche (24.12.2026)
+- Hochachse × 0,6 (map_scale): Terrain-Hügel 21,6 → 13,0 m, Häuser/Bäume entsprechend niedriger; Figuren/Kameras bleiben echte Größe (Worker 1,75 m, Augen 1,6 m).
+- Gras + kleine Details entfernt: 14 749 Objekte gelöscht (V5_* Grasbüschel/Flecken, Kräuter, Pilze, Brennholz, Nägel, Riemen, Moos, Ufersteine, Gemüse, Beet-Deko …) → 4 881 Meshes (vorher 19 630), world.blend 34 MB (vorher 70); SceneKit-Kopie: 7 021 Detail-Nodes entfernt (11 124 Meshes).
+- Bach: Material „V4_Directional_flow_animated" ersetzt durch einfache statische Fläche `m_wasser` (blau 0.16/0.34/0.46, rau 0.4), keine Animation (frame_set(1), animation_data_clear; USDZ ohne Animation).
+- Physik neu: 839 Blocker (vorher 1 166), 33 077 begehbare 0,5-m-Zellen (8 269 m²), 5 184 Überhang-Zellen offen, Spawn (24,25; 2,25) z 3,22; Kollisionsradius 0,22. Bach/Steine blockieren nicht mehr als Trittfallen (Ufersteine weg, flachere Hänge).
+- Tests: 88 pure OK · Szene 6 OK (2,7 s) · Live-Blender 7 OK (31 s statt 60). Snapshot + POV geprüft: flach, sauber, Bach flach blau, hell.

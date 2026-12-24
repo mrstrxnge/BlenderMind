@@ -28,13 +28,20 @@ class SceneTests(unittest.TestCase):
         for n in ("char_root", "char_model", "char_camera", "god_camera",
                   "observer_root", "observer_model"):
             self.assertIn(n, bpy.data.objects, f"Objekt fehlt: {n}")
-        # Map 1:1: alle Quellobjekte da (Gras, Licht, Kameras), nichts verschmolzen/entfernt
+        # Map vereinfacht: Gras/kleine Details weg, flacher (map_scale 0,6), Bach mit einfacher Farbe
         meshes = [o for o in bpy.data.objects if o.type == "MESH"]
-        self.assertGreater(len(meshes), 18000)
-        self.assertTrue(any(o.name.startswith("V5_low") for o in meshes))        # Grasbüschel erhalten
+        self.assertGreater(len(meshes), 3000)
+        self.assertLess(len(meshes), 12000)
+        self.assertFalse(any(o.name.startswith("V5_") for o in meshes))           # Gras entfernt
         self.assertIn("Warm late afternoon sun", bpy.data.objects)               # Quell-Licht
         self.assertIn("01_bridge_eye", bpy.data.objects)                         # Quell-Kamera
         self.assertIn("V4_Terrain_110x100m_Excavated_S_creek", bpy.data.objects)
+        self.assertIn("map_scale", bpy.data.objects)
+        self.assertAlmostEqual(bpy.data.objects["map_scale"].scale.z, 0.6, places=3)
+        water = bpy.data.objects.get("Living_S_creek_water_real_channel")
+        self.assertIsNotNone(water)
+        self.assertEqual([m.name for m in water.data.materials if m], ["m_wasser"])
+        self.assertFalse(water.animation_data is not None and water.animation_data.action is not None)
         self.assertNotIn("red_ball", bpy.data.objects)
         self.assertNotIn("blue_ball", bpy.data.objects)
         self.assertIn("Body", bpy.data.objects)        # KI-Figur (Worker_Male)

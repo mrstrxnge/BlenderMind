@@ -67,12 +67,39 @@ for name, (r, g, b, n) in acc.items():
     print("CVG vcol-mat", name, "->", tuple(round(x, 3) for x in inp.default_value[:3]))
 print("CVG vcol materials fixed", fixed, "of", len(acc))
 
+# --- Gras + kleine Details entfernen (Anzeige-Kopie; GLB ist je Material zusammengefasst) und Bach = einfache Farbe
+DROP = ("curved grass", "mushroom", "vegetable sage", "tilled vegetable soil", "cv4 | moss",
+        "cv4 | leaf", "cv4 | moss light")
+_drop = 0
+for _o in list(bpy.data.objects):
+    if _o.type != "MESH":
+        continue
+    _mats = [m for m in _o.data.materials if m is not None]
+    if _mats and all(any(k in (m.name or "").lower() for k in DROP) for m in _mats):
+        bpy.data.objects.remove(_o, do_unlink=True)
+        _drop += 1
+print("CVG dropped detail nodes", _drop)
+for _m in bpy.data.materials:
+    _low = (_m.name or "").lower()
+    if ("flow" in _low or "water" in _low) and _m.use_nodes:
+        _bs = _m.node_tree.nodes.get("Principled BSDF") or next((nd for nd in _m.node_tree.nodes if nd.type == "BSDF_PRINCIPLED"), None)
+        if _bs and _bs.inputs.get("Base Color"):
+            _inp = _bs.inputs["Base Color"]
+            for _l in list(_inp.links):
+                _m.node_tree.links.remove(_l)
+            _inp.default_value = (0.16, 0.34, 0.46, 1.0)
+            _bs.inputs["Roughness"].default_value = 0.4
+            print("CVG wasser einfach:", _m.name)
+objs = [o for o in bpy.data.objects if o.type == "MESH"]
+print("CVG meshes after drop", len(objs))
+
 roots = [o for o in bpy.data.objects if o.parent is None]
 exp = bpy.data.objects.new("exp_root", None)
 bpy.context.scene.collection.objects.link(exp)
 for o in roots:
     o.parent = exp
 exp.rotation_euler = (math.radians(-90.0), 0.0, 0.0)
+exp.scale = (1.0, 1.0, 0.6)          # Map flacher: Hochachse × 0,6 (wie build_creek.py Z_SCALE; Blender-Z = Höhe vor Rotation)
 bpy.context.view_layer.update()
 for o in bpy.data.objects:
     try:

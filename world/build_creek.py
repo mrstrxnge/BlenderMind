@@ -35,6 +35,13 @@ WALK_WHITELIST = ("V4_Terrain", "Inner bend rounded gravel", "Bridge individual 
                   "Worn porch approach step", "Mill porch lower stair", "Worn stone threshold")
 SLOPE_MAX = 0.6                 # max. Höhendifferenz zwischen 0,5-m-Nachbarn (Stufen an Brücke/Veranda)
 HEADROOM = 1.35                 # Überhänge (Baumkronen, Dachtraufen) über dieser Höhe blockieren NICHT
+LOW_STEP = 0.45                 # niedrige Hindernisse (Steine, Stufen bis 0,45 m) kann man übersteigen → blockieren NICHT
+Z_SCALE = 0.6                   # Map insgesamt flacher: ALLES in der Hochachse × 0,6 (Hügel, Häuser, Bäume, Bach)
+WATER_Z = 1.6 * Z_SCALE         # bis hierhin ist es Wasser (Bach-Oberfläche max. 1,6 m vor Skalierung)
+# Auf Wunsch: Gras und kleine Details entfernen — Map so einfach wie möglich (Objektnamen, ohne Endung)
+REMOVE_KEYWORDS = ("v5_", "cabbage", "herb", "planter", "mushroom", "firewood", "spare waterwheel boards",
+                   "eroded outer bank rock", "iron nail", "strap", "moss", "pebble", "twig", "litter",
+                   "flower", "clover", "weed", "fern", "bush", "grass", "tilled", "vegetable", "leaf pile")
 TERRAIN_NAME = "V4_Terrain_110x100m_Excavated_S_creek"
 
 sc = bpy.context.scene
@@ -59,7 +66,48 @@ def obj_box(o):
 
 
 # ------------------------------------------------------------------ 1) Kartenfläche aus dem Terrain (nichts verändern!)
+# Auf Wunsch: Map insgesamt flacher — alles in der Hochachse (Z) × Z_SCALE, um den Ursprung skaliert.
+# (Figuren/Kameras kommen erst NACH der Skalierung dazu und bleiben in echter Körpergröße.)
 terrain = bpy.data.objects[TERRAIN_NAME]
+
+# Gras + kleine Details löschen (V5_* = ~6 000 Grasbüschel/Flecken; außerdem Kräuter, Pilze, Brennholz, Nägel,
+# Riemen, Moos, Ufersteine, Gemüse …) → einfache Map, weniger Kleinkram der blockiert.
+_removed = 0
+for _o in list(sc.objects):
+    if _o.type == "MESH":
+        _nm = re.sub(r"\.\d+$", "", _o.name).lower()
+        if any(k in _nm for k in REMOVE_KEYWORDS):
+            bpy.data.objects.remove(_o, do_unlink=True)
+            _removed += 1
+log("SIMPLIFY removed", _removed, "meshes_left", sum(1 for o in sc.objects if o.type == "MESH"))
+
+# Bach: einfache, statische Wasserfarbe statt Fluss-Material (Material "V4_Directional_flow_animated"), ohne Animation
+_water = bpy.data.objects.get("Living_S_creek_water_real_channel")
+if _water is not None:
+    _wm = bpy.data.materials.new("m_wasser")
+    _wm.use_nodes = True
+    _wb = _wm.node_tree.nodes.get("Principled BSDF")
+    if _wb:
+        _wb.inputs["Base Color"].default_value = (0.16, 0.34, 0.46, 1.0)
+        _wb.inputs["Roughness"].default_value = 0.4
+    _water.data.materials.clear()
+    _water.data.materials.append(_wm)
+    _water.animation_data_clear()
+    for _l in list(_wm.node_tree.links):
+        pass
+    log("WASSER einfach", len(_water.data.polygons), "faces")
+try:
+    sc.frame_set(1)
+except Exception:  # noqa: BLE001
+    pass
+
+map_scale = bpy.data.objects.new("map_scale", None)
+sc.collection.objects.link(map_scale)
+for _o in list(sc.objects):
+    if _o is not map_scale and _o.parent is None:
+        _o.parent = map_scale
+map_scale.scale = (1.0, 1.0, Z_SCALE)
+bpy.context.view_layer.update()
 tb = obj_box(terrain)
 X0, X1, Y0, Y1 = int(round(tb[0] + 0.5)), int(round(tb[1] - 0.5)), int(round(tb[2] + 0.5)), int(round(tb[3] - 0.5))
 log("BOUNDS", X0, X1, Y0, Y1, "terrain", [round(v, 1) for v in tb], "objects", len(bpy.data.objects))
@@ -106,11 +154,11 @@ for j in range(gh):
         if z - base > HEADROOM:
             # Zweiter Ray von knapp über dem Boden nach unten: Hindernis zwischen Boden und HEADROOM?
             hit2, loc2, _n2, _i2, obj2, _m2 = sc.ray_cast(dg, Vector((x, y, base + HEADROOM)), Vector((0, 0, -1)))
-            if hit2 and loc2.z > base + 0.15:
+            if hit2 and loc2.z > base + LOW_STEP:
                 continue                      # Wand, Zaun, Kiste, Fels, Stamm, Wasser → blockiert
             n_over += 1
-            hz[j][i] = base                   # Überhang ignorieren, Boden darunter ist begehbar
-            walk_raw[j][i] = base > 1.4
+            hz[j][i] = base                   # Überhang/Steigbares ignorieren, Boden darunter ist begehbar
+            walk_raw[j][i] = base > WATER_Z
         # sonst: flaches Objekt am Boden (Fels, Beete, Wasser) → blockiert
 log("RAY", gw, gh, "sec", round(time.time() - t0, 1), "ueberhaenge_offen", n_over)
 
@@ -120,7 +168,7 @@ for j in range(1, gh - 1):
         if not walk_raw[j][i]:
             continue
         z = hz[j][i]
-        if z is None or z <= 1.4:
+        if z is None or z <= WATER_Z:
             continue
         nb = [(j + dj, i + di) for dj, di in ((1, 0), (-1, 0), (0, 1), (0, -1)) if walk_raw[j + dj][i + di]]
         if not nb:

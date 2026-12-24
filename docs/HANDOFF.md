@@ -2,6 +2,10 @@
 
 Alle Angaben waren beim Schreiben wahr; vor dem Handeln Git-Status/Dateien prüfen.
 
+## Stand v6.4 (24.12.2026) — Flacher + einfach + Bach-Fläche
+- Auf Lukas' Wunsch: Map-Hochachse × 0,6 (`map_scale` in `build_creek.py`, `exp.scale` in `convert_glb.py`); Gras + kleine Details gelöscht (`REMOVE_KEYWORDS`: V5_* etc. → 19 630 → 4 881 Meshes; GLB-Kopie 11 124); Bach = einfache blaue Fläche `m_wasser` ohne Animation; 839 Blocker, 33 077 Zellen, Spawn z 3,22. Tests 88/6/7 grün, POV + SceneKit-Snapshot geprüft.
+- Merke: Lukas will die Map inzwischen bewusst vereinfacht (nicht mehr 1:1), Figuren bleiben echte Größe (Häuser niedriger).
+
 ## Stand v6.3 (24.12.2026) — Trittfallen + dunkle Map
 - Trittfallen-Ursache: Top-down-Raycasts trafen Baumkronen/Dachtraufen über begehbarem Boden → ganze Zellen blockiert (unsichtbare Wände unter Bäumen/Traufen); 1-m-Raster + Radius 0,3 machte Gassen dicht.
 - Fix: `world/build_creek.py` 0,5-m-Raster, Überhang-Regel (zweiter Ray ≤1,35 m über Boden; nur Wände/Zäune/Kisten/Felsen/Stämme/Wasser blockieren), 32 852 begehbare Zellen (8 213 m²), 1 166 Blocker, Spawn (24,25; 2,25); `CHAR_RADIUS`/`playerRadius` 0,22.

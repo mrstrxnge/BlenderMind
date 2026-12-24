@@ -99,10 +99,12 @@ class KinematikTests(unittest.TestCase):
         self.assertTrue(collided)
 
     def test_some_direction_is_blocked(self):
-        """Physik wirkt: irgendwo in der Karte läuft man gegen ein Hindernis."""
+        """Physik wirkt: vom Spawn nach Norden (Richtung Dorf) läuft man irgendwann gegen ein Hindernis."""
+        s = A.CharState()
+        w = W.World()
         hits = 0
-        for k in range(16):
-            r = A.apply_action(A.CharState(), W.World(), {"aktion": "gehen", "richtung_grad": k * 22.5, "dauer_s": 3.0})
+        for _ in range(8):
+            r = A.apply_action(s, w, {"aktion": "gehen", "richtung_grad": 0, "dauer_s": 3.0})
             hits += 1 if r["collided"] else 0
         self.assertGreater(hits, 0)
 
