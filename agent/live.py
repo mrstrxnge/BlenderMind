@@ -571,7 +571,7 @@ def main(argv):
             t.start()
             fin_threads.append(t)
         for t in fin_threads:
-            t.join(timeout=9.0)
+            t.join(timeout=12.0)
         if "ref" in fin:
             mind.merge_reflection(fin["ref"], tick)
             ticks_since_reflect = 0

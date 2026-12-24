@@ -280,7 +280,7 @@ class Brain:
                 {"role": "system", "content": MEMORY_PROMPT},
                 {"role": "user", "content": summary_text},
             ],
-            "temperature": 0.3, "max_tokens": 700,
+            "temperature": 0.3, "max_tokens": 550,
             "response_format": {"type": "json_schema",
                                 "json_schema": {"name": "handoff", "schema": HANDOFF_SCHEMA, "strict": True}},
         }

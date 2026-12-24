@@ -323,7 +323,7 @@ class ContextMemory:
         return {"merged": merged, "stale": stale, "relations": relations}
 
 
-def build_memory_input(mind, cm, tick, since_handoff, boredom, max_items=40, pos=None):
+def build_memory_input(mind, cm, tick, since_handoff, boredom, max_items=25, pos=None):
     """Text für den Memory-Agent (Handoff + Konsolidierung). Rückgabe: (text, id_map)."""
     lines = ["Dein bisheriges Selbst:"]
     lines.extend(mind.format_self_lines())
