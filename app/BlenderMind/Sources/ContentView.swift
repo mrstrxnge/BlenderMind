@@ -2,23 +2,36 @@ import AppKit
 import SceneKit
 import SwiftUI
 
-/// SCNView mit eigener First-Person-Steuerung: Maus-Drag = umschauen.
+/// SCNView mit eigener First-Person-Steuerung: Maus bewegen = umschauen (Cursor entkoppelt).
 final class GameSCNView: SCNView {
     weak var sceneCtl: SceneController?
+    private var resignObserver: NSObjectProtocol?
 
     override var acceptsFirstResponder: Bool { true }
 
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let w = window else { return }
+        w.acceptsMouseMovedEvents = true
+        w.makeFirstResponder(self)
+        if let old = resignObserver { NotificationCenter.default.removeObserver(old) }
+        resignObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResignKeyNotification, object: w, queue: .main) { [weak self] _ in
+            self?.sceneCtl?.exitLookMode()
+        }
+    }
+
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
+        sceneCtl?.enterLookMode()      // Klick ins 3D-Bild → Maus-Blick an
     }
 
-    override func mouseDragged(with event: NSEvent) {
-        sceneCtl?.orbit(dx: Double(event.deltaX), dy: Double(event.deltaY))
+    deinit {
+        if let o = resignObserver { NotificationCenter.default.removeObserver(o) }
     }
-
 }
 
-/// Die 3D-Ansicht: SceneKit-SCNView mit Third-Person-Kamera auf den Beobachter-Charakter.
+/// Die 3D-Ansicht: SceneKit-SCNView in First Person (Kamera = Augen des Beobachters).
 struct GameView: NSViewRepresentable {
     let controller: SceneController
 
@@ -301,7 +314,7 @@ struct ContentView: View {
                 Text(String(format: "%.0f fps · %.1f s/Entscheidung", engine.fps, engine.lastLatency))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                Text("WASD laufen · Maus ziehen umschauen")
+                Text("WASD laufen · Maus umschauen · Esc Maus frei")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

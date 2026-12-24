@@ -1,4 +1,5 @@
 import AppKit
+import CoreGraphics
 import SceneKit
 
 // MARK: - Datentypen aus world/layout.json und live.json
@@ -102,8 +103,14 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
     private var obstacles: [Obstacle] = []
     private var doorObstacle: Obstacle?
     private var doorOpen = false
-    private var camYaw = 0.0          // First-Person-Blick (0 = Norden, 90 = Osten)
+    // First-Person-Kamera: Yaw-Knoten (Kopf) → Pitch-Knoten → Kamera. Kein Roll möglich.
+    private var camYawNode: SCNNode?
+    private var camPitchNode: SCNNode?
+    private var camYaw = 0.0          // 0 = Norden, 90 = Osten
     private var camPitch = -5.0       // + = nach oben, − = nach unten
+    private let lookSensitivity = 0.15
+    private(set) var lookMode = false // Maus-Blick aktiv (Cursor unsichtbar + entkoppelt)
+    private var savedCursor = CGPoint.zero
     private var pressedKeys = Set<String>()
     private var keyMonitor: Any?
     private var moveTimer: Timer?
@@ -186,13 +193,19 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
         buildObstacles(blob)
         buildPlayerNode()
 
-        // Kamera (Third-Person um den Beobachter)
+        // First-Person-Kamera-Rig: yawNode (Augenhöhe) → pitchNode → Kamera
+        let yawNode = SCNNode()
+        scene.rootNode.addChildNode(yawNode)
+        camYawNode = yawNode
+        let pitchNode = SCNNode()
+        yawNode.addChildNode(pitchNode)
+        camPitchNode = pitchNode
         let cam = SCNNode()
         cam.camera = SCNCamera()
-        cam.camera?.fieldOfView = 48
-        cam.camera?.zNear = 0.1
+        cam.camera?.fieldOfView = 75
+        cam.camera?.zNear = 0.05
         cam.camera?.zFar = 250
-        scene.rootNode.addChildNode(cam)
+        pitchNode.addChildNode(cam)
         cameraNode = cam
         updateCamera()
         startMovement()
@@ -287,37 +300,81 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
         return false
     }
 
-    /// First-Person: Kamera sitzt auf Augenhöhe des Beobachters und schaut in Blickrichtung.
+    /// First-Person: Yaw am Kopf-Knoten, Pitch am Kamera-Knoten → Horizont bleibt immer gerade.
     private func updateCamera() {
-        guard let cam = cameraNode else { return }
-        let yr = camYaw * .pi / 180.0
-        let pr = camPitch * .pi / 180.0
-        let eye = SCNVector3(playerPos.x, 1.55, -playerPos.y)
-        cam.position = eye
-        let cp = cos(pr)
-        let fwd = SCNVector3(sin(yr) * cp, sin(pr), -cos(yr) * cp)
-        cam.look(at: SCNVector3(eye.x + fwd.x, eye.y + fwd.y, eye.z + fwd.z))
+        camYawNode?.position = SCNVector3(playerPos.x, 1.6, -playerPos.y)
+        camYawNode?.eulerAngles = SCNVector3(0, CGFloat(-camYaw * .pi / 180.0), 0)
+        camPitchNode?.eulerAngles = SCNVector3(CGFloat(camPitch * .pi / 180.0), 0, 0)
     }
 
-    /// Maus-Drag: umschauen (rechts/links drehen, hoch/runter blicken).
-    func orbit(dx: Double, dy: Double) {
-        camYaw += dx * 0.3
+    /// Maus-Bewegung (ohne Klicken, Cursor ist entkoppelt): rechts = Blick nach rechts, oben = hoch.
+    func look(dx: Double, dy: Double) {
+        camYaw += dx * lookSensitivity
         if camYaw > 180 { camYaw -= 360 }
         if camYaw < -180 { camYaw += 360 }
-        camPitch = min(80, max(-80, camPitch - dy * 0.25))
+        camPitch = min(75, max(-75, camPitch - dy * lookSensitivity))
         updateCamera()
     }
+
+    var isTyping: Bool { NSApp.keyWindow?.firstResponder is NSTextView }
+
+    /// Maus-Blick an (Apple-Referenz „Cursor Confinement (Mouse-Look)"):
+    /// Cursor vom Zeiger entkoppeln, verstecken, in die Fenstermitte setzen.
+    func enterLookMode() {
+        guard !lookMode, !isTyping, let view, let window = view.window, window.isKeyWindow else { return }
+        lookMode = true
+        let nsPos = NSEvent.mouseLocation
+        let h = NSScreen.main?.frame.height ?? 0
+        savedCursor = CGPoint(x: nsPos.x, y: h - nsPos.y)        // NSEvent: unten-links, CGWarp: oben-links
+        CGAssociateMouseAndMouseCursorPosition(0)
+        CGDisplayHideCursor(CGMainDisplayID())
+        let f = window.frame
+        CGWarpMouseCursorPosition(CGPoint(x: f.midX, y: h - f.midY))
+        pressedKeys.removeAll()
+    }
+
+    /// Maus-Blick aus: Cursor wieder verbinden, an alte Stelle zurück, sichtbar machen.
+    func exitLookMode() {
+        guard lookMode else { return }
+        lookMode = false
+        CGAssociateMouseAndMouseCursorPosition(1)
+        CGWarpMouseCursorPosition(savedCursor)
+        CGDisplayShowCursor(CGMainDisplayID())
+        pressedKeys.removeAll()
+    }
+
+    @objc private func appDidBecomeActive() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+            guard let self, let w = self.view?.window, w.isKeyWindow, !self.isTyping else { return }
+            self.enterLookMode()
+        }
+    }
+
+    @objc private func appWillResignActive() { exitLookMode() }
 
     private func startMovement() {
         let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in self?.stepMovement() }
         RunLoop.main.add(t, forMode: .common)
         moveTimer = t
         if keyMonitor == nil {
-            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] ev in
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .mouseMoved]) { [weak self] ev in
                 guard let self else { return ev }
+                // Esc: Maus wieder frei (für Buttons/Chat); Klick ins 3D-Bild holt den Maus-Blick zurück.
+                if ev.type == .keyDown && ev.keyCode == 53 {
+                    self.exitLookMode()
+                    return nil
+                }
                 // Chat-Eingabe (Textfeld) hat Vorrang: dort tippen darf W/A/S/D schreiben.
-                if let fr = NSApp.keyWindow?.firstResponder, fr is NSTextView {
+                if self.isTyping {
+                    self.exitLookMode()
                     self.pressedKeys.removeAll()
+                    return ev
+                }
+                if ev.type == .mouseMoved {
+                    if self.lookMode {
+                        self.look(dx: Double(ev.deltaX), dy: Double(ev.deltaY))
+                        return nil
+                    }
                     return ev
                 }
                 if ev.modifierFlags.contains(.command) || ev.modifierFlags.contains(.option) || ev.modifierFlags.contains(.control) {
@@ -334,6 +391,10 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
                 return nil
             }
         }
+        NotificationCenter.default.addObserver(self, selector: #selector(appDidBecomeActive),
+                                               name: NSApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(appWillResignActive),
+                                               name: NSApplication.willResignActiveNotification, object: nil)
     }
 
     private func stepMovement() {
