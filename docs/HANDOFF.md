@@ -1,0 +1,59 @@
+# Handoff — BlenderMind (Stand 24.12.2026, abends)
+
+Alle Angaben waren beim Schreiben wahr; vor dem Handeln Git-Status/Dateien prüfen.
+
+## Ziel
+Ein kleines LLM (Qwen3.5 4B, lokal via llama-server) lebt als Figur in einer 3D-Welt, sieht per eigener Kamera (POV-Bild + Zustandstext), entscheidet selbst in Echtzeit, hat Persönlichkeit + Langzeitgedächtnis + Chat mit dem Beobachter (Second-Life-Style). Auslieferung als macOS-App + DMG (Doppelklick startet Welt/Modell/Schleife; Beenden stoppt alles). Repo: `~/Desktop/BlenderMind` (Git, letzter Commit `b67310f`).
+
+## Architektur
+```
+App (SwiftUI + SceneKit) ─ startet/überwacht/beendet:
+  ├─ llama-server (Kindprozess, 127.0.0.1:<freier Port>, Qwen3.5 4B Q4 + mmproj)
+  └─ Blender -b (Kindprozess: world/world.blend, agent/live.py)
+       Echtzeit-Schleife: POV-Render (EEVEE 448×336) → Zustandstext → LLM (Worker-Thread)
+       → Aktion als Playback (1,2 m/s, Kollision) → live.json (10 Hz), log.jsonl, frames/
+  App liest live.json/log.jsonl/self.json/chat.jsonl/current.png, schreibt observer.json (WASD+Maus-First-Person), chat_in.jsonl, CONTROL
+```
+- **Welt v4.1 „Waldlager"**: 16,8 × 16,8 m, Kenney Mini Forest/Dungeon (CC0) ×2,4: Hütte, 2 Zelte, Feuerstelle, Tisch, Fass, Kiste, Zielscheibe, Fahne, Fels, 4 Bäume, Zaun, Gras/Dirt-Kacheln. 16 Objekte, 16 Blocker (Kartenrand inkl.), 141 begehbare 1-m-Zellen.
+- **Figuren**: KI = Quaternius `Worker_Male` (1,75 m, Idle-Pose, eingefärbt); Beobachter = Kenney-Ritter (orange, 1,65 m). Beide CC0 (`assets/README.md`).
+- **Aktionen** (Schema-erzwungen, max_tokens 140): `gehen, drehen, warten, gehe_nach` + `denken/sagen/notiz/merk`. `gehe_nach` = A*-Pfad (0,5-m-Raster, 9 m/Schritt) zu einem der 16 Objekte.
+- **Wahrnehmung/Zustandstext** (`agent/observe.py`): Selbst → Handoff → Unverlierbar → Tick/Position/Blick → 5 Boden-Abstände → Im Blickfeld (Objekt, links/Mitte/rechts, Meter) → Beobachter-Zeile → Langeweile → Erinnerungen (letzte 3 + 2 relevante) → Chatverlauf (4) → offene Chat-Nachricht → Letzte Aktion/Davor → Notizbuch → Hinweis → (POV-Bild).
+- **Gedächtnis v3** (`agent/contextmem.py`, `agent/mind.py`): `mind/self.json` (Selbstbild, Eigenschaften, mag/mag nicht, Interessen, Vorhaben, seen), `memory.jsonl` (IDs, Arten erlebnis/erkenntnis/reflexion/gespraech/konsolidiert/beziehung), `chat.jsonl`, `world.json`; **Handoff** alle 100 Ticks + beim Beenden (LLM: stand/ereignisse/entwicklungen/entscheidungen/aufgaben/fakten/remarkable_neu/zusammenfassen/veraltet/beziehungen) → `handoff.json` + `handoffs/`; **Remarkable** (`remarkable.jsonl`, max 12, „Unverlierbar: …"); **Konsolidierung** deterministisch alle 50 Ticks (Duplikate, Archiv `memory_archiv.jsonl`) + LLM-Vorschläge; **Not-Handoff** (`fallback_handoff`) bei Modellfehler/Zeitablauf.
+- **Reflexion** alle 15 Ticks + beim Beenden (`self.json`-Merge, gekappt).
+- **Langeweile** deterministisch 0–100 (steigt +2/+3 Warten, sinkt bei neuer Zelle/Objekt/Chat/Interaktion).
+
+## Dateien (wichtig)
+- `agent/{worlddata,geometry,act,observe,brain,contextmem,mind,livecore,live,scene,log}.py` — Logik pur, außer `live/scene/observe(render)/log` (bpy in Funktionen).
+- `world/build_camp.py` → `world/world.blend`, `world/city.usdz` (SceneKit, **Y-up: Inhalt −90° um X gekippt exportiert**), `world/char_robot.usdz`, `world/city.json` (Objekte, Blocker, Spawn, Bälle) — alles deterministisch.
+- `app/BlenderMind/Sources/{BlenderMindApp,Engine,ContentView,GameScene}.swift`; `GameScene` lädt city.usdz/char_robot.usdz, FPV-Rig (yaw→pitch, kein Roll), WASD-Kollision aus city.json, Maus-Look ohne Klick (Esc).
+- `packaging/build_app.sh 35-4b [--dmg] [--install]` (baut in `$TMPDIR/blendermind_build`, ad-hoc-Signatur, Modelle/Agent/World ins Bundle); `tools/acceptance_app.sh 75` (3× Start/erster Tick/quit/Prozess-Check).
+- Tests: `python3 -m unittest tests.test_pure tests.test_brain tests.test_mind tests.test_live_pure tests.test_nav tests.test_context` (75) · `python3 -m unittest tests.test_live_blender` (6, Fake-Brain) · `blender -b world/world.blend -P tests/test_blender.py` (6).
+- Docs: `README.md`, `docs/BESCHREIBUNG.md` (Konzept + Versionshistorie), `docs/ACCEPTANCE.md`, Specs in `docs/superpowers/specs/` (v1 blendermind, v2 leben, v3 kontext, v4 staedtchen inkl. Nachtrag v4.1), `docs/CHATGPT_BRIEF.md`.
+- Assets: `assets/forest`, `assets/dungeon`, `assets/chars` (CC0, Quellen in `assets/README.md`). Modelle in `models/` (gitignored): qwen35-4b-q4.gguf + mmproj, qwen35-2b, lfm3vl-2b, qwen3vl-4b/8b, gemma4.
+- App-Daten: `~/Library/Application Support/BlenderMind/mind/` (+ Archive `mind_alt_20261224-151611` (v1/2), `mind_v3_hof`, `mind_v4_stadt`), `runs/<ts>-leben/`.
+- Scratch: `~/.hermes/cache/scratch/` (Helfer: `v4_run.sh`, `fin_test.sh`, `mem_test.sh`, `patch_*.py`, `ghskills/`).
+
+## Verifiziert (zuletzt)
+- Tests 75 + 6 + 6 grün; echter 4B-Lauf `runs/v4test`: feuerstelle → tisch → red_ball → blue_ball, 17,9 m, 0 Kollisionen, p50 2,46 s, Render p50 126 ms.
+- App-Build + Abnahme (v4.1): FAILS=0 (3× PASS, erster Tick ~9 s, keine Restprozesse); frischer Mind mit handoff.json/handoffs/remarkable. v4 (Stadt) war ebenfalls 3× PASS.
+- USDZ-Bbox SceneKit: x ±8.9, y −0.7..5.8, z ±8.4 (aufrecht). POV-Render sauber (Kamera 0,46 m vor Kopf), Worker sichtbar, Ritter nur wenn `set_observer` aktiv.
+
+## Getroffene Entscheidungen
+- Kein Greifen/Ablegen (v3 entfernt); kein `oeffnen` (v4); keine Tools/Function-Calls.
+- `gehe_nach` statt mehrstufigem Planen; deterministische Hinweise (Wiederholung/Dreh-Schleife/Hindernis/Langeweile) statt größerem Modell.
+- Kollision: nur große Teile blockieren; Weltdaten aus `city.json`, identisch für Blender-Logik und SceneKit.
+- SceneKit lädt USDZ direkt (kein glTF); Blender exportiert dafür vorgekippt.
+- Beim Beenden: finaler Handoff **seriell vor** der Reflexion (GPU), App wartet bis 32 s auf Blender; Not-Handoff verhindert Datenverlust.
+- Token-Sparmodus dauerhaft (caveman-Skill + Memory-Eintrag); Effizienz-Skills installiert: `caveman, i-have-adhd, strategic-compact, context-engineering, writing-for-agents, handoff` (`~/.hermes/skills/efficiency/`).
+- Blender-Aufrufe: immer `--python-exit-code 1`; Builds/Signaturen in `$TMPDIR` (FinderInfo-xattr sonst codesign-Fehler).
+
+## Offene Punkte / nächste Schritte
+1. v4.1-Bundle-Abnahme bestätigen (Log `/tmp`/Notify) und ggf. App-Snapshot im echten Bundle prüfen (SceneKit: Lichtung + Worker).
+2. Beobachter-Figur im 3D-Fenster: `playerNode` ist noch die Kapsel (in First Person unsichtbar) — optional Ritter-Modell.
+3. Worker-Textur: Figur ist eingefärbt (flache Materialfarben), Gesicht weiß — optional bessere Farben/Textur.
+4. Handoff/Remarkable-Qualität des 4B in längeren Läufen beobachten (z. B. 100+ Ticks, `--handoff-every 100`).
+5. 2B-„Turbo"-Build (`packaging/build_app.sh 35-2b`) nicht neu getestet.
+6. Bekannte Grenzen: 4B wiederholt Ziele gelegentlich („Du stehst schon bei …"), `loop_hz` im Blender-Render ~16–48; KI-Modell-Wahl in App via `models/manifest.json`.
+
+## Vorgeschlagene Skills (skill_view)
+`caveman` (Token-Stil, aktiv), `handoff`, `strategic-compact`, `writing-for-agents`, `blender-headless-python`, `local-vlm-llamacpp`, `macos-app-dmg-packaging`, `xcode-ios-development`, `swiftui-pro` (bei Swift-Arbeit), `superpowers:*`.
