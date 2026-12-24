@@ -2,6 +2,13 @@
 
 Alle Angaben waren beim Schreiben wahr; vor dem Handeln Git-Status/Dateien prüfen.
 
+## Stand v6.7 (24.12.2026) — Map in Blender bearbeiten ohne manuelles Konvertieren
+- Kartenpaket enthält jetzt `source.blend` (bearbeitbare Map; Kopie von Lukas' Desktop-Datei). App-Start prüft bei eigenen Karten: source.blend neuer als world.blend/city.json/city.usdz → baut automatisch neu (`Engine.rebuildStaleMaps` ruft gebündeltes Blender mit `world/build_flatmap.py` + `BM_PACK_DIR`). Getestet: touch source → App-Start → world.blend/city.json neu (1–2 s).
+- `world/build_flatmap.py` generalisiert: Boden = flächengrößtes Mesh (Name ground/terrain/map/floor bevorzugt), Physik-Raycasts 0,5 m über ganze Karte mit Überhang-/Steig-Regeln (LOW_STEP 0,45, HEADROOM 1,35), Blocker-Row-Merge-Bug gefixt (794 → 8), city.usdz exportiert ALLE Karten-Meshes; Paketname = Ordnername; `tools/rebuild_map.sh <pack>` für CLI.
+- Menü: Stift-Button neben eigenen Karten mit source.blend → `editMap` öffnet source.blend im Standard-Blender (`NSWorkspace.open`); Hinweistext aktualisiert.
+- Bundle: `build_app.sh` kopiert `world/*.py` (Builder) + `assets/chars/{worker.fbx,character-knight.glb}` (1,7 MB) mit, damit der Auto-Neubau in der App funktioniert.
+- Map_200x200 neu gebaut: 396×396-Raster, 155 236 begehbare Zellen, 8 Blocker, Spawn (-0,25; 0,25).
+
 ## Stand v6.6 (24.12.2026) — Zweite Karte: Map 200×200 (Lukas' Desktop-Blend)
 - `Desktop/Map_200x200.blend` = eine grüne 200×200-m-Ebene (1 Mesh `Map_200x200`, Material MapGround, z=0). Neuer Builder `world/build_flatmap.py` (generisch für einfache Ebenen): `BM_PACK_DIR=<pack> blender -b <map>.blend -P world/build_flatmap.py` → world.blend (Worker 1,75 m/Ritter/Kameras, Himmel aufgehellt, EEVEE 448×336), city.json (Bounds ±99, Höhenkarte 198×198 flach, 4 Randblocker, Spawn 0,0), city.usdz (Ebene, Y-up), char_robot.usdz.
 - Paket liegt in `~/Library/Application Support/BlenderMind/maps/Map_200x200/`; `active_map.txt` = `Map_200x200` (also vorausgewählt im Startmenü). Altes Creek-Mind archiviert → `mind_creek_v64`.

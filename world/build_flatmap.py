@@ -1,10 +1,16 @@
-"""Baut ein fertiges Karten-Paket aus der einfachen 200×200-Ebene (Map_200x200.blend).
+"""Baut ein fertiges Karten-Paket aus einem beliebigen Blender-Blend (Ebene/Terrain + optional Objekte).
 
-  BM_PACK_DIR="$HOME/Library/Application Support/BlenderMind/maps/Map_200x200" \\
-    blender -b ~/Desktop/Map_200x200.blend --python-exit-code 1 -P world/build_flatmap.py
+  BM_PACK_DIR="$HOME/Library/Application Support/BlenderMind/maps/<Name>" \\
+    blender -b <map>.blend --python-exit-code 1 -P world/build_flatmap.py
 
 Erzeugt im Paketordner: world.blend, city.json, city.usdz, char_robot.usdz.
-Map: 200×200 m Ebene (z=0), keine Hindernisse außer Kartenrand; Spawn (0, 0).
+- Boden/Terrain = flächengrößtes Mesh (oder Name enthält ground/terrain/map/floor).
+- Physik: Raycasts mit 0,5-m-Raster über die ganze Karte; andere Objekte blockieren nur, wenn sie
+  zwischen 0,45 m und 1,35 m über dem Boden liegen (niedrige Stufen/Steine ≤ 0,45 m und Überhänge
+  wie Baumkronen/Dächer > 1,35 m blockieren NICHT). Wasser gibt es hier nicht.
+- Bearbeitet wird `source.blend` im Paketordner; die App baut das Paket automatisch neu, wenn
+  source.blend neuer ist als world.blend/city.json/city.usdz (beim App-Start), sonst
+  tools/rebuild_map.sh <packdir>.
 """
 import json
 import math
@@ -26,8 +32,10 @@ OUT_CITY_USDZ = os.path.join(OUT_DIR, "city.usdz")
 OUT_ROBOT_USDZ = os.path.join(OUT_DIR, "char_robot.usdz")
 
 CHAR_H, KNIGHT_H = 1.75, 1.65
-MAP_NAME = "Map 200×200"
-GROUND_NAME = "Map_200x200"
+STEP = 0.5            # Physik-Raster
+SLOPE_MAX = 0.6       # max. Höhendifferenz zwischen 0,5-m-Nachbarn
+HEADROOM = 1.35       # Überhänge (Kronen/Traufen) darüber blockieren nicht
+LOW_STEP = 0.45       # niedrige Objekte (Stufen/Steine) bis dahin steigt man drüber
 
 sc = bpy.context.scene
 t0 = time.time()
@@ -50,20 +58,158 @@ def obj_box(o):
     return [min(xs), max(xs), min(ys), max(ys), min(zs), max(zs)]
 
 
-ground = bpy.data.objects[GROUND_NAME]
-gb = obj_box(ground)
-X0, X1, Y0, Y1 = round(gb[0]) + 1, round(gb[1]) - 1, round(gb[2]) + 1, round(gb[3]) - 1
-log("BOUNDS", X0, X1, Y0, Y1, "ground", [round(v, 1) for v in gb])
+# ---------------------------------------------------------------- 1) Boden finden
+meshes = [o for o in sc.objects if o.type == "MESH"]
+if not meshes:
+    raise SystemExit("CVF ERROR: kein Mesh in der Datei")
 
-# Himmel heller als im Quell-Blend (0.05 dunkel) → POV-Bild freundlich wie in der App
+
+def area_xy(o):
+    b = obj_box(o)
+    return 0.0 if b is None else max(0.0, (b[1] - b[0]) * (b[3] - b[2]))
+
+
+cands = [o for o in meshes if any(k in o.name.lower() for k in ("ground", "terrain", "map", "floor"))]
+ground = max(cands or meshes, key=area_xy)
+gb = obj_box(ground)
+X0, X1, Y0, Y1 = int(round(gb[0] + 1)), int(round(gb[1] - 1)), int(round(gb[2] + 1)), int(round(gb[3] - 1))
+obstacles = [o for o in meshes if o is not ground and o not in ground.children_recursive]
+log("GROUND", ground.name, "bounds", X0, X1, Y0, Y1, "ground_bbox", [round(v, 1) for v in gb], "obstacle_meshes", len(obstacles))
+
+# Himmel aufhellen, falls dunkel (0,05 wie im Quell-Blend)
 w = sc.world
 if w and w.use_nodes:
     bg = w.node_tree.nodes.get("Background")
-    if bg:
+    if bg and max(bg.inputs[0].default_value[:3]) < 0.2:
         bg.inputs[0].default_value = (0.55, 0.72, 0.95, 1.0)
         bg.inputs[1].default_value = 1.0
 
+# ---------------------------------------------------------------- 2) Physik (ganze Karte, 0,5 m)
+gw, gh = int(round((X1 - X0) / STEP)), int(round((Y1 - Y0) / STEP))
+hz = [[None] * gw for _ in range(gh)]
+walk_raw = [[False] * gw for _ in range(gh)]
+dg = bpy.context.evaluated_depsgraph_get()
+g_mwi = ground.matrix_world.inverted()
 
+
+def ground_z_at(x, y):
+    o_l = g_mwi @ Vector((x, y, 90.0))
+    d_l = (g_mwi.to_3x3() @ Vector((0.0, 0.0, -1.0))).normalized()
+    hit, loc, _n, _i = ground.ray_cast(o_l, d_l)
+    return (ground.matrix_world @ loc).z if hit else None
+
+
+t0 = time.time()
+for j in range(gh):
+    y = Y0 + (j + 0.5) * STEP
+    for i in range(gw):
+        x = X0 + (i + 0.5) * STEP
+        tz = ground_z_at(x, y)
+        hit, loc, _n, _idx, obj, _m = sc.ray_cast(dg, Vector((x, y, 90.0)), Vector((0, 0, -1)))
+        if not hit:
+            if tz is not None:
+                hz[j][i] = tz
+                walk_raw[j][i] = True
+            continue
+        z = loc.z
+        if obj is ground or obj in ground.children_recursive:
+            hz[j][i] = z
+            walk_raw[j][i] = True
+            continue
+        base = tz if tz is not None else 0.0
+        dz = z - base
+        if dz <= LOW_STEP:
+            hz[j][i] = base          # flaches Hindernis am Boden (Stufe/Stein) → steigbar
+            walk_raw[j][i] = True
+            continue
+        if dz > HEADROOM:
+            # Überhang? Zweiter Ray knapp über dem Boden: blockiert nur zwischen LOW_STEP und HEADROOM
+            h2, l2, _n2, _i2, _o2, _m2 = sc.ray_cast(dg, Vector((x, y, base + HEADROOM)), Vector((0, 0, -1)))
+            if h2 and l2.z > base + LOW_STEP:
+                continue
+            hz[j][i] = base
+            walk_raw[j][i] = True
+            continue
+        # Hindernis zwischen Boden und 1,35 m → blockiert
+log("RAY", gw, gh, "sec", round(time.time() - t0, 1), "walk_raw", sum(sum(1 for v in r if v) for r in walk_raw))
+
+walk = [[False] * gw for _ in range(gh)]
+for j in range(1, gh - 1):
+    for i in range(1, gw - 1):
+        if not walk_raw[j][i]:
+            continue
+        z = hz[j][i]
+        if z is None:
+            continue
+        nb = [(j + dj, i + di) for dj, di in ((1, 0), (-1, 0), (0, 1), (0, -1)) if walk_raw[j + dj][i + di]]
+        if not nb:
+            continue
+        if all(hz[jj][ii] is not None and abs(hz[jj][ii] - z) <= SLOPE_MAX for jj, ii in nb):
+            walk[j][i] = True
+
+seen = [[False] * gw for _ in range(gh)]
+best = []
+for j0 in range(gh):
+    for i0 in range(gw):
+        if walk[j0][i0] and not seen[j0][i0]:
+            comp = []
+            stack = [(j0, i0)]
+            seen[j0][i0] = True
+            while stack:
+                j, i = stack.pop()
+                comp.append((j, i))
+                for dj, di in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    jj, ii = j + dj, i + di
+                    if 0 <= jj < gh and 0 <= ii < gw and walk[jj][ii] and not seen[jj][ii]:
+                        seen[jj][ii] = True
+                        stack.append((jj, ii))
+            if len(comp) > len(best):
+                best = comp
+wset = set(best)
+log("WALKABLE", len(wset), "of", gw * gh)
+
+tx, ty = 0.0, 0.0
+if not (X0 < tx < X1 and Y0 < ty < Y1):
+    tx, ty = (X0 + X1) / 2.0, (Y0 + Y1) / 2.0
+sp = None
+for (j, i) in wset:
+    x, y = X0 + (i + 0.5) * STEP, Y0 + (j + 0.5) * STEP
+    dd = math.hypot(x - tx, y - ty)
+    if sp is None or dd < sp[0]:
+        sp = (dd, x, y, hz[j][i])
+SPAWN = [round(sp[1], 2), round(sp[2], 2), 0.0] if sp else [0.0, 0.0, 0.0]
+log("SPAWN", SPAWN, "z", round(sp[3], 2) if sp else None)
+
+blocked = [[(j, i) not in wset for i in range(gw)] for j in range(gh)]
+rects = []
+for j in range(gh):
+    i = 0
+    while i < gw:
+        if blocked[j][i]:
+            i0 = i
+            while i < gw and blocked[j][i]:
+                i += 1
+            rects.append([round(X0 + i0 * STEP, 2), round(Y0 + j * STEP, 2), round(X0 + i * STEP, 2), round(Y0 + (j + 1) * STEP, 2)])
+        else:
+            i += 1
+merged = {}
+extra = []
+for b in rects:
+    key = (b[0], b[2])
+    r = merged.get(key)
+    if r is not None and abs(r[3] - b[1]) < 1e-6:
+        r[3] = b[3]
+    else:
+        if r is not None:
+            extra.append(r)
+        merged[key] = b
+blockers = [list(v) for v in merged.values()] + [list(v) for v in extra]
+for b in ([X0 - 4, Y1, X1 + 4, Y1 + 6], [X0 - 4, Y0 - 6, X1 + 4, Y0], [X0 - 4, Y0, X0, Y1], [X1, Y0, X1 + 4, Y1]):
+    blockers.append(b)
+hmap = [[round(z, 2) if z is not None else 0.0 for z in row] for row in hz]
+log("BLOCKERS", len(blockers), "HEIGHTMAP", gw, gh)
+
+# ---------------------------------------------------------------- 3) Figur, Beobachter, Kameras
 def import_char(path, height, kind):
     before = set(bpy.data.objects)
     if kind == "fbx":
@@ -202,26 +348,25 @@ def export_usdz(path, objects):
     log("USDZ", os.path.basename(path), res, os.path.getsize(path))
 
 
+# Anzeige: alle Karten-Meshes (Boden + Objekte), ohne Figuren/Beobachter
+excl = set(worker_parts) | set(knight_parts) | {worker_holder, knight_holder}
+excl |= set(worker_holder.children_recursive) | set(knight_holder.children_recursive)
+map_objects = [o for o in sc.objects if o.type == "MESH" and o not in excl]
 export_usdz(OUT_ROBOT_USDZ, [worker_holder] + worker_parts + list(worker_holder.children_recursive))
-export_usdz(OUT_CITY_USDZ, [ground])
+export_usdz(OUT_CITY_USDZ, map_objects)
 
-SPAWN = [0.0, 0.0, 0.0]
-STEP = 1.0
-gw, gh = int(round((X1 - X0) / STEP)), int(round((Y1 - Y0) / STEP))
-hmap = [[0.0] * gw for _ in range(gh)]
-blockers = [[X0 - 4.0, Y1, X1 + 4.0, Y1 + 6.0], [X0 - 4.0, Y0 - 6.0, X1 + 4.0, Y0],
-            [X0 - 4.0, Y0, X0, Y1], [X1, Y0, X1 + 4.0, Y1]]
+name = os.environ.get("BM_MAP_NAME") or os.path.basename(os.path.normpath(OUT_DIR))
 data = {
-    "name": MAP_NAME,
+    "name": name,
     "bounds": [float(X0), float(X1), float(Y0), float(Y1)],
-    "ground_z": 0.0,
+    "ground_z": round(sp[3], 2) if sp else 0.0,
     "heightmap": {"x0": float(X0), "y0": float(Y0), "step": STEP, "w": gw, "h": gh, "z": hmap},
     "spawn": SPAWN,
     "blockers": blockers,
 }
 with open(OUT_JSON, "w", encoding="utf-8") as f:
     json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
-log("CITY_JSON", len(blockers), "blockers", gw, "x", gh, "cells", os.path.getsize(OUT_JSON), "bytes")
+log("CITY_JSON", name, len(blockers), "blockers", os.path.getsize(OUT_JSON), "bytes")
 
 bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND)
 log("SAVED", OUT_BLEND, os.path.getsize(OUT_BLEND), "total_sec", round(time.time() - t0, 1))

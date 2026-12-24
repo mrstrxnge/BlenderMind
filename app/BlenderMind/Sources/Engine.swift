@@ -131,12 +131,50 @@ final class Engine: ObservableObject {
 
     init() {
         loadConfig()
+        rebuildStaleMaps()
         loadMaps()
         loadActiveMap()
         cleanupOrphans()
     }
 
     // MARK: - Karten (Startmenü)
+
+    private func modTime(_ u: URL) -> TimeInterval {
+        ((try? fm.attributesOfItem(atPath: u.path))?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+    }
+
+    /// Eigene Karten: Ist source.blend neuer als die gebauten Dateien, alles automatisch neu bauen
+    /// (world.blend, city.json, city.usdz, char_robot.usdz). So reicht Bearbeiten in Blender + App-Start.
+    private func rebuildStaleMaps() {
+        guard let dirs = try? fm.contentsOfDirectory(at: mapsRoot, includingPropertiesForKeys: nil) else { return }
+        for d in dirs {
+            let src = d.appendingPathComponent("source.blend")
+            let world = d.appendingPathComponent("world.blend")
+            guard fm.fileExists(atPath: src.path), fm.fileExists(atPath: world.path) else { continue }
+            let built = max(modTime(world), max(modTime(d.appendingPathComponent("city.json")), modTime(d.appendingPathComponent("city.usdz"))))
+            guard modTime(src) > built else { continue }
+            let b = Process()
+            b.executableURL = blenderURL()
+            b.arguments = ["-b", src.path, "--python-exit-code", "1", "-P", resourceURL("world/build_flatmap.py").path]
+            var env = ProcessInfo.processInfo.environment
+            env["BM_PACK_DIR"] = d.path
+            b.environment = env
+            b.standardOutput = FileHandle.nullDevice
+            b.standardError = FileHandle.nullDevice
+            try? b.run()
+            b.waitUntilExit()
+        }
+    }
+
+    func hasSource(_ id: String) -> Bool {
+        id != "builtin" && fm.fileExists(atPath: mapsRoot.appendingPathComponent(id).appendingPathComponent("source.blend").path)
+    }
+
+    /// Bearbeitbare Map-Datei (source.blend) im Standard-Blender öffnen.
+    func editMap(_ id: String) {
+        guard hasSource(id) else { return }
+        NSWorkspace.shared.open(mapsRoot.appendingPathComponent(id).appendingPathComponent("source.blend"))
+    }
 
     private func mapName(at dir: URL) -> String {
         if let data = try? Data(contentsOf: dir.appendingPathComponent("city.json")),

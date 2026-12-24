@@ -111,3 +111,8 @@ Bundle: `dist/BlenderMind-35-4b.dmg` (3,4 GB), installiert unter `/Applications/
 ## v6.6 — Map 200×200 als zweite Karte (24.12.2026)
 - `world/build_flatmap.py`: baut aus der flachen 200×200-Ebene ein Karten-Paket (world.blend 758 KB, city.json 157 KB, city.usdz 3,6 KB, char_robot.usdz 175 KB) → `maps/Map_200x200/`, `active_map.txt` gesetzt, Startmenü zeigt sie mit Haken; Creek-Mind nach `mind_creek_v64` archiviert.
 - Geprüft: Python-Gegenprobe (Name „Map 200×200“, Bounds ±99, 39 204 Zellen, Spawn frei), SceneKit-Snapshot grün/Himmel, App-Testlauf 55 Ticks ohne Fehler.
+
+## v6.7 — Karte in Blender editieren, Auto-Neubau (24.12.2026)
+- source.blend im Kartenpaket; App baut bei neuerem source.blend automatisch neu (world.blend, city.json, city.usdz, char_robot.usdz). Getestet: touch source.blend 21:07:24 → App-Start → world.blend/city.json 21:07:41 neu.
+- build_flatmap.py generalisiert (Boden-Erkennung, 0,5-m-Raycast-Physik mit LOW_STEP/HEADROOM, Merge-Fix, alle Meshes in city.usdz); tools/rebuild_map.sh; Menü-Stift öffnet source.blend.
+- Bundle enthält world/*.py + assets/chars. Menü-Snapshot geprüft (Stift bei Map_200x200, Haken auf Map_200x200).

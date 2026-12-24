@@ -104,26 +104,35 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Karte wählen").font(.title2.bold())
                 ForEach(engine.maps) { m in
-                    Button { engine.chooseMap(m.id) } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: m.isBuiltin ? "shippingbox" : "map")
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(m.name).font(.headline)
-                                Text(m.isBuiltin ? "Mitgeliefert" : m.id).font(.caption).foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        Button { engine.chooseMap(m.id) } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: m.isBuiltin ? "shippingbox" : "map")
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(m.name).font(.headline)
+                                    Text(m.isBuiltin ? "Mitgeliefert" : m.id).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if m.id == engine.activeMapId {
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                                }
                             }
-                            Spacer()
-                            if m.id == engine.activeMapId {
-                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                            }
+                            .padding(10)
+                            .frame(width: 430)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.08)))
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.18)))
                         }
-                        .padding(10)
-                        .frame(width: 430)
-                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.08)))
-                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.18)))
+                        .buttonStyle(.plain)
+                        if engine.hasSource(m.id) {
+                            Button { engine.editMap(m.id) } label: {
+                                Image(systemName: "pencil.circle.fill").font(.title2)
+                            }
+                            .buttonStyle(.plain)
+                            .help("source.blend in Blender bearbeiten")
+                        }
                     }
-                    .buttonStyle(.plain)
                 }
-                Text("Eigene Karten: Ordner nach ~/Library/Application Support/BlenderMind/maps/<Name>/ legen mit city.json, city.usdz, world.blend und char_robot.usdz — dann App neu starten.")
+                Text("Eigene Karten: Ordner nach ~/Library/Application Support/BlenderMind/maps/<Name>/ legen (city.json, city.usdz, world.blend, char_robot.usdz; source.blend = bearbeitbare Map). Map in Blender ändern und speichern → beim nächsten App-Start wird sie automatisch neu gebaut (Stift-Symbol öffnet source.blend).")
                     .font(.caption).foregroundStyle(.secondary).frame(width: 430, alignment: .leading)
                 Text("Klick auf die Karte startet das Leben (andere Karte = App startet neu).")
                     .font(.caption2).foregroundStyle(.secondary)

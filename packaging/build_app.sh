@@ -94,6 +94,9 @@ cp "$ROOT"/agent/*.py "$RES/agent/"
 cp "$ROOT/world/city.json" "$RES/world/city.json"
 cp "$ROOT/world/city.usdz" "$RES/world/city.usdz"
 cp "$ROOT/world/char_robot.usdz" "$RES/world/char_robot.usdz"
+cp "$ROOT"/world/*.py "$RES/world/"          # Builder-Skripte (Auto-Neubau bearbeiteter Karten)
+mkdir -p "$RES/assets/chars"                 # Figuren für den Auto-Neubau (Worker + Ritter)
+cp "$ROOT/assets/chars/worker.fbx" "$ROOT/assets/chars/character-knight.glb" "$RES/assets/chars/"
 
 echo "== 5/6 Signieren"
 codesign --force -s - "$APP"
