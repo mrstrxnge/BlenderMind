@@ -24,7 +24,7 @@ class Journal:
         CREATE INDEX IF NOT EXISTS snap_idx ON snapshots(stream,id);
         CREATE TABLE IF NOT EXISTS legacy(name TEXT PRIMARY KEY, data BLOB);
         """)
-        if str(path) != ":memory:":
+        if str(path) != ":memory:" and agent == "local":
             with self.db:
                 for name in ("self.json","world.json","memory.jsonl","chat.jsonl"):
                     p = Path(path).parent/name

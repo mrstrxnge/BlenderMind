@@ -102,3 +102,33 @@ class LifeTests(unittest.TestCase):
         work.close()
         self.assertEqual(result,["chat","reflection"])
         self.assertIsInstance(expired.exception(),TimeoutError)
+
+    def test_frontier_beyond_local_search(self):
+        from agent import navgrid, worlddata as W, autonomy
+        nav = navgrid.NavGrid(-20,-20,.5,80,80,bytearray([1]*6400))
+        visited = {(x,y) for x in range(-9,10) for y in range(-9,10)}
+        args = (nav,.25,.25,visited,W.cell_of,set())
+        self.assertIsNone(autonomy.pick_goal(*args))
+        goal = autonomy.frontier(*args)
+        self.assertIsNotNone(goal)
+        self.assertNotIn(W.cell_of(*goal[:2]),visited)
+        self.assertLessEqual(goal[2],17)
+
+    def test_expired_decision_skips_model(self):
+        from queue import Queue
+        from agent import live
+        q = Queue()
+        live._decide_worker(None,None,None,q,deadline=1)
+        self.assertEqual(q.get_nowait(),{"expired":True})
+
+    def test_legacy_and_resume(self):
+        original = Path(self.path).parent/"self.json"
+        original.write_text('{"name":"old"}')
+        store = decision.Mind(self.path,"world")
+        store.call("sense",event=frame(1,status="arrived",target=[1,2]))
+        store.call("close")
+        store = decision.Mind(self.path,"world")
+        self.addCleanup(store.call,"close")
+        self.assertEqual(store.call("completed"),[[1,2]])
+        self.assertEqual(store.call("restore")["last_tick"],1)
+        self.assertEqual(store.log.db.execute("SELECT data FROM legacy").fetchone()[0],original.read_bytes())

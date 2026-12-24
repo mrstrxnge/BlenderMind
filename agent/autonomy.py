@@ -22,7 +22,7 @@ def pick_goal(nav, x, y, visited, cell_of, excluded):
         if len(seen) == 12:
             break
         seen.add(cell)
-        path = nav.path(x, y, tx, ty)
+        path = nav.path(x, y, tx, ty, max_nodes=2500)
         if path:
             length = sum(math.dist(a, b) for a, b in zip([(x, y)] + path, path))
             if length <= 12:
@@ -63,7 +63,8 @@ class Pilot:
 
     def candidate(self, nav, state, world, cell_of, tick):
         self.excluded = {c: end for c, end in self.excluded.items() if end > tick}
-        return pick_goal(nav, state.x, state.y, world.visited_cells, cell_of, self.completed.union(self.excluded))
+        args = nav, state.x, state.y, world.visited_cells, cell_of, self.completed.union(self.excluded)
+        return pick_goal(*args) or frontier(*args)
 
     def select(self, v, candidate, bonus):
         if self.goal is None:
@@ -105,3 +106,28 @@ class Pilot:
                     status = "aborted"
         return dict(auto_intent="rest" if goal is None else "explore",
                     auto_goal_xy=goal, auto_result=status)
+
+
+def frontier(nav, x, y, visited, cell_of, excluded):
+    """Expand from known cells when the local sampler runs out of candidates."""
+    fringe = set()
+    for i, j in visited:
+        if abs(i-x) > 16 or abs(j-y) > 16:
+            continue
+        for c in ((i-1,j),(i+1,j),(i,j-1),(i,j+1)):
+            if c not in visited and c not in excluded:
+                fringe.add(c)
+    points = []
+    for i,j in fringe:
+        tx,ty = nav.center(*nav.ij(i+.5,j+.5))
+        distance = math.hypot(tx-x,ty-y)
+        if (2 <= distance <= 15 and nav.ok(*nav.ij(tx,ty))
+                and cell_of(tx,ty) == (i,j)):
+            points.append((distance,tx,ty))
+    for _,tx,ty in sorted(points)[:6]:
+        route = nav.path(x,y,tx,ty,max_nodes=2500)
+        if route:
+            length = sum(map(math.dist,route,route[1:]))
+            if length <= 17:
+                return tx,ty,length
+    return None
