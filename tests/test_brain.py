@@ -19,10 +19,10 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual(a["dauer_s"], 0.25)
 
     def test_validate_bad_ziel_becomes_none(self):
-        a, w = B.validate_action({"aktion": "greifen", "ziel": "schatz", "notiz": "x"})
+        a, w = B.validate_action({"aktion": "gehe_nach", "ziel": "schatz", "notiz": "x"})
         self.assertIsNone(a["ziel"])
         self.assertTrue(any("ziel" in x.lower() for x in w))
-        a, w = B.validate_action({"aktion": "greifen", "ziel": "red_ball"})
+        a, w = B.validate_action({"aktion": "gehe_nach", "ziel": "red_ball"})
         self.assertEqual(a["ziel"], "red_ball")
         self.assertEqual(w, [])
 
@@ -78,7 +78,7 @@ class SchemaTests(unittest.TestCase):
     def test_schema_lists_all_actions(self):
         enum = B.ACTION_SCHEMA["properties"]["aktion"]["enum"]
         self.assertEqual(set(enum), set(B.ALLOWED_ACTIONS))
-        self.assertEqual(len(enum), 7)
+        self.assertEqual(len(enum), 5)
         for k in ("denken", "sagen", "aktion", "richtung_grad", "dauer_s", "ziel", "notiz", "merk"):
             self.assertIn(k, B.ACTION_SCHEMA["required"])
         self.assertEqual(B.ACTION_SCHEMA["properties"]["merk"]["type"], "string")

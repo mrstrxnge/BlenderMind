@@ -36,23 +36,13 @@ class SceneTests(unittest.TestCase):
         self.assertAlmostEqual(root.rotation_euler.z, -1.5708, places=3)
         self.assertAlmostEqual(root.location.x, 0.0, places=3)
 
-    def test_scene_reflects_ball_on_table(self):
-        self.world.balls["red_ball"].update(x=2.5, y=2.8, z=0.94, support="table")
+    def test_scene_reflects_ball_positions(self):
+        self.world.balls["red_ball"].update(x=2.5, y=2.8, z=0.94)
         S.setup_world_objects(self.state, self.world)
         loc = bpy.data.objects["red_ball"].location
         self.assertAlmostEqual(loc.x, 2.5, places=3)
         self.assertAlmostEqual(loc.y, 2.8, places=3)
         self.assertAlmostEqual(loc.z, 0.94, places=3)
-
-    def test_held_ball_position(self):
-        self.state.x, self.state.y, self.state.yaw = 1.0, 2.0, 90.0
-        self.world.held = "red_ball"
-        self.world.balls["red_ball"]["support"] = "held"
-        S.setup_world_objects(self.state, self.world)
-        loc = bpy.data.objects["red_ball"].location
-        self.assertAlmostEqual(loc.x, 1.35, places=3)   # 0,35 m nach Osten, außerhalb des POV-Bildrands
-        self.assertAlmostEqual(loc.y, 2.0, places=3)
-        self.assertAlmostEqual(loc.z, 0.95, places=3)
 
     def test_door_rotation_follows_state(self):
         S.setup_world_objects(self.state, self.world)

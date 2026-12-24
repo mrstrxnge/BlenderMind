@@ -94,8 +94,7 @@ def box_colliders(world):
 def circle_colliders(world):
     cols = [("circle", 5.0, 6.0, 0.35)]  # Baumstamm
     for name, b in world.balls.items():
-        if b["support"] == "ground":
-            cols.append(("circle", b["x"], b["y"], BALL_RADIUS))
+        cols.append(("circle", b["x"], b["y"], BALL_RADIUS))
     return cols
 
 
@@ -113,8 +112,7 @@ class World:
         self.balls = {}
         for n in BALL_NAMES:
             x, y = OBJECTS[n]["pos"]
-            self.balls[n] = {"x": x, "y": y, "z": BALL_RADIUS, "support": "ground"}
-        self.held = None
+            self.balls[n] = {"x": x, "y": y, "z": BALL_RADIUS}
         self.door_open = False
         self.moved_total = 0.0
         self.max_spawn_dist = 0.0
@@ -126,7 +124,7 @@ class World:
     # --- Kopien für Benchmarks ---
     def snapshot(self):
         return copy.deepcopy({
-            "balls": self.balls, "held": self.held, "door_open": self.door_open,
+            "balls": self.balls, "door_open": self.door_open,
             "moved_total": self.moved_total, "collided_ticks": self.collided_ticks,
             "max_spawn_dist": self.max_spawn_dist,
             "ticks": self.ticks, "visited_cells": sorted(self.visited_cells),
@@ -134,7 +132,6 @@ class World:
 
     def restore(self, d):
         self.balls = copy.deepcopy(d["balls"])
-        self.held = d["held"]
         self.door_open = d["door_open"]
         self.moved_total = d["moved_total"]
         self.max_spawn_dist = d.get("max_spawn_dist", 0.0)
@@ -163,11 +160,6 @@ class World:
 
     # --- Prädikate ---
     def predicate(self, name, transcript=""):
-        if name == "ball_auf_tisch":
-            b = self.balls["red_ball"]
-            return (self.held is None and b["support"] == "table"
-                    and TABLE_TOP["x"][0] <= b["x"] <= TABLE_TOP["x"][1]
-                    and TABLE_TOP["y"][0] <= b["y"] <= TABLE_TOP["y"][1])
         if name == "beschreiben":
             low = transcript.lower()
             found = {key for key, words in DESCRIBE_KEYWORDS.items() if any(w in low for w in words)}
@@ -208,8 +200,6 @@ def target_points(name, world):
     elif name in BALL_NAMES:
         b = world.balls[name]
         cx, cy = b["x"], b["y"]
-        if b["support"] == "table":
-            return target_points("table", world)
         for k in range(8):
             a = math.radians(k * 45.0)
             x, y = cx + math.sin(a) * 0.55, cy + math.cos(a) * 0.55

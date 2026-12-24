@@ -5,6 +5,7 @@ import unittest
 from agent import act as A
 from agent import brain as B
 from agent import geometry as G
+from agent import observe as O
 from agent import worlddata as W
 
 
@@ -18,33 +19,31 @@ class NavTests(unittest.TestCase):
             for (x, y, yaw) in pts:
                 self.assertFalse(G.circle_blocked(x, y, W.CHAR_RADIUS, cols), (name, x, y, yaw))
 
-    def test_gehe_nach_table_then_place(self):
+    def test_gehe_nach_table_arrives_near_edge(self):
         w = W.World()
         s = A.CharState()
-        w.held = "red_ball"
-        w.balls["red_ball"]["support"] = "held"
         r = A.apply_action(s, w, {"aktion": "gehe_nach", "ziel": "table"})
         self.assertIn("angekommen", r["message"], r["message"])
         self.assertTrue(r.get("path"))
-        r2 = A.apply_action(s, w, {"aktion": "ablegen", "ziel": "table"})
-        self.assertIn("auf dem Tisch abgelegt", r2["message"], r2["message"])
-        self.assertIsNone(w.held)
+        self.assertLessEqual(s.y, 2.55)                      # südlich der Tischkante
+        self.assertLess(abs(s.x - 2.5), 1.0)
+        self.assertIn("table", O.visible_objects(s, w))     # Tisch im Blickfeld
 
-    def test_gehe_nach_ball_then_grab(self):
+    def test_gehe_nach_ball_arrives_in_view(self):
         w = W.World()
         s = A.CharState()
         r = A.apply_action(s, w, {"aktion": "gehe_nach", "ziel": "blue_ball"})
         self.assertIn("angekommen", r["message"], r["message"])
-        r2 = A.apply_action(s, w, {"aktion": "greifen", "ziel": "blue_ball"})
-        self.assertEqual(w.held, "blue_ball", r2["message"])
+        b = w.balls["blue_ball"]
+        self.assertLessEqual(math.hypot(b["x"] - s.x, b["y"] - s.y), 0.75)
+        self.assertIn("blue_ball", O.visible_objects(s, w))
 
-    def test_gehe_nach_ball_on_table_targets_table_side(self):
+    def test_ball_targets_near_ball(self):
         w = W.World()
-        w.balls["red_ball"].update(x=2.5, y=3.0, z=0.94, support="table")
         pts = W.target_points("red_ball", w)
+        self.assertTrue(pts)
         for (x, y, yaw) in pts:
-            self.assertNotIn(y, (2.55,))
-            self.assertLessEqual(abs(x - 2.5), 1.5)
+            self.assertAlmostEqual(math.hypot(x - 0.6, y - 1.6), 0.55, places=3)
 
     def test_long_distance_steps_until_arrived_and_door(self):
         w = W.World()
@@ -84,13 +83,13 @@ class NavTests(unittest.TestCase):
         self.assertTrue(any("gehe_nach" in w for w in warn))
         self.assertIn("gehe_nach", B.ALLOWED_ACTIONS)
         self.assertIn("gehe_nach", B.LIFE_SYSTEM_PROMPT)
+        self.assertNotIn("greifen", B.ALLOWED_ACTIONS)
+        self.assertNotIn("ablegen", B.ALLOWED_ACTIONS)
 
     def test_playback_follows_path(self):
         from agent import livecore as LC
         w = W.World()
         s = A.CharState()
-        w.held = "red_ball"
-        w.balls["red_ball"]["support"] = "held"
         pb = LC.Playback(s, w)
         r = pb.start({"aktion": "gehe_nach", "ziel": "table", "dauer_s": 1.0, "richtung_grad": 0}, 100.0)
         self.assertTrue(pb.busy)

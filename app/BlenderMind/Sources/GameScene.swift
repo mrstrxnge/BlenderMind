@@ -47,7 +47,7 @@ struct LiveState: Codable {
         let x: Double
         let y: Double
         let z: Double
-        let support: String
+        let support: String?
     }
 
     let tick: Int
@@ -455,14 +455,9 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
         SCNTransaction.animationDuration = 0.12
         charNode.position = SCNVector3(CGFloat(live.x), 0, CGFloat(-live.y))
         charNode.eulerAngles.y = CGFloat(-live.yaw * .pi / 180.0)
-        let a = live.yaw * .pi / 180.0
         for (name, b) in live.balls {
             guard let node = ballNodes[name] else { continue }
-            if b.support == "held" {
-                node.position = SCNVector3(CGFloat(live.x + sin(a) * 0.35), 0.95, CGFloat(-(live.y + cos(a) * 0.35)))
-            } else {
-                node.position = SCNVector3(CGFloat(b.x), CGFloat(b.z), CGFloat(-b.y))
-            }
+            node.position = SCNVector3(CGFloat(b.x), CGFloat(b.z), CGFloat(-b.y))
         }
         doorNode?.eulerAngles.y = live.door_open ? CGFloat.pi / 2 : 0
         doorOpen = live.door_open

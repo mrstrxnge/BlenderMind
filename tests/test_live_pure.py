@@ -35,12 +35,12 @@ class PlaybackTests(unittest.TestCase):
         self.assertAlmostEqual(self.s.y, 0.9, places=5)   # state ist bereits am Ziel
 
     def test_playback_done_at_end_for_instant_actions(self):
-        self.s.x, self.s.y = 0.6, 0.8
-        res = self.pb.start({"aktion": "greifen", "ziel": "red_ball", "dauer_s": 0.5}, now=50.0)
-        self.assertEqual(self.w.held, "red_ball")
+        self.s.x, self.s.y = 0.0, -11.2
+        res = self.pb.start({"aktion": "oeffnen", "ziel": "door", "dauer_s": 0.5}, now=50.0)
+        self.assertTrue(self.w.door_open)
         self.assertFalse(self.pb.busy)
         self.assertTrue(self.pb.done(50.0))
-        self.assertEqual(self.pb.display(50.0), (0.6, 0.8, 0.0))
+        self.assertEqual(self.pb.display(50.0), (0.0, -11.2, 0.0))
         res = self.pb.start({"aktion": "warten", "dauer_s": 1.0}, now=51.0)
         self.assertTrue(self.pb.done(51.0))
 

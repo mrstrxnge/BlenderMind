@@ -158,6 +158,12 @@ class MindStore:
                     if isinstance(obj, dict) and isinstance(obj.get("text"), str):
                         self.memory.append(obj)
 
+        self._next_id = 1
+        for e in self.memory:
+            if not isinstance(e.get("id"), int):
+                e["id"] = self._next_id
+            self._next_id = max(self._next_id, int(e["id"]) + 1)
+
         self.chat = []
         if os.path.exists(self.chat_path):
             with open(self.chat_path, encoding="utf-8") as f:
@@ -200,12 +206,17 @@ class MindStore:
             self.boredom = float(d["boredom"])
         _atomic_write(self.world_path, json.dumps(d, ensure_ascii=False))
 
+    def save_memory(self):
+        _atomic_write(self.memory_path, "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in self.memory))
+
     # --- Schreiben ---
     def add_memory(self, art, text, tick, ort=None, wichtig=False):
         text = str(text).strip()
         if not text:
             return None
-        entry = {"t": _now_iso(), "tick": int(tick), "art": art, "text": text, "ort": ort, "wichtig": bool(wichtig)}
+        entry = {"id": self._next_id, "t": _now_iso(), "tick": int(tick), "art": art, "text": text,
+                 "ort": ort, "wichtig": bool(wichtig)}
+        self._next_id += 1
         self.memory.append(entry)
         with open(self.memory_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
@@ -385,6 +396,7 @@ class MindStore:
         os.makedirs(self.dir, exist_ok=True)
         self.self_data = _seed()
         self.memory = []
+        self._next_id = 1
         self.chat = []
         self.world = None
         self.boredom = BOREDOM_START

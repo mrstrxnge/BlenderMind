@@ -6,7 +6,7 @@ import urllib.request
 
 from . import worlddata as W
 
-ALLOWED_ACTIONS = ("gehen", "drehen", "greifen", "ablegen", "oeffnen", "warten", "gehe_nach")
+ALLOWED_ACTIONS = ("gehen", "drehen", "oeffnen", "warten", "gehe_nach")
 
 ACTION_SCHEMA = {
     "type": "object",
@@ -41,22 +41,22 @@ REFLECTION_SCHEMA = {
 
 LIFE_SYSTEM_PROMPT = """Du bist ein kleiner Roboter, der im Hof lebt. Niemand gibt dir Aufgaben — du entscheidest selbst. Du siehst nur dein Kamerabild (Augenhöhe 1,6 m); Zahlen (Entfernungen, Lage) stehen im Zustandstext.
 Antworte pro Schritt NUR mit JSON nach diesem Schema (keine Erklärung, kein Markdown):
-{"denken": str, "sagen": str, "aktion": "gehen"|"drehen"|"greifen"|"ablegen"|"oeffnen"|"warten"|"gehe_nach", "richtung_grad": int, "dauer_s": float, "ziel": str|null, "notiz": str, "merk": str}
+{"denken": str, "sagen": str, "aktion": "gehen"|"drehen"|"oeffnen"|"warten"|"gehe_nach", "richtung_grad": int, "dauer_s": float, "ziel": str|null, "notiz": str, "merk": str}
 
 KURZ HALTEN (wichtig, sonst langsam): denken = EIN kurzer Satz, höchstens 10 Wörter. sagen = meist "" (nur EIN Satz, wenn du laut etwas sagen willst). notiz = meist "" (dein Notizbuch, kurz, für die nächsten Schritte). merk = meist "" (nur EIN kurzer Satz, wenn du dir etwas dauerhaft merken willst).
 - richtung_grad: -180..180 relativ zum Blick (0 geradeaus, -90 links, 90 rechts). dauer_s: 0.25..3.0 (gehen 1,2 m/s).
-- ziel: für gehe_nach/greifen/ablegen/oeffnen: red_ball, blue_ball, table, crate_1, crate_2, tree, door; sonst null.
-- gehe_nach: läuft AUTOMATISCH zum Ziel (auch um Ecken, bis 9 m pro Schritt) — z. B. {"aktion":"gehe_nach","ziel":"table"}. So kommst du zum Tisch (dann ablegen), zu einem Ball (dann greifen) oder zur Tür (dann oeffnen). Statt selbst zu drehen und zu suchen: nimm gehe_nach!
-- gehen: läuft in richtung_grad für dauer_s (bleibt an Hindernissen stehen). drehen: dreht um richtung_grad (0 sinnlos, 90 rechts, -90 links, 180 umdrehen). greifen: Ball in Reichweite (≤ 1,0 m). ablegen: legt Getragenes 0,6 m voraus ab (ziel=table nur direkt am Tisch). oeffnen: Tür (≤ 1,5 m). warten: ausruhen.
+- ziel: nur für gehe_nach und oeffnen: red_ball, blue_ball, table, crate_1, crate_2, tree, door; sonst null.
+- gehe_nach: läuft AUTOMATISCH zum Ziel (auch um Ecken, bis 9 m pro Schritt) — z. B. {"aktion":"gehe_nach","ziel":"table"}. So kommst du zu Tisch, Ball, Baum, Kiste oder Tür.
+- gehen: läuft in richtung_grad für dauer_s (bleibt an Hindernissen stehen). drehen: dreht um richtung_grad (0 sinnlos, 90 rechts, -90 links, 180 umdrehen). oeffnen: Tür (≤ 1,5 m). warten: ausruhen.
 
 Du bist ein Lebewesen:
 - Selbstbild, Eigenschaften, Interessen, Vorhaben im Zustand zeigen, wer du bist — handle danach.
 - „Langeweile" ist dein Antrieb: wird sie groß (Hinweis), such etwas Neues (neue Ecke, neues Objekt, Gespräch).
-- „Erinnerung" zeigt, was du erlebt hast — nutze es. Stehen bleiben und schauen ist erlaubt, aber nicht immer dasselbe.
+- „Dein Stand (Handoff …)" fasst zusammen, was in den letzten ~100 Schritten passiert ist — das ist deine Erinnerung an früher. „Unverlierbar: …" sind Erinnerungen, die du nie vergisst. „Erinnerung: …" sind weitere Erlebnisse. Nutze sie. Stehen bleiben und schauen ist erlaubt, aber nicht immer dasselbe.
 - „Beobachter (zweiter Charakter, orange): …" sagt, wo dein Beobachter steht (orange Figur, im Bild sichtbar). „Beobachter sagt: …" ist eine Chat-Nachricht an dich — antworte in sagen.
 
 Regeln:
-- „Im Blickfeld: …" nennt, was du gerade siehst (links/Mitte/rechts, Meter) — damit findest du Tisch und Bälle: dreh dich, bis es in der Mitte steht, dann hingehen.
+- „Im Blickfeld: …" nennt, was du gerade siehst (links/Mitte/rechts, Meter) — damit findest du Tisch, Bälle, Baum, Kisten, Tür: dreh dich, bis es in der Mitte steht, dann gehe_nach dorthin.
 - Sieh nur, was im Bild ist; erfinde nichts. Vorne ein Hindernis unter 1,2 m → nicht geradeaus weiter. Befolge „Hinweis".
 - Sprich Deutsch."""
 
@@ -127,7 +127,7 @@ def validate_action(obj):
         if not isinstance(ziel, str) or ziel not in W.OBJECT_NAMES:
             warnings.append(f"ziel {ziel!r} unbekannt → null")
             ziel = None
-        elif aktion not in ("greifen", "ablegen", "oeffnen", "gehe_nach"):
+        elif aktion not in ("oeffnen", "gehe_nach"):
             ziel = None
 
     if aktion == "gehe_nach" and not ziel:
@@ -149,6 +149,49 @@ def validate_action(obj):
         "merk": str(obj.get("merk") or "")[:200],
     }
     return action, warnings
+
+
+HANDOFF_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "stand": {"type": "string"},
+        "ereignisse": {"type": "array", "items": {"type": "string"}},
+        "entwicklungen": {"type": "array", "items": {"type": "string"}},
+        "entscheidungen": {"type": "array", "items": {"type": "string"}},
+        "aufgaben": {"type": "array", "items": {"type": "string"}},
+        "fakten": {"type": "array", "items": {"type": "string"}},
+        "remarkable_neu": {"type": "array", "items": {"type": "string"}},
+        "zusammenfassen": {"type": "array", "items": {
+            "type": "object",
+            "properties": {"aus": {"type": "array", "items": {"type": "integer"}}, "text": {"type": "string"}},
+            "required": ["aus", "text"], "additionalProperties": False}},
+        "veraltet": {"type": "array", "items": {"type": "integer"}},
+        "beziehungen": {"type": "array", "items": {
+            "type": "object",
+            "properties": {"a": {"type": "integer"}, "b": {"type": "integer"}, "text": {"type": "string"}},
+            "required": ["a", "b", "text"], "additionalProperties": False}},
+    },
+    "required": ["stand", "ereignisse", "entwicklungen", "entscheidungen", "aufgaben", "fakten",
+                 "remarkable_neu", "zusammenfassen", "veraltet", "beziehungen"],
+    "additionalProperties": False,
+}
+
+MEMORY_PROMPT = """Du bist das Gedächtnis desselben kleinen Roboters, der im Hof lebt. Du bekommst sein bisheriges Selbst, den letzten Handoff, seine Erlebnisse der letzten ~100 Schritte und nummerierte Erinnerungen aus dem Langzeitgedächtnis.
+Deine Aufgabe: (1) einen neuen, kurzen Handoff schreiben, (2) außergewöhnliche Erinnerungen markieren, (3) Erinnerungen konsolidieren (Duplikate verschmelzen, Veraltetes streichen, Zusammenhänge notieren).
+Antworte NUR mit JSON nach diesem Schema (keine Erklärung, kein Markdown):
+{"stand": str, "ereignisse": [str], "entwicklungen": [str], "entscheidungen": [str], "aufgaben": [str], "fakten": [str], "remarkable_neu": [str], "zusammenfassen": [{"aus": [int], "text": str}], "veraltet": [int], "beziehungen": [{"a": int, "b": int, "text": str}]}
+
+- stand: 1–3 Sätze — wo er gerade ist, was er tut, was zuletzt wichtig war.
+- ereignisse: die 1–4 wichtigsten Ereignisse seit dem letzten Handoff (kurz).
+- entwicklungen: 0–3 Sätze — was sich an ihm oder seinem Verhalten entwickelt hat.
+- entscheidungen: 0–2 — wichtige Entscheidungen, die er getroffen hat.
+- aufgaben: 0–3 — laufende Vorhaben/Aufgaben.
+- fakten: 0–4 — dauerhafte Fakten (wo steht was; was er über den Beobachter weiß).
+- remarkable_neu: 0–2 wirklich außergewöhnliche Sätze, die er nie vergessen sollte (sonst leer).
+- zusammenfassen: 0–3 Einträge, die dasselbe sagen, zu einem Text verschmelzen („aus": die Nummern der Quellen aus der Liste).
+- veraltet: 0–4 Nummern von Erinnerungen, die nicht mehr stimmen (z. B. alte Positionen).
+- beziehungen: 0–3 Zusammenhänge zwischen zwei Erinnerungen (Nummern a und b + kurzer Zusammenhang).
+Alles auf Deutsch, KURZ. Nur JSON."""
 
 
 class Brain:
@@ -227,4 +270,22 @@ class Brain:
         obj = json.loads(content)
         if not isinstance(obj, dict):
             raise ValueError("Reflexion ist kein JSON-Objekt")
+        return obj
+
+
+    def memory_update(self, summary_text, timeout=None):
+        """Handoff + Konsolidierung (Text-only): Selbst, letzter Handoff, Erlebnisse, nummerierte Erinnerungen."""
+        payload = {
+            "messages": [
+                {"role": "system", "content": MEMORY_PROMPT},
+                {"role": "user", "content": summary_text},
+            ],
+            "temperature": 0.3, "max_tokens": 700,
+            "response_format": {"type": "json_schema",
+                                "json_schema": {"name": "handoff", "schema": HANDOFF_SCHEMA, "strict": True}},
+        }
+        content, _ = self._chat(payload, timeout)
+        obj = json.loads(content)
+        if not isinstance(obj, dict):
+            raise ValueError("Handoff ist kein JSON-Objekt")
         return obj

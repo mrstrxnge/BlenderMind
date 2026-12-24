@@ -50,77 +50,18 @@ class KinematikTests(unittest.TestCase):
 class InteraktionTests(unittest.TestCase):
     def setUp(self):
         self.w = W.World()
+        self.s = A.CharState()
 
-    def _hold(self, name="red_ball"):
-        self.w.held = name
-        self.w.balls[name]["support"] = "held"
-
-    def test_grab_red_ball_in_reach(self):
-        s = A.CharState(0.6, 0.6, 0.0)  # Ball bei (0.6, 1.6): Abstand 1.0 m
-        r = A.apply_action(s, self.w, {"aktion": "greifen", "ziel": "red_ball"})
-        self.assertEqual(self.w.held, "red_ball")
-        self.assertEqual(self.w.balls["red_ball"]["support"], "held")
-        self.assertIn("roter ball", r["message"].lower())
-
-    def test_grab_nothing_in_reach(self):
-        s = A.CharState()
-        r = A.apply_action(s, self.w, {"aktion": "greifen"})
-        self.assertIsNone(self.w.held)
-        self.assertIn("nichts", r["message"].lower())
-
-    def test_grab_already_holding(self):
-        s = A.CharState(0.6, 0.6, 0.0)
-        self._hold("red_ball")
-        r = A.apply_action(s, self.w, {"aktion": "greifen"})
-        self.assertEqual(self.w.held, "red_ball")
-        self.assertIn("hältst", r["message"].lower())
-
-    def test_place_on_table_sets_predicate(self):
-        self._hold("red_ball")
-        s = A.CharState(2.5, 2.2, 0.0)  # 0.6 m voraus = (2.5, 2.8) auf der Tischplatte
-        r = A.apply_action(s, self.w, {"aktion": "ablegen"})
-        ball = self.w.balls["red_ball"]
-        self.assertEqual(ball["support"], "table")
-        self.assertAlmostEqual(ball["z"], 0.94)
-        self.assertIsNone(self.w.held)
-        self.assertTrue(self.w.predicate("ball_auf_tisch"))
-        self.assertIn("tisch", r["message"].lower())
-
-    def test_place_table_requested_far_away_fails(self):
-        self._hold("red_ball")
-        s = A.CharState(0.0, -1.5, 0.0)
-        r = A.apply_action(s, self.w, {"aktion": "ablegen", "ziel": "table"})
-        self.assertEqual(self.w.held, "red_ball")
-        self.assertEqual(self.w.balls["red_ball"]["support"], "held")
-        self.assertIn("nicht abgelegt", r["message"].lower())
-
-    def test_place_on_grass_keeps_predicate_false(self):
-        self._hold("red_ball")
-        s = A.CharState(0.0, -1.5, 0.0)
-        A.apply_action(s, self.w, {"aktion": "ablegen"})
-        ball = self.w.balls["red_ball"]
-        self.assertEqual(ball["support"], "ground")
-        self.assertAlmostEqual(ball["z"], 0.15)
-        self.assertFalse(self.w.predicate("ball_auf_tisch"))
-
-    def test_place_no_space_fails(self):
-        self._hold("red_ball")
-        s = A.CharState(-0.6, 1.8, 0.0)  # 0.6 m voraus = (-0.6, 2.4) steckt in crate_2
-        r = A.apply_action(s, self.w, {"aktion": "ablegen"})
-        self.assertEqual(self.w.held, "red_ball")
-        self.assertIn("platz", r["message"].lower())
-
-    def test_place_nothing_held(self):
-        s = A.CharState()
-        r = A.apply_action(s, self.w, {"aktion": "ablegen"})
-        self.assertIn("hältst nichts", r["message"].lower())
-
-    def test_place_into_wall_fails(self):
-        self._hold("red_ball")
-        s = A.CharState(0.0, -11.2, 180.0)  # 0.6 m voraus = (0, -11.8) in der Südwand
-        r = A.apply_action(s, self.w, {"aktion": "ablegen"})
-        self.assertEqual(self.w.held, "red_ball")
-        self.assertIn("platz", r["message"].lower())
+    def test_grab_and_place_removed(self):
+        # v3: Greifen/Ablegen gibt es nicht mehr → Validierung macht „warten" daraus
+        from agent import brain as B
+        for akt in ("greifen", "ablegen"):
+            action, warn = B.validate_action({"aktion": akt, "ziel": "red_ball"})
+            self.assertEqual(action["aktion"], "warten")
+            self.assertTrue(warn)
+            r = A.apply_action(self.s, self.w, action)
+            self.assertEqual(r["moved_m"], 0.0)
+        self.assertFalse(hasattr(self.w, "held"))
 
     def test_open_door_allows_passage(self):
         s = A.CharState(0.0, -11.0, 180.0)
@@ -184,13 +125,6 @@ class GeometrieTests(unittest.TestCase):
 
 
 class WeltTests(unittest.TestCase):
-    def test_predicate_table_bounds(self):
-        w = W.World()
-        w.balls["red_ball"].update(x=1.7, y=3.45, support="table", z=0.94)  # exakt auf der Kante
-        self.assertTrue(w.predicate("ball_auf_tisch"))
-        w.balls["red_ball"].update(x=1.69)
-        self.assertFalse(w.predicate("ball_auf_tisch"))
-
     def test_beschreiben_keyword_count(self):
         w = W.World()
         text = "Links stehen zwei Kisten. In der Mitte liegt ein roter Ball. Rechts ist der Tisch und dahinter ein Baum."
@@ -220,19 +154,20 @@ class ZustandstextTests(unittest.TestCase):
     SELF = ["Selbstbild: Ich bin neugierig.", "Du bist: neugierig, vorsichtig · magst: Ball · magst nicht: —",
             "Interessen: — · Vorhaben: —"]
 
-    def _txt(self, hint="", chat=None, mem=None, state=None, world=None, last="gewartet", boredom=None, observer=None):
+    def _txt(self, hint="", chat=None, mem=None, state=None, world=None, last="gewartet", boredom=None, observer=None,
+             handoff=None, remarkable=None, chat_hist=None):
         w = world or W.World()
         s = state or A.CharState()
         return O.build_life_state_text(
             s, w, 7, self.SELF, boredom or "Langeweile: 20/100 — es ist angenehm.",
-            mem if mem is not None else ["[vor 2 Ticks] Ball gegriffen"], chat or [],
-            {"message": last}, ["a: 1.2 m"], "nb", hint, observer or "")
+            mem if mem is not None else ["[vor 2 Ticks] Ball gefunden"], chat or [],
+            {"message": last}, ["a: 1.2 m"], "nb", hint, observer or "", handoff, remarkable, chat_hist)
 
     def test_life_state_text_observer_line(self):
         line = "Beobachter (zweiter Charakter, orange): 2.4 m schräg rechts."
         txt = self._txt(observer=line)
         self.assertIn(line, txt)
-        self.assertLess(txt.index("In Greifreichweite"), txt.index("Beobachter (zweiter Charakter"))
+        self.assertLess(txt.index("Im Blickfeld:"), txt.index("Beobachter (zweiter Charakter"))
         self.assertLess(txt.index("Beobachter (zweiter Charakter"), txt.index("Langeweile:"))
         self.assertNotIn("Beobachter (zweiter", self._txt())   # ohne Beobachter keine Zeile
 
@@ -240,27 +175,36 @@ class ZustandstextTests(unittest.TestCase):
         txt = self._txt()
         for part in ("Du lebst im Hof. Niemand gibt dir Aufgaben", "Selbstbild: Ich bin neugierig.",
                      "Du bist: neugierig, vorsichtig", "Tick 7 · Position: (x=0.00, y=-1.50)",
-                     "Blick: 0° (N)", "geradeaus (0°)", "In Greifreichweite: nichts",
-                     "Langeweile: 20/100", "Erinnerung: [vor 2 Ticks] Ball gegriffen",
-                     "Letzte Aktion: gewartet", "Getragen: nichts · Notizbuch: nb"):
+                     "Blick: 0° (N)", "geradeaus (0°)", "Im Blickfeld: ", "roter Ball (Mitte",
+                     "Langeweile: 20/100", "Erinnerung: [vor 2 Ticks] Ball gefunden",
+                     "Letzte Aktion: gewartet", "Notizbuch: nb"):
             self.assertIn(part, txt)
         self.assertNotIn("Aufgabe:", txt)
+        self.assertNotIn("Greifreichweite", txt)       # v3: Greif-Zeile entfallen
+        self.assertNotIn("Getragen:", txt)
 
     def test_life_state_text_chat_and_hint(self):
         txt = self._txt(hint="Hinweis: Du steckst fest.", chat=["Beobachter sagt: „Hallo“"])
         self.assertIn("Beobachter sagt: „Hallo“", txt)
         self.assertIn("Hinweis: Du steckst fest.", txt)
 
-    def test_life_state_text_held_and_obstacle(self):
-        w = W.World()
-        w.held = "red_ball"
-        w.balls["red_ball"]["support"] = "held"
-        txt = self._txt(world=w, state=A.CharState(0.0, 11.0, 0.0))
-        self.assertIn("Getragen: roter Ball", txt)
+    def test_life_state_text_handoff_remarkable_chat_hist(self):
+        txt = self._txt(handoff=["Dein Stand (Handoff von Tick 100): Ich stehe am Tisch."],
+                        remarkable=["Unverlierbar: Der erste Regentag."],
+                        chat_hist=["Chatverlauf (zuletzt): Beobachter: Hallo · Ich: Hi"])
+        self.assertIn("Dein Stand (Handoff von Tick 100): Ich stehe am Tisch.", txt)
+        self.assertIn("Unverlierbar: Der erste Regentag.", txt)
+        self.assertIn("Chatverlauf (zuletzt): Beobachter: Hallo · Ich: Hi", txt)
+        self.assertLess(txt.index("Selbstbild:"), txt.index("Dein Stand (Handoff"))
+        self.assertLess(txt.index("Dein Stand (Handoff"), txt.index("Tick 7 · Position"))
+        self.assertLess(txt.index("Unverlierbar:"), txt.index("Tick 7 · Position"))
+
+    def test_life_state_text_obstacle(self):
+        txt = self._txt(state=A.CharState(0.0, 11.0, 0.0))
         self.assertIn("Achtung: vorne Hindernis", txt)
-        w2 = W.World()
-        txt2 = self._txt(world=w2, state=A.CharState(0.6, 0.8, 0.0))
-        self.assertIn("In Greifreichweite: roter Ball", txt2)
+        txt2 = self._txt(state=A.CharState(0.6, 0.8, 0.0))
+        self.assertIn("Im Blickfeld: ", txt2)
+        self.assertIn("roter Ball", txt2)
 
     def test_visible_objects(self):
         w = W.World()

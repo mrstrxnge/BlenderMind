@@ -1,4 +1,4 @@
-"""Aktionsausführung: Kinematik, Kollision, Greifen/Ablegen/Tür. Kein bpy."""
+"""Aktionsausführung: Kinematik, Kollision, Navigation, Tür. Kein bpy."""
 from dataclasses import dataclass
 
 from . import geometry as G
@@ -23,11 +23,8 @@ def _fwd(yaw):
     return math.sin(a), math.cos(a)
 
 
-def _held_name(world):
-    return W.DISPLAY_NAMES.get(world.held, world.held) if world.held else None
-
-
 def _walk(state, world, richtung_grad, dauer_s):
+    import math
     n = max(1, int(round(dauer_s * W.STEP_HZ)))
     step = W.SPEED * dauer_s / n
     dx, dy = _fwd(state.yaw + richtung_grad)
@@ -42,65 +39,14 @@ def _walk(state, world, richtung_grad, dauer_s):
         state.x, state.y = nx, ny
         moved += step
         world.visited_cells.add((int((nx + 12.0) // 1) - 12, int((ny + 12.0) // 1) - 12))
-        from math import hypot
-        world.max_spawn_dist = max(world.max_spawn_dist, hypot(nx - W.SPAWN[0], ny - W.SPAWN[1]))
+        world.max_spawn_dist = max(world.max_spawn_dist, math.hypot(nx - W.SPAWN[0], ny - W.SPAWN[1]))
     world.moved_total += moved
     if collided:
         world.collided_ticks += 1
-    if collided:
         msg = f"gehen {dauer_s:.1f} s → {moved:.1f} m gelaufen, gegen Hindernis gestoppt"
     else:
         msg = f"gehen {dauer_s:.1f} s → {moved:.1f} m gelaufen, nicht kollidiert"
     return {"moved_m": round(moved, 3), "collided": collided, "message": msg}
-
-
-def _grab(state, world, ziel):
-    if world.held:
-        return {"moved_m": 0.0, "collided": False,
-                "message": f"Du hältst bereits {_held_name(world)} — erst ablegen."}
-    best, best_d = None, None
-    for name, b in world.balls.items():
-        if b["support"] not in ("ground", "table"):
-            continue
-        if ziel in W.BALL_NAMES and name != ziel:
-            continue
-        d = ((b["x"] - state.x) ** 2 + (b["y"] - state.y) ** 2) ** 0.5
-        if d <= W.REACH + 1e-6 and (best_d is None or d < best_d):
-            best, best_d = name, d
-    if best is None:
-        hint = f" ({W.DISPLAY_NAMES[ziel]} ist nicht in Reichweite)" if ziel in W.DISPLAY_NAMES else ""
-        return {"moved_m": 0.0, "collided": False,
-                "message": f"Nichts in Reichweite zum Greifen (max. 1.0 m){hint}."}
-    world.held = best
-    world.balls[best]["support"] = "held"
-    return {"moved_m": 0.0, "collided": False, "message": f"{W.DISPLAY_NAMES[best]} gegriffen."}
-
-
-def _place(state, world, ziel=None):
-    if not world.held:
-        return {"moved_m": 0.0, "collided": False, "message": "Du hältst nichts zum Ablegen."}
-    name = world.held
-    ball = world.balls[name]
-    dx, dy = _fwd(state.yaw)
-    px, py = state.x + dx * W.PLACE_DIST, state.y + dy * W.PLACE_DIST
-    on_table = W.TABLE_TOP["x"][0] <= px <= W.TABLE_TOP["x"][1] and W.TABLE_TOP["y"][0] <= py <= W.TABLE_TOP["y"][1]
-    if ziel == "table" and not on_table:
-        return {"moved_m": 0.0, "collided": False,
-                "message": ("Nicht abgelegt: Der Tisch ist nicht direkt vor dir. Du legst nur 0,6 m voraus ab — "
-                            "stell dich 0,6 m vor den Tisch (er muss im Bild vor dir sein) und wähle dann ablegen.")}
-    if on_table:
-        ball.update(x=px, y=py, z=W.TABLE_TOP["z"] + W.BALL_RADIUS, support="table")
-        world.held = None
-        return {"moved_m": 0.0, "collided": False,
-                "message": f"{W.DISPLAY_NAMES[name]} auf dem Tisch abgelegt."}
-    colliders = W.all_colliders(world)  # enthält den getragenen Ball nicht
-    if G.circle_blocked(px, py, W.BALL_RADIUS, colliders):
-        return {"moved_m": 0.0, "collided": False,
-                "message": "Kein Platz zum Ablegen — dort ist ein Hindernis. Erst woanders hinstellen."}
-    ball.update(x=px, y=py, z=W.BALL_RADIUS, support="ground")
-    world.held = None
-    return {"moved_m": 0.0, "collided": False,
-            "message": f"{W.DISPLAY_NAMES[name]} auf dem Boden abgelegt."}
 
 
 def _open_door(state, world):
@@ -162,7 +108,6 @@ def _navigate(state, world, ziel):
         limit = min(seg, NAV_MAX_M - moved)
         steps = max(1, int(math.ceil(limit / 0.15)))
         dx, dy = (qx - px) / seg, (qy - py) / seg
-        wx, wy = px, py
         for _ in range(steps):
             st = limit / steps
             nx, ny = state.x + dx * st, state.y + dy * st
@@ -170,7 +115,6 @@ def _navigate(state, world, ziel):
                 collided = True
                 break
             state.x, state.y = nx, ny
-            wx, wy = nx, ny
             moved += st
             world.visited_cells.add((int((nx + 12.0) // 1) - 12, int((ny + 12.0) // 1) - 12))
             world.max_spawn_dist = max(world.max_spawn_dist, math.hypot(nx - W.SPAWN[0], ny - W.SPAWN[1]))
@@ -209,10 +153,6 @@ def apply_action(state, world, action):
     if akt == "drehen":
         state.yaw = normalize_yaw(state.yaw + richtung)
         return {"moved_m": 0.0, "collided": False, "message": f"gedreht auf {state.yaw:.0f}°."}
-    if akt == "greifen":
-        return _grab(state, world, ziel)
-    if akt == "ablegen":
-        return _place(state, world, ziel)
     if akt == "oeffnen":
         return _open_door(state, world)
     return {"moved_m": 0.0, "collided": False, "message": "gewartet."}

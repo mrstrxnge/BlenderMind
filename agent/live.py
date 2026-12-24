@@ -25,6 +25,7 @@ if ROOT not in sys.path:
 
 from agent import act as A        # noqa: E402
 from agent import brain as B      # noqa: E402
+from agent import contextmem as CM  # noqa: E402
 from agent import livecore as LC  # noqa: E402
 from agent import log as L        # noqa: E402
 from agent import mind as M       # noqa: E402
@@ -32,7 +33,6 @@ from agent import observe as O    # noqa: E402
 from agent import scene as S      # noqa: E402
 from agent import worlddata as W  # noqa: E402
 
-ACC = {"red_ball": "den roten Ball", "blue_ball": "den blauen Ball"}
 LOOP_HZ = 60
 
 
@@ -46,6 +46,7 @@ def parse_args(argv):
     p.add_argument("--test-ticks", type=int, default=0)
     p.add_argument("--min-tick-s", type=float, default=1.0)
     p.add_argument("--reflect-every", type=int, default=15)
+    p.add_argument("--handoff-every", type=int, default=100)
     return p.parse_args(argv)
 
 
@@ -94,7 +95,16 @@ class FakeBrain:
             "zusammenfassung": "Test-Reflexion.", "mag_neu": [], "mag_nicht_neu": [], "eigenschaft": "",
             "interessen": [], "vorhaben": [], "selbstbild": "",
         }
+        self.handoff = blob.get("handoff") or {
+            "stand": "Test-Handoff: Ich stehe im Hof und schaue mich um.",
+            "ereignisse": ["Ich habe etwas Neues gesehen."], "entwicklungen": [], "entscheidungen": [],
+            "aufgaben": ["Den Hof erkunden"], "fakten": [], "remarkable_neu": ["Der erste Test-Handoff."],
+            "zusammenfassen": [], "veraltet": [], "beziehungen": [],
+        }
         self._idx = 0
+
+    def memory_update(self, summary_text, timeout=None):
+        return dict(self.handoff)
 
     def decide(self, png_path, state_text, task_text=""):
         raw = self.actions[self._idx] if self._idx < len(self.actions) else {"aktion": "warten"}
@@ -118,6 +128,13 @@ def _decide_worker(brain, frame, state_text, q):
 def _reflect_worker(brain, text, q):
     try:
         q.put({"result": brain.reflect(text)})
+    except Exception as e:  # noqa: BLE001
+        q.put({"error": f"{type(e).__name__}: {e}"})
+
+
+def _memory_worker(brain, text, q):
+    try:
+        q.put({"result": brain.memory_update(text)})
     except Exception as e:  # noqa: BLE001
         q.put({"error": f"{type(e).__name__}: {e}"})
 
@@ -175,11 +192,6 @@ def build_reflection_input(mind, tick, boredom, recent_ticks):
 
 def _hint(act_hist, pos_hist, last_collided, boredom, last_msg=""):
     hint = ""
-    if str(last_msg).startswith("Nicht abgelegt"):
-        hint = ("Hinweis: „ablegen\" ging nicht — du bist nicht am Tisch. Nutze gehe_nach mit ziel=table, "
-                "bis du bei Tisch angekommen bist, dann ablegen.")
-    elif str(last_msg).startswith("Du hältst bereits"):
-        hint = "Hinweis: Du trägst den Ball schon. gehe_nach ziel=table, dann ablegen ziel=table — oder trag ihn weiter."
     def _key(a):
         return ("drehen",) if a[0] == "drehen" else a
     last3 = act_hist[-3:]
@@ -229,6 +241,7 @@ def main(argv):
 
     try:
         mind = M.MindStore(args.mind_dir)
+        cm = CM.ContextMemory(mind)
         world = W.World()
         state = A.CharState()
         if mind.world:
@@ -236,18 +249,13 @@ def main(argv):
             state = A.CharState(float(w.get("x", W.SPAWN[0])), float(w.get("y", W.SPAWN[1])), float(w.get("yaw", 0.0)))
             for name, b in (w.get("balls") or {}).items():
                 if name in world.balls and isinstance(b, dict):
-                    for k in ("x", "y", "z", "support"):
+                    for k in ("x", "y", "z"):
                         if k in b:
                             world.balls[name][k] = b[k]
-            world.held = w.get("held") or None
             world.door_open = bool(w.get("door_open", False))
             tick = int(w.get("tick", 0))
         else:
             tick = 0
-        if world.held and world.held in world.balls:
-            world.balls[world.held]["support"] = "held"
-            if world.balls[world.held].get("support") != "held":
-                world.held = None
         boredom = float(mind.boredom)
         S.ensure_observer()
         obs = None
@@ -263,8 +271,13 @@ def main(argv):
         gate = LC.ChatGate()
         result_q = queue.Queue()
         refl_q = queue.Queue()
+        mem_q = queue.Queue()
         inflight = False
         refl_inflight = False
+        mem_inflight = False
+        mem_pending_ids = []
+        ticks_since_handoff = 0
+        since_handoff = []
         last_tick_start = -1e18
         cooldown_until = 0.0
         notebook = ""
@@ -295,7 +308,7 @@ def main(argv):
         def save_world_now():
             write_atomic(mind.world_path if False else os.path.join(mind.dir, "world.json"), {
                 "tick": tick, "x": round(state.x, 3), "y": round(state.y, 3), "yaw": round(state.yaw, 1),
-                "balls": world.balls, "held": world.held, "door_open": world.door_open, "boredom": boredom,
+                "balls": world.balls, "door_open": world.door_open, "boredom": boredom,
                 "t": round(time.time(), 1),
             })
             mind.world = {"tick": tick, "boredom": boredom}
@@ -304,7 +317,7 @@ def main(argv):
             dx, dy, dyaw = playback.display(now)
             write_atomic(live_path, {
                 "tick": tick, "x": round(dx, 3), "y": round(dy, 3), "yaw": round(dyaw, 1),
-                "balls": world.balls, "held": world.held, "door_open": world.door_open,
+                "balls": world.balls, "door_open": world.door_open,
                 "boredom": boredom, "aktion": current_action,
                 "aktion_bis": round(playback.end_t, 2) if playback.busy else 0,
                 "pause": paused, "ts": round(now, 2),
@@ -378,17 +391,8 @@ def main(argv):
                 last_vis = O.visible_objects(state, world)
                 new_objs = mind.note_seen(last_vis)
 
-                interacted = ((akt == "greifen" and "gegriffen" in msg and not msg.startswith("Nichts"))
-                              or (akt == "ablegen" and "abgelegt" in msg)
-                              or (akt == "oeffnen" and "geöffnet" in msg))
-                erlebnis = None
-                if akt == "greifen" and interacted:
-                    erlebnis = f"Ich habe {ACC.get(world.held, 'den Ball')} gegriffen."
-                elif akt == "ablegen" and interacted:
-                    wo = "auf dem Tisch" if "Tisch" in msg else "auf dem Boden"
-                    erlebnis = f"Ich habe den Ball {wo} abgelegt."
-                elif akt == "oeffnen" and interacted:
-                    erlebnis = "Ich habe die Tür geöffnet."
+                interacted = akt == "oeffnen" and "geöffnet" in msg
+                erlebnis = "Ich habe die Tür geöffnet." if interacted else None
                 if erlebnis:
                     mind.add_memory("erlebnis", erlebnis, tick)
                 elif new_cell:
@@ -411,6 +415,9 @@ def main(argv):
                 recent_ticks.append({"tick": tick, "aktion": akt, "message": msg,
                                      "sagen": action["sagen"], "merk": action["merk"]})
                 ticks_since_reflect += 1
+                since_handoff.append({"tick": tick, "aktion": akt, "message": msg,
+                                      "sagen": action["sagen"], "merk": action["merk"]})
+                ticks_since_handoff += 1
 
                 entry = {"tick": tick, "t": round(now, 2), "x": round(coords_before[0], 3), "y": round(coords_before[1], 3),
                          "yaw": round(coords_before[2], 1), "state_text": item.get("state_text", ""),
@@ -432,6 +439,18 @@ def main(argv):
                                      args=(brain, build_reflection_input(mind, tick, boredom, recent_ticks), refl_q),
                                      daemon=True).start()
 
+                # Handoff + Konsolidierung fällig?
+                if ticks_since_handoff >= max(1, args.handoff_every) and not mem_inflight:
+                    mem_inflight = True
+                    mem_text, mem_pending_ids = CM.build_memory_input(
+                        mind, cm, tick, since_handoff, boredom, pos=(state.x, state.y))
+                    threading.Thread(target=_memory_worker, args=(brain, mem_text, mem_q), daemon=True).start()
+                if tick % CM.CONSOLIDATE_TICKS == 0:
+                    try:
+                        cm.consolidate(tick)
+                    except Exception:  # noqa: BLE001
+                        pass
+
                 if args.test_ticks and ticks_run >= args.test_ticks:
                     pending_stop = True
             except queue.Empty:
@@ -448,6 +467,24 @@ def main(argv):
                     ticks_since_reflect = 0
                     recent_ticks = []
                     evt({"evt": "reflexion", "changes": sorted(changes.keys())})
+            except queue.Empty:
+                pass
+
+            # --- Handoff-/Konsolidierungs-Ergebnis ---
+            try:
+                mitem = mem_q.get_nowait()
+                mem_inflight = False
+                if mitem.get("error"):
+                    evt({"evt": "handoff_fehler", "error": mitem["error"][:200]})
+                else:
+                    hres = mitem.get("result") or {}
+                    cm.add_handoff(hres, tick)
+                    applied = cm.apply_llm_consolidation(hres, tick, mem_pending_ids)
+                    cstats = cm.consolidate(tick)
+                    ticks_since_handoff = 0
+                    since_handoff = []
+                    mem_pending_ids = []
+                    evt({"evt": "handoff", "tick": tick, "consolidate": cstats, "llm": applied})
             except queue.Empty:
                 pass
 
@@ -478,12 +515,17 @@ def main(argv):
                     O.render_pov(frame)
                     render_ms_last = (time.time() - t0) * 1000.0
                     logger.copy_current(frame)
-                    kw = mind.keywords(" ".join(gate.pending)) if gate.pending else None
+                    kw = mind.keywords(" ".join(gate.pending)) if gate.pending else []
+                    kw += mind.keywords(notebook)
+                    for n in last_vis or []:
+                        kw += mind.keywords(W.DISPLAY_NAMES.get(n, ""))
+                    kw = kw or None
                     state_text = O.build_life_state_text(
                         state, world, tick_no, mind.format_self_lines(), M.boredom_text(boredom),
                         mind.memory_lines(tick_no, kw=kw, k=2), gate.state_lines(), last_result, recent, notebook,
                         _hint(act_hist, pos_hist, last_collided, boredom, last_result.get("message", "")),
-                        observer_line(state, obs))
+                        observer_line(state, obs), cm.handoff_lines(),
+                        cm.remarkable_lines(kw=kw, limit=4), cm.chat_history_lines(4))
                     last_tick_start = now
                     inflight = True
                     threading.Thread(target=_decide_worker, args=(brain, frame, state_text, result_q), daemon=True).start()
@@ -512,6 +554,17 @@ def main(argv):
                 evt({"evt": "reflexion", "changes": ["final"]})
             except Exception as e:  # noqa: BLE001
                 evt({"evt": "reflexion_fehler", "error": f"{type(e).__name__}: {e}"[:200]})
+        if ticks_since_handoff > 0:
+            try:
+                mem_text, id_map = CM.build_memory_input(mind, cm, tick, since_handoff, boredom, pos=(state.x, state.y))
+                hres = brain.memory_update(mem_text)
+                cm.add_handoff(hres, tick)
+                applied = cm.apply_llm_consolidation(hres, tick, id_map)
+                cstats = cm.consolidate(tick)
+                ticks_since_handoff = 0
+                evt({"evt": "handoff", "tick": tick, "final": True, "consolidate": cstats, "llm": applied})
+            except Exception as e:  # noqa: BLE001
+                evt({"evt": "handoff_fehler", "error": f"{type(e).__name__}: {e}"[:200]})
         save_world_now()
         write_live(time.time())
         meta.update({"ticks": tick, "ticks_dieser_lauf": ticks_run, "gestoppt": True, "error": None,
