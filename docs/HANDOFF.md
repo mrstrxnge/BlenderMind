@@ -2,6 +2,11 @@
 
 Alle Angaben waren beim Schreiben wahr; vor dem Handeln Git-Status/Dateien prüfen.
 
+## Stand Chat-Fix (24.12.2026)
+- Chat-Bug: Wesen sagte nur „Hallo, wie geht es dir?“ statt zu antworten. Ursache: schwache Prompt-Regel („sagen meist ''“) + 4B-Modell grüßte; Floskel wiederholte sich.
+- Fix in `agent/livecore.py` (ChatGate: AUFGABE-JETZT-Zeile + Floskel-/Wiederholungsfilter bis 3 Versuche), `agent/brain.py` (Prompt-Regel). Echter 4B-Test: „Ich erkunde neue Ecken und male gerne.“
+- Perf-Fix vorher: 7-Mio-Tris-Map + 4×MSAA + Schatten → 30 fps; jetzt MSAA/Schatten aus (BM_AA/BM_SHADOW), Messhaken BM_FORCE_PLAY/BM_FPS_FILE; gemessen 120 fps.
+
 ## Stand v6.1 (Map 1:1 — 24.12.2026, Nachtrag)
 - Korrektur: v6 hatte die Map eigenmächtig beschnitten/verschmolzen (falsch). Jetzt **1:1**: `world/build_creek.py` öffnet `assets/creek/Creek_Village_V5.blend` und lässt alles (19 844 Objekte inkl. Gras, Quell-Licht „Warm late afternoon sun", Quell-Kameras, Animation); nur Worker/Ritter/char_camera/god_camera ergänzt. world.blend 69,7 MB. `world/convert_glb.py`: gelieferte `assets/creek/Creek_Village_V5_Static.glb` → `world/city.usdz` 42,8 MB (Y-up; BBox x ±55, y −4..25,65, z ±52).
 - Physik ganze Map (1 m-Raster 108×100): 2 571 begehbare Zellen, 259 Blocker, Höhenkarte 108×100, Spawn (24,5; 2,5) z 5,4 Blick Norden. pure 88 · Szene 6 · Live 7 OK; 4B-Lauf 10 Ticks: 7,2 m, latency 3,64 s, Render p50 1 275 ms (EEVEE volle Szene).

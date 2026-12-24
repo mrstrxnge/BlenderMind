@@ -81,3 +81,7 @@ Bundle: `dist/BlenderMind-35-4b.dmg` (3,4 GB), installiert unter `/Applications/
 - Physik ganze Map: 108×100 Raster, 2 571 begehbare Zellen, 259 Blocker, Spawn (24,5; 2,5) z 5,4.
 - Tests: pure 88 OK · Szene 6 OK · Live-Blender 7 OK (43 s). Echter 4B-Lauf: 10 Ticks, 7,2 m, 0 Kollisionen, latency p50 3,64 s, Render p50 1 275 ms.
 - App startet bei Abnahme still (`open -g`, `BM_NO_FOREGROUND=1`).
+
+## Chat-Fix (24.12.2026)
+- Problem: Wesen antwortete auf Beobachter-Fragen immer „Hallo, wie geht es dir?“ (4B-Modell grüßte nur; Floskel wiederholt).
+- Fix: `ChatGate.state_lines` hängt „AUFGABE JETZT …“-Zeile an, Floskel-/Wiederholungsfilter (bis 3 Versuche, `_norm`), Prompt-Regel geschärft; Tests `test_chat_gate_rejects_generic_and_repeat`. Echter 4B-Lauf: Antwort „Ich erkunde neue Ecken und male gerne.“
