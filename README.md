@@ -1,6 +1,6 @@
 # BlenderMind
 
-Ein kleines Sprachmodell (Qwen3-VL, ≤ 9 B) **lebt** als Roboterfigur in einer kleinen 3D-Welt, dem Hof (24 × 24 m). Es sieht die Welt durch seine eigene Kamera, entscheidet in Echtzeit selbst, was es tut (kein Spieler, kein Skript, keine Aufgaben), lernt Vorlieben, Abneigungen und kleine Vorhaben, erinnert sich für immer und redet über Chat mit dir. Du bist der **Beobachter** — und läufst als zweiter Charakter in **First Person** (WASD + Maus) durch den Hof.
+Ein kleines Sprachmodell (**Qwen3.5 4B**, ≤ 9 B, Apache 2.0) **lebt** als Roboterfigur in einer kleinen 3D-Welt, dem Hof (24 × 24 m). Es sieht die Welt durch seine eigene Kamera, entscheidet in Echtzeit selbst, was es tut (kein Spieler, kein Skript, keine Aufgaben), lernt Vorlieben, Abneigungen und kleine Vorhaben, erinnert sich für immer und redet über Chat mit dir. Du bist der **Beobachter** — und läufst als zweiter Charakter in **First Person** (WASD + Maus) durch den Hof.
 
 Ausgeliefert als **DMG mit macOS-App**: Doppelklick startet alles (Welt, Modell, Schleife) — die App beenden (⌘Q oder Fenster schließen) beendet alles wieder, es bleibt kein Prozess im Hintergrund.
 
@@ -33,11 +33,32 @@ App (SwiftUI + SceneKit) ── startet / überwacht / beendet ──┬─ llam
    └── schreibt observer.json (deine Position) + chat_in.jsonl + CONTROL┘  schreibt mind/* + live.json + log.jsonl
 ```
 
-**Ein Tick (alle ~3–6 s, die Bewegung läuft dazwischen flüssig in Echtzeit):** POV-Bild rendern → Zustandstext bauen (Selbst, Position/Blick, 5 Boden-Raycasts, Greifreichweite, Beobachter-Zeile, Langeweile, Erinnerungen, Chat) → an llama-server → JSON-Aktion (`gehen`, `drehen`, `greifen`, `ablegen`, `oeffnen`, `warten` + `denken`, `sagen`, `merk`, `notiz`; Schema-erzwungen) → Aktion läuft als Echtzeit-Playback mit Kollision → Ergebnis + Erlebnis in `memory.jsonl` → alle 15 Ticks eine **Reflexion** (das Modell fasst zusammen, was es mag, was es über sich gelernt hat → `self.json`).
+**Ein Tick (alle ~2–4 s, die Bewegung läuft dazwischen flüssig in Echtzeit):** POV-Bild rendern → Zustandstext bauen (Selbst, Position/Blick, 5 Boden-Raycasts, Greifreichweite, Beobachter-Zeile, Langeweile, Erinnerungen, Chat) → an llama-server → JSON-Aktion (`gehen`, `drehen`, `greifen`, `ablegen`, `oeffnen`, `warten` + `denken`, `sagen`, `merk`, `notiz`; Schema-erzwungen) → Aktion läuft als Echtzeit-Playback mit Kollision → Ergebnis + Erlebnis in `memory.jsonl` → alle 15 Ticks eine **Reflexion** (das Modell fasst zusammen, was es mag, was es über sich gelernt hat → `self.json`).
 
 **Langeweile** ist deterministisch (steigt pro Tick/Warten, sinkt bei neuer Zelle, neuem Objekt, Interaktion, Chat) und steht als Antriebs-Zeile im Zustandstext. Das Wesen „sieht" nur sein POV-Bild plus die Text-Sensoren (wie ein Körpergefühl) — Entfernungen stehen im Text, nicht im Bild.
 
 Details: `docs/superpowers/specs/2026-12-24-leben-design.md` (v2-Spec inkl. Beobachter §9a), `docs/superpowers/specs/2026-12-24-blendermind-design.md` (v1-Spec), `docs/ACCEPTANCE.md` (Abnahme mit Messwerten).
+
+## Modell & Tempo
+
+Standard ist **Qwen3.5 4B** (Q4_K_M, 2,7 GB) — die stärkste 4B-Klasse Ende 2026 (MMMU/MMMU-Pro deutlich über Qwen3-VL bei gleicher Größe, starkes Deutsch). Gemessen mit echtem Prompt/Bild/Schema (`tools/speed_bench.py`, M4 Pro 24 GB, llama-server, 4-bit):
+
+| Modell | p50 sauber (Basis-Prompt) | p50 sauber (schneller Prompt + Flags) | p50 im Lebens-Loop | Qualität (10-Tick-Probe) |
+|---|---|---|---|---|
+| Qwen3-VL 8B (alt) | 2,47 s | 1,70 s | 4,49 s | gut, langsam |
+| **Qwen3.5 4B (Standard)** | 2,43 s | 1,35 s | **2,34 s** | gut: abwechslungsreich, sinnvolle Gedanken |
+| Qwen3-VL 4B | 1,66 s | 1,23 s | 2,07 s | ok, etwas wiederholend |
+| Qwen3.5 2B | 0,95 s | 0,60 s | 1,19 s | schwach: „greifen"-Schleifen |
+| LFM3-VL 2B (Liquid AI) | 0,83 s | 0,67 s | 1,17 s | schwach: „greifen"-Schleifen |
+| Gemma 4 E2B / E4B | 1,09 / 1,76 s | – | – | – |
+
+Tempo-Hebel (alle eingebaut, 8B: 4,49 → 1,70 s allein durch Prompt/Flags):
+1. **Kurzer Output** — Systemprompt: „denken ≤ 10 Wörter, sagen/notiz/merk meist leer"; `max_tokens 140` (vorher 300); Output 95–150 → 65–75 Tokens.
+2. **Kompakter Systemprompt** — 3000 → 2000 Zeichen (~750 → ~450 Tokens), Prompt gesamt 1550 → 1200 Tokens.
+3. **llama-server-Flags** — `--reasoning off` (Qwen3.5/LFM3 denken sonst erst lange englisch), `-np 2` (Slot-Wechsel vermeiden → Prompt-Cache-Treffer), `--cache-reuse 256`.
+4. **Kleineres Modell** — 4B statt 8B (~1,6×), 2B als „Turbo"-Build (`packaging/build_app.sh 35-2b`).
+
+Weitere Option für später: MLX als Engine (Berichte: ~2–2,5× schneller als llama.cpp auf Apple Silicon bei Qwen3-VL-4B) — verlangt einen Python-MLX-Stack im Bundle. MTP-Speculative-Decoding für Qwen3.5-4B wurde getestet: kein Gewinn (2,33 s vs 2,43 s).
 
 ## Entwicklung
 
@@ -58,8 +79,13 @@ llama-server -m models/qwen3vl-8b-q4.gguf --mmproj models/qwen3vl-8b-mmproj.gguf
 blender -b --python-exit-code 1 world/world.blend -P agent/live.py -- \
     --server http://127.0.0.1:8099 --mind-dir runs/mind_demo --run-dir runs/demo --model-label 8b --test-ticks 12
 
+# Modell-Latenz messen (echter Prompt/Bild/Zustandstext, startet Server selbst)
+python3 tools/speed_bench.py --state-from runs/life_t1/log.jsonl --tick 3 --runs 5 \
+    --cand "qwen35-4b|models/qwen35-4b-q4.gguf|models/qwen35-4b-mmproj.gguf|--cache-reuse 256"
+python3 tools/life_stats.py runs/<run-dir>                       # Kennzahlen + Autonomie-Fenster
+
 # App bauen → BlenderMind.app (+ DMG, optional nach /Applications)
-packaging/build_app.sh 8b --dmg --install
+packaging/build_app.sh 35-4b --dmg --install      # weitere Modelle: 35-2b, lfm3-2b, 8b, 4b
 
 # Abnahme der installierten App: 3× starten → erster Tick → quit → Prozess-Check
 tools/acceptance_app.sh 75
@@ -87,13 +113,13 @@ tools/acceptance_app.sh 75
 | `world/build_world.py`, `world/world.blend`, `world/layout.json` | Hof-Szene für Blender + Layout für SceneKit |
 | `app/BlenderMind/Sources/` | `GameScene.swift` (Szene + Beobachter-First-Person), `Engine.swift` (Prozesse/Dateien), `ContentView.swift` (HUD), `BlenderMindApp.swift` |
 | `packaging/build_app.sh` | Xcode-Build, Bundling (Blender, llama-server, Modell, agent/, world/), Signatur, DMG |
-| `tools/` | `export_layout.py`, `show_episode.py`, `inspect_tick.py`, `acceptance_app.sh` |
+| `tools/` | `export_layout.py`, `speed_bench.py` (Modell-Latenz), `life_stats.py` (Kennzahlen/Autonomie), `show_episode.py`, `inspect_tick.py`, `acceptance_app.sh` |
 | `tests/` | pure Tests, `test_live_pure`, `test_layout`, `test_live_blender`, `test_blender` |
 | `runs/`, `dist/`, `models/` | Lauf-Ergebnisse, Builds, Modellgewichte (gitignored) |
 
 ## Bekannte Grenzen
 
-- **Keine Echtzeit-Denke:** eine Entscheidung dauert 3–6 s (Bild-Encoding + ~120 Output-Tokens); dazwischen läuft die Bewegung flüssig als Playback.
+- **Entscheidungs-Tempo:** mit Qwen3.5 4B dauert eine Entscheidung ~1,5–3 s (Bild-Encoding + ~70 Output-Tokens, teils parallel zu Blender-Render und SceneKit); dazwischen läuft die Bewegung flüssig als Playback. 2B-Modelle sind ~2× schneller, folgen aber Text-Feedback schlechter (Greif-Schleifen).
 - **Kleine Modelle sind begrenzt eigeninitiativ** (pendeln, wiederholen, laufen gegen Hindernisse): Hebel sind Langeweile-Zeile, Selbst/Vorhaben, Erinnerungen, `merk` und die Hinweis-Zeilen; die Abnahme prüft nur, dass das Verhalten vielfältig genug ist und Langeweile wirksam wird.
 - **Beobachter:** kollidiert nur mit der statischen Welt (Wände, Möbel, Baum, geschlossene Tür), nicht mit dem Wesen oder Bällen; kann nichts greifen. Das Wesen „sieht" ihn als orange Kapsel und als Zeile im Zustandstext.
 - **Maus-Blick** braucht ein fokussiertes App-Fenster; `Esc` gibt die Maus frei.

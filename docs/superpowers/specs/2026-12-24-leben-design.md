@@ -264,3 +264,10 @@ Kein `Aufgabe:`-Feld mehr; der Spruch „Arbeite an der Aufgabe…" entfällt.
 - **Beobachter-Charakter:** läuft nur in der App-Seite (SceneKit, Kollision aus `layout.json`); das Wesen kollidiert nicht mit ihm, und er kann keine Bälle greifen/Türen öffnen. Sein Bild in Blender ist ein einfacher Ersatz-Körper (Kapsel). Maus-Blick braucht ein fokussiertes App-Fenster; ohne Maus (Trackpad) funktioniert er genauso über `deltaX/deltaY`.
 - **Kontext:** Bild ~400 Tok + Zustand/Selbst/Erinnerungen ~450 Tok → ~900–1200 Prompt-Tok, passt in `-c 8192`. `merk` + Chat wachsen nur im Store, nicht im Kontext (Retrieval kappt).
 - **„Bewusstsein":** wird hier als persistenter Selbst- und Gedächtniszustand verstanden, der das Verhalten prägt — mehr behauptet die Spec nicht.
+
+## 13. Modell & Tempo (Stand 24.12.2026)
+
+- **Standardmodell: Qwen3.5-4B** (Q4_K_M + mmproj-F16, Apache 2.0) statt Qwen3-VL-8B: schneller (p50 im Loop 2,34 s vs 4,49 s), bei gleicher Größe stärker als Qwen3-VL. 2B-Kandidaten (LFM3-VL-2B, Qwen3.5-2B, Qwen3-VL-2B) sind ~1,2 s im Loop, folgen dem Zustandstext aber schlechter (Greif-Schleifen) → nur als Turbo-Build (`35-2b`).
+- **Tempo-Hebel:** Systemprompt kompakt (2000 statt 3000 Zeichen) + „denken ≤ 10 Wörter, sagen/notiz/merk meist leer"; `max_tokens` 140 (vorher 300); llama-server `--reasoning off`, `-np 2`, `--cache-reuse 256` (sonst Slot-Wechsel → Prompt-Cache-Miss; Qwen3.5/LFM3 denken sonst englisch).
+- **Messung:** `tools/speed_bench.py` (echter Prompt, echtes Bild, echtes Schema, 4–5 Läufe, sauberer Server) + `tools/life_stats.py` (echter Loop); Tabellen in README „Modell & Tempo".
+- **Verworfen:** MTP-Speculative-Decoding für Qwen3.5-4B (kein Gewinn), Gemma 4 E4B/E2B (langsamer/ähnlich, schwächeres Deutsch). **Offen:** MLX-Engine (~2–2,5× schneller laut Berichten, braucht Python-MLX-Stack im Bundle).
