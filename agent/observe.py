@@ -98,6 +98,14 @@ def build_life_state_text(state, world, tick, self_lines, boredom_line, memory_l
         side = "Mitte" if abs(rel) <= 20 else ("rechts" if rel > 0 else "links")
         bits.append(f"{W.DISPLAY_NAMES.get(n, n)} ({side}, {math.hypot(dx, dy):.1f} m)")
     lines.append("Im Blickfeld: " + (" · ".join(bits) if bits else "nichts Bekanntes"))
+    if world.held:
+        a = math.radians(state.yaw)
+        px, py = state.x + math.sin(a) * W.PLACE_DIST, state.y + math.cos(a) * W.PLACE_DIST
+        tt = W.TABLE_TOP
+        if tt["x"][0] - 0.01 <= px <= tt["x"][1] + 0.01 and tt["y"][0] - 0.01 <= py <= tt["y"][1] + 0.01:
+            lines.append("Ablegen: JETZT möglich — wähle ablegen mit ziel=table (legt den Ball auf den Tisch).")
+    elif reach:
+        lines.append(f"Greifen: JETZT möglich — wähle greifen mit ziel={reach[0]}.")
     if observer_line:
         lines.append(observer_line)
     if boredom_line:
