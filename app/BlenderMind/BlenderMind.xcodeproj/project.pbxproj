@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		18957C9F19390E84F9EC3A88 /* Engine.swift in Sources */ = {isa = PBXBuildFile; fileRef = E01AB836C119671355E5E5D5 /* Engine.swift */; };
+		3093CB52720EC76C736C0DD9 /* GameScene.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2BE4541BC4B9348A46484C4 /* GameScene.swift */; };
 		440159E0F4A5CD89F5B1EC3B /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AC7F550B5C8488702D1B3A3 /* ContentView.swift */; };
 		9ED1FD7B394C0B6C14A01EDD /* BlenderMindApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25933373ED219F9DAE682854 /* BlenderMindApp.swift */; };
 /* End PBXBuildFile section */
@@ -16,6 +17,7 @@
 		25933373ED219F9DAE682854 /* BlenderMindApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlenderMindApp.swift; sourceTree = "<group>"; };
 		44928D535CB9FB6D53417F5C /* BlenderMind.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BlenderMind.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		8AC7F550B5C8488702D1B3A3 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
+		B2BE4541BC4B9348A46484C4 /* GameScene.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameScene.swift; sourceTree = "<group>"; };
 		E01AB836C119671355E5E5D5 /* Engine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Engine.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -42,6 +44,7 @@
 				25933373ED219F9DAE682854 /* BlenderMindApp.swift */,
 				8AC7F550B5C8488702D1B3A3 /* ContentView.swift */,
 				E01AB836C119671355E5E5D5 /* Engine.swift */,
+				B2BE4541BC4B9348A46484C4 /* GameScene.swift */,
 			);
 			path = Sources;
 			sourceTree = "<group>";
@@ -108,6 +111,7 @@
 				9ED1FD7B394C0B6C14A01EDD /* BlenderMindApp.swift in Sources */,
 				440159E0F4A5CD89F5B1EC3B /* ContentView.swift in Sources */,
 				18957C9F19390E84F9EC3A88 /* Engine.swift in Sources */,
+				3093CB52720EC76C736C0DD9 /* GameScene.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -69,7 +69,7 @@ def primitives():
 
     # Kammer hinter der Tür
     ax, ay = W.ALCOVE_X, W.ALCOVE_Y_FAR
-    cy, sy = (ay - half - thick) / 2, half + thick - ay
+    cy, sy = (ay - half - thick) / 2, abs(half + thick + ay)   # 3.0 m lange Kammerwände
     prims.append(_box("alcove_o", (ax + 0.075, cy, h / 2), (0.15, sy, h), COLORS["wall"]))
     prims.append(_box("alcove_w", (-ax - 0.075, cy, h / 2), (0.15, sy, h), COLORS["wall"]))
     prims.append(_box("alcove_s", (0.0, ay - 0.075, h / 2), (2 * ax + 0.3, 0.15, h), COLORS["wall"]))

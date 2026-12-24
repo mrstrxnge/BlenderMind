@@ -2,14 +2,6 @@ import AppKit
 import Combine
 import Foundation
 
-struct TaskDef: Codable, Identifiable, Hashable {
-    let id: String
-    let titel: String
-    let text: String
-    let max_ticks: Int
-    let predicate: String
-}
-
 struct ModelDef: Codable, Identifiable, Hashable {
     let id: String
     let label: String
@@ -25,6 +17,7 @@ struct LogRow: Codable {
         let richtung_grad: Int?
         let dauer_s: Double?
         let ziel: String?
+        let merk: String?
     }
 
     struct ResultDef: Codable {
@@ -34,55 +27,90 @@ struct LogRow: Codable {
     }
 
     let tick: Int
-    let x: Double?
-    let y: Double?
-    let yaw: Double?
     let action: ActionDef
     let result: ResultDef
+    let boredom: Double?
     let latency_s: Double?
-    let out_tokens: Int?
+    let chat_antwort: Bool?
     let error: String?
+}
+
+struct ChatRow: Codable, Identifiable {
+    let t: String?
+    let von: String
+    let text: String
+    var id: String { (t ?? "") + "|" + von + "|" + text }
+}
+
+struct SelfData: Codable, Equatable {
+    let eigenschaften: [String]
+    let mag: [String]
+    let mag_nicht: [String]
+    let interessen: [String]
+    let vorhaben: [String]
+    let selbstbild: String
 }
 
 struct MetaDef: Codable {
-    let success: Bool?
     let ticks: Int?
+    let ticks_dieser_lauf: Int?
     let error: String?
+    let gestoppt: Bool?
     let duration_s: Double?
-    let latency_p50: Double?
 }
 
+private struct WorldFile: Codable {
+    let tick: Int?
+    let boredom: Double?
+}
+
+/// Steuert die zwei Kindprozesse (llama-server, Blender headless), den Mind-Ordner und den
+/// Zustrom in die Szene. Alles läuft über Dateien: live.json, log.jsonl, chat.jsonl, chat_in.jsonl,
+/// self.json, CONTROL.
 final class Engine: ObservableObject {
     static let shared = Engine()
 
     @Published var running = false
+    @Published var paused = false
     @Published var status = "Bereit."
     @Published var povImage: NSImage?
     @Published var rows: [LogRow] = []
-    @Published var finishText = ""
-    @Published var tasks: [TaskDef] = []
+    @Published var chat: [ChatRow] = []
+    @Published var pendingChat: [String] = []
+    @Published var selfData: SelfData?
+    @Published var boredom: Double = 20
+    @Published var tick: Int = 0
+    @Published var lastLatency: Double = 0
+    @Published var fps: Double = 0
     @Published var models: [ModelDef] = []
-    @Published var taskId = "" { didSet { if oldValue != taskId { applyTaskDefaults() } } }
-    @Published var taskText = ""
     @Published var modelId = ""
-    @Published var maxTicks = 40
+    @Published var finishText = ""
+
+    let game = SceneController()
 
     private var server: Process?
     private var blender: Process?
-    private var pollTimer: Timer?
+    private var liveTimer: Timer?
+    private var uiTimer: Timer?
     private var runDir: URL?
     private var serverLogURL: URL?
     private var blenderLogURL: URL?
     private var logOffset: UInt64 = 0
+    private var chatOffset: UInt64 = 0
     private var lastPOVMod: Date?
+    private var shuttingDown = false
+    private var serverRestarts = 0
+    private var serverPort = 0
     private let fm = FileManager.default
 
     let supportDir: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("BlenderMind", isDirectory: true)
+    var mindDir: URL { supportDir.appendingPathComponent("mind", isDirectory: true) }
     private var pidsURL: URL { supportDir.appendingPathComponent("pids.json") }
 
     init() {
         loadConfig()
+        game.load(layoutURL: resourceURL("world/layout.json"))
         cleanupOrphans()
     }
 
@@ -112,11 +140,6 @@ final class Engine: ObservableObject {
     // MARK: - Konfiguration
 
     func loadConfig() {
-        if let data = try? Data(contentsOf: resourceURL("tasks.json")),
-           let t = try? JSONDecoder().decode([TaskDef].self, from: data) {
-            tasks = t
-            if let f = t.first { taskId = f.id; taskText = f.text; maxTicks = f.max_ticks }
-        }
         if let data = try? Data(contentsOf: resourceURL("models/manifest.json")),
            let m = try? JSONDecoder().decode([ModelDef].self, from: data) {
             models = m.filter { fm.fileExists(atPath: resourceURL("models/\($0.model)").path) }
@@ -127,12 +150,6 @@ final class Engine: ObservableObject {
         }
     }
 
-    private func applyTaskDefaults() {
-        guard let t = tasks.first(where: { $0.id == taskId }) else { return }
-        taskText = t.text
-        if !running { maxTicks = t.max_ticks }
-    }
-
     // MARK: - Start / Stopp
 
     func start() {
@@ -141,21 +158,29 @@ final class Engine: ObservableObject {
             status = "Kein Modell gefunden. Modelldateien in Resources/models/ fehlen."
             return
         }
+        shuttingDown = false
+        serverRestarts = 0
         rows = []
+        pendingChat = []
         finishText = ""
         povImage = nil
         logOffset = 0
         lastPOVMod = nil
+        chat = loadChatHistory()
+        loadSelfIfChanged()
+        loadWorldSnapshot()
         let stamp = Int(Date().timeIntervalSince1970)
-        let dir = supportDir.appendingPathComponent("runs/\(stamp)-\(taskId)", isDirectory: true)
+        let dir = supportDir.appendingPathComponent("runs/\(stamp)-leben", isDirectory: true)
         do {
+            try fm.createDirectory(at: mindDir, withIntermediateDirectories: true)
             try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         } catch {
-            status = "Lauf-Ordner nicht anlegbar: \(error.localizedDescription)"
+            status = "Ordner nicht anlegbar: \(error.localizedDescription)"
             return
         }
         runDir = dir
         let port = freePort()
+        serverPort = port
         startServer(model: model, port: port, dir: dir) { [weak self] ok in
             guard let self else { return }
             if !ok {
@@ -164,8 +189,7 @@ final class Engine: ObservableObject {
                 return
             }
             self.status = "Modell bereit — Welt startet …"
-            let text = self.taskText.trimmingCharacters(in: .whitespacesAndNewlines)
-            self.startBlender(port: port, dir: dir, taskText: text.isEmpty ? (self.tasks.first(where: { $0.id == self.taskId })?.text ?? "") : text)
+            self.startBlender(port: port, dir: dir)
         }
     }
 
@@ -184,10 +208,7 @@ final class Engine: ObservableObject {
         p.standardOutput = fh
         p.standardError = fh
         p.terminationHandler = { [weak self] proc in
-            DispatchQueue.main.async {
-                guard let self, self.server === proc, self.running, self.blender == nil else { return }
-                self.status = "Modell-Server unerwartet beendet (Code \(proc.terminationStatus))."
-            }
+            DispatchQueue.main.async { self?.serverExited(proc) }
         }
         do {
             try p.run()
@@ -199,9 +220,28 @@ final class Engine: ObservableObject {
         server = p
         running = true
         status = "Modell lädt …"
-        startPolling()
+        startTimers()
         writePids()
         waitForServer(port: port, attempts: 240, done: done)
+    }
+
+    /// Server-Watchdog: unerwarteter Abgang → gleicher Port, bis 3× in Folge.
+    private func serverExited(_ proc: Process) {
+        guard server === proc, running, !shuttingDown else { return }
+        if serverRestarts < 3, let model = models.first(where: { $0.id == modelId }), let dir = runDir {
+            serverRestarts += 1
+            status = "Modell-Server abgestürzt — Neustart \(serverRestarts)/3 …"
+            let port = serverPort
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+                guard let self, self.running, !self.shuttingDown else { return }
+                self.startServer(model: model, port: port, dir: dir) { ok in
+                    self.status = ok ? "Modell-Server läuft wieder." : "Modell-Server ließ sich nicht neu starten."
+                }
+            }
+        } else if serverRestarts >= 3 {
+            status = "Modell-Server mehrfach abgestürzt — stoppe."
+            stop()
+        }
     }
 
     private func waitForServer(port: Int, attempts: Int, done: @escaping (Bool) -> Void) {
@@ -217,6 +257,7 @@ final class Engine: ObservableObject {
             let ok = (resp as? HTTPURLResponse)?.statusCode == 200
             DispatchQueue.main.async {
                 if ok {
+                    self?.serverRestarts = 0
                     done(true)
                 } else {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
@@ -227,7 +268,7 @@ final class Engine: ObservableObject {
         }.resume()
     }
 
-    private func startBlender(port: Int, dir: URL, taskText: String) {
+    private func startBlender(port: Int, dir: URL) {
         let logURL = dir.appendingPathComponent("blender.log")
         blenderLogURL = logURL
         fm.createFile(atPath: logURL.path, contents: nil)
@@ -236,21 +277,18 @@ final class Engine: ObservableObject {
         b.arguments = [
             "-b", "--python-exit-code", "1",
             resourceURL("world/world.blend").path,
-            "-P", resourceURL("agent/loop.py").path,
+            "-P", resourceURL("agent/live.py").path,
             "--",
-            "--task-id", taskId,
-            "--task-text", taskText,
-            "--max-ticks", "\(maxTicks)",
             "--server", "http://127.0.0.1:\(port)",
-            "--model-label", modelId,
+            "--mind-dir", mindDir.path,
             "--run-dir", dir.path,
-            "--godview",
+            "--model-label", modelId,
         ]
         let fh = try? FileHandle(forWritingTo: logURL)
         b.standardOutput = fh
         b.standardError = fh
         b.terminationHandler = { [weak self] proc in
-            DispatchQueue.main.async { self?.blenderFinished(code: proc.terminationStatus) }
+            DispatchQueue.main.async { self?.blenderFinished(proc) }
         }
         do {
             try b.run()
@@ -264,96 +302,229 @@ final class Engine: ObservableObject {
         status = "Läuft …"
     }
 
-    private func blenderFinished(code: Int32) {
-        poll()
+    private func blenderFinished(_ proc: Process) {
+        let code = proc.terminationStatus
+        pollUI()
+        liveTimer?.invalidate()
+        uiTimer?.invalidate()
+        liveTimer = nil
+        uiTimer = nil
         if code == 0 {
-            status = finishText.isEmpty ? "Fertig." : finishText
+            status = finishText.isEmpty ? "Gestoppt." : finishText
         } else {
             status = "Blender endete mit Code \(code)." + tail(blenderLogURL)
         }
-        terminateSync(server)
+        if let s = server, s === self.server { terminateSync(s) }
         server = nil
         blender = nil
-        pollTimer?.invalidate()
-        pollTimer = nil
         running = false
+        paused = false
         try? fm.removeItem(at: pidsURL)
     }
 
     func stop() {
-        pollTimer?.invalidate()
-        pollTimer = nil
-        terminateSync(blender)
+        guard running else { return }
+        shuttingDown = true
+        writeControl("stop")
+        let exited = waitBlenderExit(timeout: 8.0)
+        if !exited {
+            terminateSync(blender)
+            status = "Blender musste beendet werden."
+        }
         terminateSync(server)
-        blender = nil
+        liveTimer?.invalidate()
+        uiTimer?.invalidate()
+        liveTimer = nil
+        uiTimer = nil
         server = nil
-        if running { status = "Gestoppt." }
+        blender = nil
         running = false
+        paused = false
         try? fm.removeItem(at: pidsURL)
+        if status.hasPrefix("Läuft") || status.hasPrefix("Modell") { status = "Gestoppt." }
+        pollUI()
     }
 
-    private func terminateSync(_ p: Process?) {
-        guard let p else { return }
-        let pid = p.processIdentifier
-        if p.isRunning { p.terminate() }
-        for _ in 0..<30 {
-            if kill(pid, 0) != 0 { return }
+    private func waitBlenderExit(timeout: TimeInterval) -> Bool {
+        guard let b = blender else { return true }
+        let pid = b.processIdentifier
+        let deadline = Date().addingTimeInterval(timeout)
+        while b.isRunning && kill(pid, 0) == 0 && Date() < deadline {
             usleep(50_000)
         }
-        kill(pid, SIGKILL)
+        return !b.isRunning
     }
 
-    func openWorldView() {
-        let p = Process()
-        p.executableURL = blenderURL()
-        p.arguments = [resourceURL("world/world.blend").path]
-        try? p.run()
+    func togglePause() {
+        guard running else { return }
+        paused.toggle()
+        writeControl(paused ? "pause" : "resume")
+    }
+
+    func sendChat(_ raw: String) {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, fm.fileExists(atPath: mindDir.path) else { return }
+        let payload: [String: String] = ["t": isoNow(), "text": text]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return }
+        let url = mindDir.appendingPathComponent("chat_in.jsonl")
+        if !fm.fileExists(atPath: url.path) { fm.createFile(atPath: url.path, contents: nil) }
+        if let fh = try? FileHandle(forWritingTo: url) {
+            defer { try? fh.close() }
+            _ = try? fh.seekToEnd()
+            try? fh.write(contentsOf: data + Data([0x0A]))
+        }
+        pendingChat.append(text)
+    }
+
+    /// Archiviert mind/ (mind_alt_<ts>) und startet ein frisches Leben.
+    func newLife() {
+        if running { stop() }
+        let ts = timeStamp()
+        if fm.fileExists(atPath: mindDir.path) {
+            var alt = supportDir.appendingPathComponent("mind_alt_\(ts)", isDirectory: true)
+            var n = 1
+            while fm.fileExists(atPath: alt.path) {
+                n += 1
+                alt = supportDir.appendingPathComponent("mind_alt_\(ts)_\(n)", isDirectory: true)
+            }
+            try? fm.moveItem(at: mindDir, to: alt)
+        }
+        try? fm.createDirectory(at: mindDir, withIntermediateDirectories: true)
+        chat = []
+        rows = []
+        chatOffset = 0
+        selfData = nil
+        boredom = 20
+        tick = 0
+        finishText = ""
+        status = "Neu begonnen — frisches Selbst."
+        start()
+    }
+
+    // MARK: - Dateien lesen/schreiben
+
+    private func writeControl(_ cmd: String) {
+        guard let dir = runDir else { return }
+        let url = dir.appendingPathComponent("CONTROL")
+        try? Data((cmd + "\n").utf8).write(to: url)
+    }
+
+    private func isoNow() -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f.string(from: Date())
+    }
+
+    private func timeStamp() -> String {
+        let f = DateFormatter()
+        f.dateFormat = "yyyyMMdd-HHmmss"
+        return f.string(from: Date())
+    }
+
+    private func loadChatHistory() -> [ChatRow] {
+        let url = mindDir.appendingPathComponent("chat.jsonl")
+        guard let data = try? Data(contentsOf: url) else {
+            chatOffset = 0
+            return []
+        }
+        chatOffset = UInt64(data.count)
+        var out: [ChatRow] = []
+        for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
+            if let d = line.data(using: .utf8), let row = try? JSONDecoder().decode(ChatRow.self, from: d) {
+                out.append(row)
+            }
+        }
+        return out
+    }
+
+    private func loadSelfIfChanged() {
+        if let data = try? Data(contentsOf: mindDir.appendingPathComponent("self.json")),
+           let s = try? JSONDecoder().decode(SelfData.self, from: data) {
+            if selfData != s { selfData = s }
+        }
+    }
+
+    private func loadWorldSnapshot() {
+        if let data = try? Data(contentsOf: mindDir.appendingPathComponent("world.json")),
+           let w = try? JSONDecoder().decode(WorldFile.self, from: data) {
+            if let t = w.tick { tick = t }
+            if let b = w.boredom { boredom = b }
+        }
     }
 
     // MARK: - Polling
 
-    private func startPolling() {
-        pollTimer?.invalidate()
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            self?.poll()
+    private func startTimers() {
+        liveTimer?.invalidate()
+        uiTimer?.invalidate()
+        let lt = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in self?.pollLive() }
+        RunLoop.main.add(lt, forMode: .common)
+        liveTimer = lt
+        let ut = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in self?.pollUI() }
+        RunLoop.main.add(ut, forMode: .common)
+        uiTimer = ut
+    }
+
+    private func pollLive() {
+        guard let dir = runDir else { return }
+        let url = dir.appendingPathComponent("live.json")
+        if let data = try? Data(contentsOf: url), let live = try? JSONDecoder().decode(LiveState.self, from: data) {
+            game.apply(live)
+            if live.tick != tick { tick = live.tick }
+            if abs(live.boredom - boredom) > 0.05 { boredom = live.boredom }
+            if (live.pause ?? false) != paused { paused = live.pause ?? false }
         }
     }
 
-    private func poll() {
+    private func pollUI() {
         guard let dir = runDir else { return }
-        // POV
         let cur = dir.appendingPathComponent("current.png")
         if let attrs = try? fm.attributesOfItem(atPath: cur.path),
            let mod = attrs[.modificationDate] as? Date, mod != lastPOVMod {
             lastPOVMod = mod
             if let img = NSImage(contentsOf: cur) { povImage = img }
         }
-        // neue Logzeilen
-        let logURL = dir.appendingPathComponent("log.jsonl")
-        if let fh = try? FileHandle(forReadingFrom: logURL) {
-            defer { try? fh.close() }
-            if (try? fh.seek(toOffset: logOffset)) != nil, let data = try? fh.readToEnd(), !data.isEmpty {
-                let text = String(decoding: data, as: UTF8.self)
-                let parts = text.split(separator: "\n", omittingEmptySubsequences: false)
-                var consumed = data.count
-                if let last = parts.last, !last.isEmpty { consumed -= last.utf8.count }
-                for line in parts.dropLast() where !line.isEmpty {
-                    if let d = line.data(using: .utf8), let row = try? JSONDecoder().decode(LogRow.self, from: d) {
-                        rows.append(row)
-                    }
+        readNewLines(url: dir.appendingPathComponent("log.jsonl"), offset: &logOffset) { [weak self] line in
+            guard let self else { return }
+            if let d = line.data(using: .utf8), let row = try? JSONDecoder().decode(LogRow.self, from: d) {
+                self.rows.append(row)
+                if let l = row.latency_s, l > 0 { self.lastLatency = l }
+                if let b = row.boredom { self.boredom = b }
+            }
+        }
+        readNewLines(url: mindDir.appendingPathComponent("chat.jsonl"), offset: &chatOffset) { [weak self] line in
+            guard let self else { return }
+            if let d = line.data(using: .utf8), let row = try? JSONDecoder().decode(ChatRow.self, from: d) {
+                self.chat.append(row)
+                if row.von == "beobachter", let i = self.pendingChat.firstIndex(of: row.text) {
+                    self.pendingChat.remove(at: i)
                 }
-                logOffset += UInt64(consumed)
             }
         }
-        // meta.json
-        let metaURL = dir.appendingPathComponent("meta.json")
-        if let data = try? Data(contentsOf: metaURL), let meta = try? JSONDecoder().decode(MetaDef.self, from: data) {
-            if let err = meta.error, !err.isEmpty {
-                finishText = "Fehler: " + String(err.suffix(400))
-            } else if let s = meta.success {
-                finishText = s ? "Fertig: Aufgabe gelöst in \(meta.ticks ?? 0) Ticks" : "Fertig: nicht gelöst (\(meta.ticks ?? 0) Ticks)"
+        loadSelfIfChanged()
+        if abs(game.fps - fps) > 0.5 { fps = game.fps }
+        if let data = try? Data(contentsOf: dir.appendingPathComponent("meta.json")),
+           let m = try? JSONDecoder().decode(MetaDef.self, from: data) {
+            if let e = m.error, !e.isEmpty {
+                finishText = "Fehler: " + String(e.suffix(300))
+            } else if let t = m.ticks {
+                finishText = "Beendet — Tick \(t), \(Int(m.duration_s ?? 0)) s"
             }
         }
+    }
+
+    private func readNewLines(url: URL, offset: inout UInt64, handler: (String) -> Void) {
+        guard let fh = try? FileHandle(forReadingFrom: url) else { return }
+        defer { try? fh.close() }
+        guard (try? fh.seek(toOffset: offset)) != nil, let data = try? fh.readToEnd(), !data.isEmpty else { return }
+        let text = String(decoding: data, as: UTF8.self)
+        let parts = text.split(separator: "\n", omittingEmptySubsequences: false)
+        var consumed = data.count
+        if let last = parts.last, !last.isEmpty { consumed -= last.utf8.count }
+        for line in parts.dropLast() where !line.isEmpty {
+            handler(String(line))
+        }
+        offset += UInt64(consumed)
     }
 
     // MARK: - Prozess-Hygiene
@@ -405,6 +576,17 @@ final class Engine: ObservableObject {
             }
         }
         try? fm.removeItem(at: pidsURL)
+    }
+
+    private func terminateSync(_ p: Process?) {
+        guard let p else { return }
+        let pid = p.processIdentifier
+        if p.isRunning { p.terminate() }
+        for _ in 0..<30 {
+            if !p.isRunning || kill(pid, 0) != 0 { return }
+            usleep(50_000)
+        }
+        kill(pid, SIGKILL)
     }
 
     private func tail(_ url: URL?) -> String {

@@ -1,163 +1,237 @@
+import AppKit
+import SceneKit
 import SwiftUI
+
+/// Die 3D-Ansicht: SceneKit-SCNView mit freier Maus-Kamera (Orbit/Zoom/Pan).
+struct GameView: NSViewRepresentable {
+    let controller: SceneController
+
+    func makeNSView(context: Context) -> SCNView {
+        let v = SCNView()
+        v.scene = controller.scene
+        v.pointOfView = controller.cameraNode
+        v.allowsCameraControl = true
+        v.autoenablesDefaultLighting = false
+        v.rendersContinuously = true
+        v.antialiasingMode = .multisampling4X
+        v.backgroundColor = NSColor(calibratedRed: 0.55, green: 0.72, blue: 0.95, alpha: 1)
+        v.delegate = controller
+        controller.view = v
+        v.defaultCameraController.interactionMode = .orbitTurntable
+        v.defaultCameraController.inertiaEnabled = true
+        return v
+    }
+
+    func updateNSView(_ nsView: SCNView, context: Context) {}
+}
 
 struct ContentView: View {
     @EnvironmentObject private var engine: Engine
+    @State private var showSelf = true
+    @State private var showChat = true
+    @State private var showLog = false
+    @State private var chatText = ""
+    @State private var confirmNew = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                // Links: was der Charakter sieht
-                VStack(spacing: 0) {
-                    ZStack {
-                        Color.black
-                        if let img = engine.povImage {
-                            Image(nsImage: img)
-                                .resizable()
-                                .interpolation(.medium)
-                                .aspectRatio(4.0 / 3.0, contentMode: .fit)
-                        } else {
-                            VStack(spacing: 8) {
-                                Image(systemName: "eye")
-                                    .font(.system(size: 34))
-                                    .foregroundStyle(.white.opacity(0.5))
-                                Text("Noch kein Bild — Start drücken")
-                                    .foregroundStyle(.white.opacity(0.6))
-                            }
-                        }
-                    }
-                    .aspectRatio(4.0 / 3.0, contentMode: .fit)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(8)
+        ZStack {
+            GameView(controller: engine.game)
+                .ignoresSafeArea()
 
-                    HStack(spacing: 8) {
-                        if engine.running {
-                            ProgressView().controlSize(.small)
-                        }
-                        Text(engine.status)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(3)
-                            .truncationMode(.tail)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 8)
+            VStack(spacing: 0) {
+                HStack(alignment: .top, spacing: 10) {
+                    if showSelf { selfPanel }
+                    Spacer()
+                    if showChat { chatPanel }
                 }
-                .frame(minWidth: 470, maxWidth: .infinity)
-
-                Divider()
-
-                // Rechts: was er denkt und tut
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Was der Charakter denkt und tut")
-                        .font(.headline)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 8) {
-                                ForEach(Array(engine.rows.enumerated()), id: \.offset) { index, row in
-                                    LogCard(row: row).id(index)
-                                }
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.bottom, 10)
-                        }
-                        .onChange(of: engine.rows.count) { _, count in
-                            if count > 0 {
-                                withAnimation(.easeOut(duration: 0.15)) {
-                                    proxy.scrollTo(count - 1, anchor: .bottom)
-                                }
-                            }
-                        }
-                    }
-                }
-                .frame(minWidth: 400, maxWidth: .infinity)
-            }
-
-            Divider()
-
-            // Steuerleiste
-            HStack(spacing: 12) {
-                Picker("Aufgabe", selection: $engine.taskId) {
-                    ForEach(engine.tasks) { t in
-                        Text(t.titel).tag(t.id)
-                    }
-                }
-                .frame(width: 210)
-                .disabled(engine.running)
-
-                TextField("Aufgabentext", text: $engine.taskText)
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(engine.running)
-
-                Stepper("Max. Ticks: \(engine.maxTicks)", value: $engine.maxTicks, in: 2...200)
-                    .frame(width: 160)
-                    .disabled(engine.running)
-
-                Picker("Modell", selection: $engine.modelId) {
-                    ForEach(engine.models) { m in
-                        Text(m.label).tag(m.id)
-                    }
-                }
-                .frame(width: 160)
-                .disabled(engine.running)
+                .padding(10)
 
                 Spacer()
 
-                Button("Weltansicht") { engine.openWorldView() }
-                    .help("Blender-Fenster mit dem Hof öffnen (nur zum Umherschauen)")
-
-                Button(engine.running ? "Stopp" : "Start") {
-                    if engine.running { engine.stop() } else { engine.start() }
-                }
-                .keyboardShortcut(.return, modifiers: [])
-                .buttonStyle(.borderedProminent)
+                if showLog { logPanel }
+                bottomBar
             }
-            .padding(10)
+        }
+        .frame(minWidth: 980, minHeight: 640)
+        .alert("Neu beginnen?", isPresented: $confirmNew) {
+            Button("Abbrechen", role: .cancel) {}
+            Button("Neu beginnen", role: .destructive) { engine.newLife() }
+        } message: {
+            Text("Das bisherige Leben (Erinnerungen, Persönlichkeit, Weltzustand) wird als mind_alt_… archiviert und ein frisches Saat-Profil startet.")
         }
     }
-}
 
-struct LogCard: View {
-    let row: LogRow
+    // MARK: - Selbst-Panel
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Text("Tick \(row.tick)")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Text(actionLine)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+    private var selfPanel: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Bewusstsein").font(.headline)
                 Spacer()
-                if let lat = row.latency_s, lat > 0 {
-                    Text(String(format: "%.1f s", lat))
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
+                Button { showSelf = false } label: {
+                    Image(systemName: "xmark.circle.fill")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+            }
+            HStack(alignment: .top, spacing: 10) {
+                Group {
+                    if let img = engine.povImage {
+                        Image(nsImage: img)
+                            .resizable()
+                            .aspectRatio(4.0 / 3.0, contentMode: .fit)
+                    } else {
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(Color.black.opacity(0.55))
+                            .aspectRatio(4.0 / 3.0, contentMode: .fit)
+                            .overlay(Text("POV").font(.caption2).foregroundStyle(.white.opacity(0.5)))
+                    }
+                }
+                .frame(width: 112)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Langeweile").font(.caption).foregroundStyle(.secondary)
+                    ProgressView(value: min(100, max(0, engine.boredom)), total: 100)
+                        .tint(engine.boredom >= 70 ? .orange : .green)
+                    Text("\(Int(engine.boredom.rounded()))/100").font(.caption.monospacedDigit())
+                    Text("Tick \(engine.tick)").font(.caption).foregroundStyle(.secondary)
+                    if engine.paused {
+                        Text("PAUSE").font(.caption.weight(.bold)).foregroundStyle(.orange)
+                    }
                 }
             }
+            if let s = engine.selfData {
+                Text(s.selbstbild).font(.callout).italic().fixedSize(horizontal: false, vertical: true)
+                row("Eigenschaften", s.eigenschaften.isEmpty ? "—" : s.eigenschaften.joined(separator: ", "))
+                row("Mag", s.mag.isEmpty ? "—" : s.mag.joined(separator: ", "))
+                row("Mag nicht", s.mag_nicht.isEmpty ? "—" : s.mag_nicht.joined(separator: ", "))
+                row("Interessen", s.interessen.isEmpty ? "—" : s.interessen.joined(separator: ", "))
+                row("Vorhaben", s.vorhaben.isEmpty ? "—" : s.vorhaben.joined(separator: ", "))
+            } else {
+                Text("Noch kein Selbst — Start drücken.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(12)
+        .frame(width: 290, alignment: .leading)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func row(_ key: String, _ value: String) -> some View {
+        Text("\(Text(key + ": ").font(.caption.weight(.semibold)) + Text(value).font(.caption))")
+            .foregroundStyle(.primary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: - Chat-Panel
+
+    private var chatPanel: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Chat mit dem Wesen").font(.headline)
+                Spacer()
+                Button { showChat = false } label: {
+                    Image(systemName: "xmark.circle.fill")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+            }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(engine.chat.enumerated()), id: \.offset) { idx, m in
+                            bubble(m.von == "beobachter", m.text).id(idx)
+                        }
+                        ForEach(Array(engine.pendingChat.enumerated()), id: \.offset) { _, t in
+                            bubble(true, t)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .onChange(of: engine.chat.count) { _, n in
+                    if n > 0 { proxy.scrollTo(n - 1, anchor: .bottom) }
+                }
+            }
+            .frame(maxHeight: 280)
+
+            HStack(spacing: 6) {
+                TextField("Schreib ihm etwas …", text: $chatText)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(sendChat)
+                Button("Senden", action: sendChat)
+                    .disabled(chatText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !engine.running)
+            }
+        }
+        .padding(12)
+        .frame(width: 340)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func bubble(_ mine: Bool, _ text: String) -> some View {
+        HStack {
+            if mine { Spacer(minLength: 30) }
+            Text(text)
+                .font(.callout)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 10)
+                    .fill(mine ? Color.accentColor.opacity(0.32) : Color(nsColor: .controlBackgroundColor).opacity(0.9)))
+                .fixedSize(horizontal: false, vertical: true)
+            if !mine { Spacer(minLength: 30) }
+        }
+        .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+    }
+
+    private func sendChat() {
+        let text = chatText
+        chatText = ""
+        engine.sendChat(text)
+    }
+
+    // MARK: - Denk-Log
+
+    private var logPanel: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(engine.rows.suffix(60).enumerated()), id: \.offset) { idx, r in
+                        logCard(r).id(idx)
+                    }
+                }
+                .padding(8)
+            }
+            .frame(height: 170)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal, 10)
+            .padding(.bottom, 6)
+            .onChange(of: engine.rows.count) { _, n in
+                if n > 0 { proxy.scrollTo(min(n, 60) - 1, anchor: .bottom) }
+            }
+        }
+    }
+
+    private func logCard(_ row: LogRow) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Tick \(row.tick) · \(actionLine(row))")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
             if let d = row.action.denken, !d.isEmpty {
-                Text("💭 " + d).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text("💭 " + d).font(.caption).fixedSize(horizontal: false, vertical: true)
             }
             if let s = row.action.sagen, !s.isEmpty {
-                Text("🗣 " + s).font(.callout).italic().fixedSize(horizontal: false, vertical: true)
+                Text("🗣 " + s).font(.caption).italic().fixedSize(horizontal: false, vertical: true)
+            }
+            if let m = row.action.merk, !m.isEmpty {
+                Text("🖊 " + m).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             if let m = row.result.message, !m.isEmpty {
-                Text("→ " + m).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            if let e = row.error, !e.isEmpty {
-                Text("Fehler: " + e).font(.caption).foregroundStyle(.red)
+                Text("→ " + m).font(.caption2).foregroundStyle(.secondary)
             }
         }
-        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(nsColor: .separatorColor).opacity(0.5)))
     }
 
-    private var actionLine: String {
+    private func actionLine(_ row: LogRow) -> String {
         var s = row.action.aktion ?? "?"
         if s == "gehen" || s == "drehen" {
             if let r = row.action.richtung_grad { s += " \(r)°" }
@@ -165,5 +239,63 @@ struct LogCard: View {
         }
         if let z = row.action.ziel, !z.isEmpty { s += " · " + z }
         return s
+    }
+
+    // MARK: - Untere Leiste
+
+    private var bottomBar: some View {
+        HStack(spacing: 10) {
+            Text("💭 " + (engine.rows.last?.action.denken ?? "…"))
+                .font(.callout)
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Color.black.opacity(0.35), in: Capsule())
+                .foregroundStyle(.white)
+
+            Spacer()
+
+            toggle("Gedanken", $showLog)
+            toggle("Selbst", $showSelf)
+            toggle("Chat", $showChat)
+
+            Button(engine.running ? "Stopp" : "Start") {
+                if engine.running { engine.stop() } else { engine.start() }
+            }
+            .keyboardShortcut(.return, modifiers: [])
+            .buttonStyle(.borderedProminent)
+
+            Button(engine.paused ? "Weiter" : "Pause") { engine.togglePause() }
+                .disabled(!engine.running)
+
+            Button("Neu beginnen") { confirmNew = true }
+
+            if engine.models.count > 1 {
+                Picker("Modell", selection: $engine.modelId) {
+                    ForEach(engine.models) { m in Text(m.label).tag(m.id) }
+                }
+                .frame(width: 170)
+                .disabled(engine.running)
+            }
+
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(engine.status)
+                    .font(.caption)
+                    .lineLimit(1)
+                    .frame(maxWidth: 250, alignment: .trailing)
+                Text(String(format: "%.0f fps · %.1f s/Entscheidung", engine.fps, engine.lastLatency))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(.ultraThinMaterial)
+    }
+
+    private func toggle(_ title: String, _ flag: Binding<Bool>) -> some View {
+        Button(title) { flag.wrappedValue.toggle() }
+            .buttonStyle(.bordered)
+            .tint(flag.wrappedValue ? .accentColor : nil)
     }
 }
