@@ -1,0 +1,25 @@
+JadeRealms-Commercial-1.0
+模型与场景资源包使用许可 / Model and Scene Pack License
+
+本许可依据已确认的模型使用政策，适用于本包中卖方有权许可的原创模型、场景组合和自制材质。
+
+1. 允许将模型作为商业游戏或动画作品的一部分使用。
+2. 禁止将原始模型单独转卖或重新打包分发。
+3. 作品内使用与原始素材的独立再分发属于不同范围。
+4. 第三方贴图及其他来源材料仍以各自来源记录与条款为准，不因此改为 CC0 或任意用途授权。
+5. 明确标注的第三方 CC0 组件保留 CC0 权利；上述原始模型再分发限制不限制用户独立依据 CC0 取得的权利。
+
+来源和第三方例外见 PROVENANCE/。本许可不改变单模型既有下载许可，
+也不为第三方品牌、商标或其他未授予权利提供授权。
+
+This license follows the confirmed model-use policy. It applies to the original
+models, scene assembly and authored materials that the seller is entitled to license.
+1. Models may be used as part of commercial games or animation works.
+2. Standalone resale or repackaged redistribution of the original models is prohibited.
+3. Use within a finished work and independent redistribution of source assets are different scopes.
+4. Third-party textures and other sourced materials retain their own documented terms;
+   this license does not relicense them as CC0 or grant unrestricted rights.
+5. Identified third-party CC0 components retain their CC0 status. The model redistribution
+   restriction does not restrict rights obtained independently under CC0.
+See PROVENANCE/ for exceptions. Existing individual-model licenses remain in force.
+No rights to third-party brands, trademarks or other ungranted material are implied.

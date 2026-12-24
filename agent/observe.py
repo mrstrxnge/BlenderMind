@@ -20,51 +20,19 @@ def _fmt_dist(v):
     return ">30 m (frei)" if v >= W.MAX_DIST - 0.05 else f"{v:.1f} m"
 
 
-def _object_point(name, world):
-    """(x, y, ungefährer Radius) des Objekts, oder None wenn gerade nicht in der Welt."""
-    if name in W.BALL_NAMES:
-        b = world.balls[name]
-        return b["x"], b["y"], W.BALL_RADIUS
-    o = W.OBJECTS.get(name)
-    if o is None:
-        return None
-    x0, y0, x1, y1 = o["box"]
-    return (x0 + x1) / 2.0, (y0 + y1) / 2.0, max(x1 - x0, y1 - y0) * 0.55
-
-
-def visible_objects(state, world, half_fov=HALF_FOV_DEG):
-    """Objekte aus SIGHT_OBJECTS, die im Blickfeld (±half_fov) und unverdeckt sind."""
-    colliders = W.all_colliders(world)
-    out = []
-    for name in W.SIGHT_OBJECTS:
-        pt = _object_point(name, world)
-        if pt is None:
-            continue
-        ox, oy, orad = pt
-        dx, dy = ox - state.x, oy - state.y
-        dist = math.hypot(dx, dy)
-        if dist < 1e-6:
-            continue
-        bearing = (math.degrees(math.atan2(dx, dy)) - state.yaw + 180.0) % 360.0 - 180.0
-        if abs(bearing) > half_fov:
-            continue
-        hit = G.raycast(state.x, state.y, state.yaw + bearing, colliders, W.MAX_DIST)
-        if hit >= dist - orad - 0.05:
-            out.append(name)
-    return out
-
-
 def build_life_state_text(state, world, tick, self_lines, boredom_line, memory_lines, chat_lines,
                           last_result, recent, notebook, hint="", observer_line="",
                           handoff_lines=None, remarkable_lines=None, chat_history_lines=None,
-                          needs_line="", offers_line="", skills_line=""):
+                          needs_line="", offers_line="", skills_line="", delta_line=""):
     """Zustandstext im Lebensmodus (v3): Selbst → Handoff/Remarkable → Lage → Erinnerungen → Chat → Aktion."""
     rays = G.five_rays(state.x, state.y, state.yaw, W.all_colliders(world), W.MAX_DIST)
-    lines = ["Du lebst im Waldlager. Niemand gibt dir Aufgaben — du entscheidest, was du tust."]
+    lines = [f"Du lebst in {W.NAME}. Niemand gibt dir Aufgaben — du entscheidest, was du tust. Du siehst dein Kamerabild."]
     lines.extend(self_lines or [])
     lines.extend(handoff_lines or [])
     lines.extend(remarkable_lines or [])
     lines.append(f"Tick {tick} · Position: (x={state.x:.2f}, y={state.y:.2f}) m · Blick: {state.yaw:.0f}° ({compass_name(state.yaw)})")
+    if delta_line:
+        lines.append(delta_line)
     lines.append(
         "Abstände Boden (0,25 m): "
         f"geradeaus (0°) {_fmt_dist(rays['geradeaus'])} · schräg links (−30°) {_fmt_dist(rays['schraeg_links'])} · "
@@ -72,16 +40,6 @@ def build_life_state_text(state, world, tick, self_lines, boredom_line, memory_l
         f"rechts (+60°) {_fmt_dist(rays['rechts'])}")
     if rays["geradeaus"] < 1.2:
         lines.append(f"Achtung: vorne Hindernis in {rays['geradeaus']:.1f} m — nicht geradeaus weitergehen.")
-    bits = []
-    for n in visible_objects(state, world):
-        pt = _object_point(n, world)
-        if pt is None:
-            continue
-        dx, dy = pt[0] - state.x, pt[1] - state.y
-        rel = (math.degrees(math.atan2(dx, dy)) - state.yaw + 180.0) % 360.0 - 180.0
-        side = "Mitte" if abs(rel) <= 20 else ("rechts" if rel > 0 else "links")
-        bits.append(f"{W.DISPLAY_NAMES.get(n, n)} ({side}, {math.hypot(dx, dy):.1f} m)")
-    lines.append("Im Blickfeld: " + (" · ".join(bits) if bits else "nichts Bekanntes"))
     if observer_line:
         lines.append(observer_line)
     if boredom_line:

@@ -1,4 +1,4 @@
-"""Blender-headless-Tests für agent/live.py mit Fake-Brain (kein LLM).
+"""Blender-headless-Tests für agent/live.py mit Fake-Brain (kein LLM) — v6 ohne Objekte/Bälle.
 
 Aufruf: python3 -m unittest tests.test_live_blender -v
 """
@@ -17,31 +17,32 @@ LIVE = os.path.join(ROOT, "agent", "live.py")
 with open(os.path.join(ROOT, "world", "city.json"), encoding="utf-8") as _f:
     CITY = json.load(_f)
 SPAWN = CITY["spawn"]
+MAP_NAME = CITY["name"]
 
 
-def act(aktion, richtung=0, dauer=1.0, ziel=None, sagen="", denken="Test", notiz="", merk="", motiv="", plan=None):
+def act(aktion, richtung=0, dauer=1.0, sagen="", denken="Test", notiz="", merk="", motiv="", plan=None):
     return {"denken": denken, "sagen": sagen, "aktion": aktion, "richtung_grad": richtung, "dauer_s": dauer,
-            "ziel": ziel, "motiv": motiv, "plan": plan or [], "notiz": notiz, "merk": merk}
+            "motiv": motiv, "plan": plan or [], "notiz": notiz, "merk": merk}
 
 
 FAKE = {
     "actions": [
-        act("gehe_nach", 0, 1.0, ziel="blue_ball"),                                   # T1: läuft zum blauen Ball (kommt an)
-        act("warten", 0, 0.5, merk="Der rote Ball ist schön.", sagen="Schön hier."),  # T2: erkenntnis + sagen
-        act("drehen", 90, 0.5),                                                        # T3
-        act("gehen", 180, 0.5, notiz="Ein Stück zurück"),                              # T4: notiz
+        act("gehen", 0, 1.0, notiz="Ein Stück nach Norden."),                  # T1: läuft los (oder stößt an)
+        act("warten", 0, 0.5, merk="Der Bach ist schön.", sagen="Schön hier."),  # T2: erkenntnis + sagen
+        act("drehen", 90, 0.5),                                                 # T3
+        act("malen", 0, 1.0, motiv="Wald", notiz="Ein Bild vom Wald."),         # T4: malt ein PNG
     ],
     "reflection": {
-        "zusammenfassung": "Ich habe den roten Ball gefunden und mich hier ein bisschen umgesehen.",
-        "mag_neu": ["roter Ball"], "mag_nicht_neu": [], "eigenschaft": "gemütlich",
-        "interessen": ["den Hof erkunden"], "vorhaben": ["Den Ball wiederfinden"], "selbstbild": "",
+        "zusammenfassung": "Ich bin ein Stück gelaufen und habe ein Bild gemalt.",
+        "mag_neu": ["Bach"], "mag_nicht_neu": [], "eigenschaft": "gemütlich",
+        "interessen": ["den Bach erkunden"], "vorhaben": ["Noch ein Bild malen"], "selbstbild": "",
     },
     "handoff": {
-        "stand": "Ich stehe beim roten Ball und schaue mich um.",
-        "ereignisse": ["Ich bin zum roten Ball gelaufen."],
-        "entwicklungen": [], "entscheidungen": [], "aufgaben": ["Den Hof weiter erkunden"],
-        "fakten": ["Der rote Ball liegt im Norden."],
-        "remarkable_neu": ["Zum ersten Mal den roten Ball aus der Nähe gesehen."],
+        "stand": "Ich stehe am Bach und schaue mich um.",
+        "ereignisse": ["Ich bin ein Stück gelaufen."],
+        "entwicklungen": [], "entscheidungen": [], "aufgaben": ["Den Bach weiter erkunden"],
+        "fakten": ["Der Bach liegt neben dem Dorf."],
+        "remarkable_neu": ["Zum ersten Mal ein Bild gemalt."],
         "zusammenfassen": [], "veraltet": [], "beziehungen": [],
     },
 }
@@ -89,62 +90,78 @@ class LiveBlenderTests(unittest.TestCase):
         self.assertIsNone(meta["error"])
         logs = read_lines(os.path.join(run_dir, "log.jsonl"))
         self.assertEqual(len(logs), 4)
-        self.assertEqual([l["action"]["aktion"] for l in logs], ["gehe_nach", "warten", "drehen", "gehen"])
-        self.assertIn("angekommen", logs[0]["result"]["message"])
+        self.assertEqual([l["action"]["aktion"] for l in logs], ["gehen", "warten", "drehen", "malen"])
         self.assertTrue(all(not l["warnings"] for l in logs))
-        self.assertGreaterEqual(logs[1]["boredom"], logs[0]["boredom"])   # Warten nach der Ankunft: Langeweile steigt leicht
+        self.assertNotIn("ziel", logs[0]["action"])
+        self.assertEqual(logs[0]["quelle"], "modell")
         self.assertTrue(all(0.0 <= l["boredom"] <= 100.0 for l in logs))
-        # world.json: Tick 4, Bälle nur mit Koordinaten (kein held/support mehr)
+        # world.json: Tick 4, ohne Bälle/Türen
         wj = read_json(os.path.join(self.mind_dir, "world.json"))
         self.assertEqual(wj["tick"], 4)
+        self.assertNotIn("balls", wj)
         self.assertNotIn("held", wj)
-        self.assertEqual(set(wj["balls"]["red_ball"].keys()), {"x", "y", "z"})
-        # memory: erlebnis (neue Zelle), erkenntnis (merk), reflexion
+        # memory: erkenntnis (merk), reflexion
         mem = read_lines(os.path.join(self.mind_dir, "memory.jsonl"))
         arts = [m["art"] for m in mem]
-        self.assertIn("erlebnis", arts)
         self.assertIn("erkenntnis", arts)
         self.assertIn("reflexion", arts)
-        self.assertTrue(any(m["text"] == "Der rote Ball ist schön." for m in mem))
+        self.assertTrue(any(m["text"] == "Der Bach ist schön." for m in mem))
         self.assertTrue(all(isinstance(m.get("id"), int) for m in mem))
-        # self.json: Reflexion gemergt
+        # self.json: Reflexion gemergt, keine seen-Liste mehr
         sd = read_json(os.path.join(self.mind_dir, "self.json"))
-        self.assertEqual(sd["mag"], ["roter Ball"])
+        self.assertEqual(sd["mag"], ["Bach"])
         self.assertIn("gemütlich", sd["eigenschaften"])
-        self.assertEqual(sd["vorhaben"], ["Den Ball wiederfinden"])
+        self.assertEqual(sd["vorhaben"], ["Noch ein Bild malen"])
+        self.assertNotIn("seen", sd)
+        # malen: PNG in mind/kunst + Zähler + Fähigkeiten + Bedürfnisse
+        kunst = os.listdir(os.path.join(self.mind_dir, "kunst"))
+        self.assertEqual(len(kunst), 1)
+        self.assertTrue(kunst[0].endswith(".png"))
+        self.assertGreater(os.path.getsize(os.path.join(self.mind_dir, "kunst", kunst[0])), 500)
+        self.assertEqual(sd["kunst"], 1)
+        self.assertGreater(sd["faehigkeiten"]["malen"], 0.0)
+        self.assertEqual(set(sd["beduerfnisse"].keys()), {"muedigkeit", "neugier", "gesellschaft", "ausdruck", "ruhe"})
+        self.assertIn("Gemalt", logs[3]["result"]["message"])
         # Handoff beim Beenden geschrieben + remarkable
         h = read_json(os.path.join(self.mind_dir, "handoff.json"))
         self.assertEqual(h["tick"], 4)
-        self.assertTrue(h["stand"].startswith("Ich stehe beim roten Ball"))
-        self.assertEqual(h["aufgaben"], ["Den Hof weiter erkunden"])
+        self.assertTrue(h["stand"].startswith("Ich stehe am Bach"))
+        self.assertEqual(h["aufgaben"], ["Den Bach weiter erkunden"])
         self.assertTrue(os.path.exists(os.path.join(self.mind_dir, "handoffs", "handoff_00004.json")))
         rem = read_lines(os.path.join(self.mind_dir, "remarkable.jsonl"))
-        self.assertEqual(rem[0]["text"], "Zum ersten Mal den roten Ball aus der Nähe gesehen.")
+        self.assertEqual(rem[0]["text"], "Zum ersten Mal ein Bild gemalt.")
         # Frames, current, live.json, live_log
         frames = sorted(f for f in os.listdir(os.path.join(run_dir, "frames")) if f.endswith(".png"))
         self.assertEqual(len(frames), 4)
         self.assertTrue(os.path.exists(os.path.join(run_dir, "current.png")))
         live = read_json(os.path.join(run_dir, "live.json"))
         self.assertEqual(live["tick"], 4)
-        self.assertNotIn("held", live)
-        for k in ("x", "y", "yaw", "balls", "door_open", "boredom", "aktion", "ts", "pause"):
+        for k in ("x", "y", "yaw", "boredom", "aktion", "ts", "pause"):
             self.assertIn(k, live)
+        for gone in ("balls", "held", "door_open"):
+            self.assertNotIn(gone, live)
         evts = read_lines(os.path.join(run_dir, "live_log.jsonl"))
         kinds = {e.get("evt") for e in evts}
         self.assertIn("tick", kinds)
         self.assertIn("start", kinds)
         self.assertIn("handoff", kinds)
+        self.assertIn("klassifiziert", kinds)
         self.assertTrue(any(e.get("evt") == "tick" and e.get("render_ms", 0) > 0 for e in evts))
-        # state_text des ersten Ticks: Selbst, Blickfeld, Langeweile; keine Greif-Zeilen mehr
+        # state_text des ersten Ticks: ohne Objektlisten/Blickfeld
         st0 = logs[0]["state_text"]
-        self.assertIn("Du lebst im Waldlager", st0)
+        self.assertIn(f"Du lebst in {MAP_NAME}", st0)
+        self.assertIn("Du siehst dein Kamerabild", st0)
         self.assertIn("Selbstbild:", st0)
         self.assertIn("Langeweile:", st0)
+        self.assertIn("Bedürfnisse: ", st0)
+        self.assertIn("Angebot: ", st0)
         self.assertIn(f"Tick 1 · Position: (x={SPAWN[0]:.2f}, y={SPAWN[1]:.2f})", st0)
-        self.assertIn("Im Blickfeld: ", st0)
+        self.assertIn("Abstände Boden", st0)
         self.assertIn("Notizbuch:", st0)
-        self.assertNotIn("Greifreichweite", st0)
-        self.assertNotIn("Getragen:", st0)
+        for gone in ("Im Blickfeld", "Greifreichweite", "Getragen:", "gehe_nach"):
+            self.assertNotIn(gone, st0)
+        self.assertIn(logs[0]["stufe"], ("quality", "fast"))
+        self.assertEqual(len(logs[0]["beduerfnisse"]), 5)
 
     def test_restart_continues(self):
         run1 = os.path.join(self.tmp, "run1")
@@ -162,13 +179,16 @@ class LiveBlenderTests(unittest.TestCase):
         st = logs[0]["state_text"]
         self.assertIn(f"Position: (x={wj['x']:.2f}, y={wj['y']:.2f})", st)   # Position aus world.json wiederhergestellt
         self.assertIn("Erinnerung:", st)                              # Erinnerungen wieder da
-        self.assertIn("Der rote Ball ist schön.", st)
-        self.assertIn("magst: roter Ball", st)                        # Selbstbild aus self.json
-        self.assertIn("Vorhaben: Den Ball wiederfinden", st)
-        self.assertIn("Dein Stand (Handoff von Tick 4): Ich stehe beim roten Ball", st)   # Handoff im Kontext
+        self.assertIn("Der Bach ist schön.", st)
+        self.assertIn("magst: Bach", st)                              # Selbstbild aus self.json
+        self.assertIn("Vorhaben: Noch ein Bild malen", st)
+        self.assertIn("Dein Stand (Handoff von Tick 4): Ich stehe am Bach", st)   # Handoff im Kontext
         self.assertIn("Unverlierbar: ", st)                           # Remarkable-Memory geladen
         self.assertIn("Notizbuch:", st)
         self.assertNotIn("Getragen:", st)
+        # DELTA: zweiter Tick schickt unveränderte Kontextblöcke nicht erneut
+        self.assertIn("unverändert", logs[1]["state_text"])
+        self.assertNotIn("Dein Stand (Handoff von Tick 4)", logs[1]["state_text"])
         meta2 = read_json(os.path.join(run2, "meta.json"))
         self.assertEqual(meta2["ticks"], 6)
         self.assertEqual(meta2["ticks_dieser_lauf"], 2)
@@ -176,7 +196,7 @@ class LiveBlenderTests(unittest.TestCase):
     def test_handoff_cycle_with_remarkable(self):
         fake3 = os.path.join(self.tmp, "fake3.json")
         blob = dict(FAKE)
-        blob["actions"] = [act("gehe_nach", 0, 1.0, ziel="tisch"), act("warten"), act("warten")]
+        blob["actions"] = [act("gehen", 0, 1.0), act("warten"), act("warten")]
         with open(fake3, "w", encoding="utf-8") as f:
             json.dump(blob, f)
         run_dir = os.path.join(self.tmp, "run_h")
@@ -189,7 +209,7 @@ class LiveBlenderTests(unittest.TestCase):
         logs = read_lines(os.path.join(run_dir, "log.jsonl"))
         all_st = "\n".join(l["state_text"] for l in logs)
         self.assertIn("Dein Stand (Handoff von Tick", all_st)          # Handoff im späteren Zustandstext
-        self.assertIn("Unverlierbar: Zum ersten Mal den roten Ball", all_st)
+        self.assertIn("Unverlierbar: Zum ersten Mal ein Bild", all_st)
         evts = read_lines(os.path.join(run_dir, "live_log.jsonl"))
         self.assertTrue(any(e.get("evt") == "handoff" for e in evts))
 
@@ -232,7 +252,7 @@ class LiveBlenderTests(unittest.TestCase):
         fake = os.path.join(self.tmp, "fake_pino.json")
         blob = {"actions": [
             act("warten", 0, 0.5, sagen="", denken="Ich ruh mich kurz aus.",
-                plan=[{"aktion": "warten", "richtung_grad": 0, "dauer_s": 0.5, "ziel": None, "motiv": ""}]),
+                plan=[{"aktion": "warten", "richtung_grad": 0, "dauer_s": 0.5, "motiv": ""}]),
         ]}
         with open(fake, "w", encoding="utf-8") as f:
             json.dump(blob, f)
@@ -253,7 +273,7 @@ class LiveBlenderTests(unittest.TestCase):
         run_dir = os.path.join(self.tmp, "run_stop")
         cmd = [BLENDER, "-b", "--python-exit-code", "1", WORLD, "-P", LIVE, "--",
                "--mind-dir", self.mind_dir, "--run-dir", run_dir, "--fake-brain", self.fake_path,
-               "--min-tick-s", "0.05"]
+               "--min-tick-s", "0.05", "--no-autopilot"]
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         live_path = os.path.join(run_dir, "live.json")
         deadline = time.time() + 60

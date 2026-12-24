@@ -110,7 +110,7 @@ class FakeBrain:
     def memory_update(self, summary_text, timeout=None):
         return dict(self.handoff)
 
-    def decide(self, png_path, state_text, task_text=""):
+    def decide(self, png_path, state_text, task_text="", fast=False):
         raw = self.actions[self._idx] if self._idx < len(self.actions) else {"aktion": "warten"}
         self._idx += 1
         action, warnings = B.validate_action(raw)
@@ -121,9 +121,9 @@ class FakeBrain:
         return dict(self.reflection)
 
 
-def _decide_worker(brain, frame, state_text, q):
+def _decide_worker(brain, frame, state_text, q, fast=False):
     try:
-        dec = brain.decide(frame, state_text, "")
+        dec = brain.decide(frame, state_text, "", fast=fast)
         q.put({"state_text": state_text, **dec})
     except Exception as e:  # noqa: BLE001
         q.put({"state_text": state_text, "error": f"{type(e).__name__}: {e}"})
@@ -209,8 +209,8 @@ def _hint(act_hist, pos_hist, last_collided, boredom, last_msg=""):
     if hint:
         pass
     elif drei_dreh:
-        hint = ("Hinweis: Du drehst dich nur im Kreis. Nutze gehe_nach mit ziel (z. B. ziel=huette, ziel=red_ball, "
-                "ziel=feuerstelle) — es läuft automatisch hin, auch um Ecken. Drehen allein bringt dich nicht zum Ziel.")
+        hint = ("Hinweis: Du drehst dich nur im Kreis. Geh weiter (gehen) oder schau dich in eine andere "
+                "Richtung um (drehen ±90). Drehen allein bringt dich nicht weiter.")
     elif repeat:
         hint = ("Hinweis: Du wiederholst seit 3 Ticks dieselbe Aktion ohne Erfolg. "
                 "Wechsle die Aktion oder die Richtung (z. B. drehen ±90 und umschauen).")
@@ -251,12 +251,6 @@ def main(argv):
         if mind.world:
             w = mind.world
             state = A.CharState(float(w.get("x", W.SPAWN[0])), float(w.get("y", W.SPAWN[1])), float(w.get("yaw", 0.0)))
-            for name, b in (w.get("balls") or {}).items():
-                if name in world.balls and isinstance(b, dict):
-                    for k in ("x", "y", "z"):
-                        if k in b:
-                            world.balls[name][k] = b[k]
-            world.door_open = bool(w.get("door_open", False))
             tick = int(w.get("tick", 0))
         else:
             tick = 0
@@ -304,7 +298,6 @@ def main(argv):
         iters = 0
         render_ms_last = 0.0
         current_action = ""
-        last_vis = None  # sichtbare Objekte (für Debug/Logs)
         # --- Pino-Prinzip: Bedürfnisse, Plan-Warteschlange, Autopilot ---
         needs = P.Needs(mind.needs_data())
         skills = mind.skills_data()
@@ -314,6 +307,7 @@ def main(argv):
         last_new_objs = 0
         last_new_cell = False
         last_needs_t = time.time()
+        last_ctx_sig = None
 
         evt({"evt": "start", "tick": tick, "x": round(state.x, 2), "y": round(state.y, 2), "yaw": round(state.yaw, 1),
              "boredom": boredom, "model": args.model_label})
@@ -321,8 +315,7 @@ def main(argv):
         def save_world_now():
             write_atomic(mind.world_path if False else os.path.join(mind.dir, "world.json"), {
                 "tick": tick, "x": round(state.x, 3), "y": round(state.y, 3), "yaw": round(state.yaw, 1),
-                "balls": world.balls, "door_open": world.door_open, "boredom": boredom,
-                "t": round(time.time(), 1),
+                "boredom": boredom, "t": round(time.time(), 1),
             })
             mind.world = {"tick": tick, "boredom": boredom}
 
@@ -330,7 +323,6 @@ def main(argv):
             dx, dy, dyaw = playback.display(now)
             write_atomic(live_path, {
                 "tick": tick, "x": round(dx, 3), "y": round(dy, 3), "yaw": round(dyaw, 1),
-                "balls": world.balls, "door_open": world.door_open,
                 "boredom": boredom, "aktion": current_action,
                 "aktion_bis": round(playback.end_t, 2) if playback.busy else 0,
                 "pause": paused, "ts": round(now, 2),
@@ -424,8 +416,7 @@ def main(argv):
                 new_cells = world.visited_cells - prev_cells
                 new_cell = bool(new_cells)
                 current_action = akt
-                last_vis = O.visible_objects(state, world)
-                new_objs = mind.note_seen(last_vis)
+                new_objs = []
 
                 interacted = False
                 if new_cell:
@@ -437,12 +428,12 @@ def main(argv):
                 boredom = M.update_boredom(boredom, waited=(akt == "warten"), new_objects=len(new_objs),
                                            new_cell=new_cell, interacted=interacted)
                 chat_antwort = gate.answer_with(action["sagen"], tick, mind) if gate.pending else False
-                needs.step(0.0, akt=akt, new_cell=new_cell, new_objects=len(new_objs),
+                needs.step(0.0, akt=akt, new_cell=new_cell, new_objects=0,
                            malen=(akt == "malen"), sagte=bool(action["sagen"].strip()))
                 mind.save_needs(needs.v)
                 skills = P.practice(skills, akt=akt, new_cell=new_cell, chat=bool(chat_antwort))
                 mind.save_skills(skills)
-                last_akt, last_new_objs, last_new_cell = akt, len(new_objs), new_cell
+                last_akt, last_new_objs, last_new_cell = akt, 0, new_cell
 
                 if action["notiz"].strip():
                     notebook = action["notiz"].strip()
@@ -463,10 +454,10 @@ def main(argv):
                          "raw": raw, "action": action, "warnings": warnings, "result": res,
                          "latency_s": lat, "prompt_tokens": ptok, "out_tokens": otok, "tok_per_s": tps,
                          "render_ms": round(render_ms_last, 1), "boredom": boredom,
-                         "neue_zelle": new_cell, "neues_objekt": len(new_objs), "chat_antwort": chat_antwort,
+                         "neue_zelle": new_cell, "chat_antwort": chat_antwort,
                          "merk": action["merk"] or None, "llm_fehler": llm_fehler,
                          "quelle": item.get("source", "modell"), "beduerfnisse": needs.to_dict(),
-                         "beschreibung": W.World.describe_objects(action["denken"] + " " + action["sagen"])}
+                         "stufe": item.get("stufe", "skip" if item.get("source") in ("queue", "autopilot") else "quality")}
                 logger.log_tick(entry)
                 save_world_now()
                 evt({"evt": "tick", "tick": tick, "aktion": akt, "render_ms": round(render_ms_last, 1),
@@ -534,8 +525,8 @@ def main(argv):
 
             # --- Neuen Tick starten? ---
             if now >= cooldown_until:
-                due = LC.tick_due(now, playback.done(now), inflight, last_tick_start, args.min_tick_s, paused,
-                                  forced=gate.force)
+                due = LC.tick_due(now, playback.done(now), inflight, last_tick_start,
+                                  args.min_tick_s * P.heartbeat_factor(needs), paused, forced=gate.force)
                 if due and args.server and not args.fake_brain and now - last_health >= 1.5:
                     last_health = now
                     if not health_ok(args.server):
@@ -546,7 +537,7 @@ def main(argv):
                             cooldown_until = now + 2.0
                     else:
                         server_dead_logged = False
-                if due:
+                if due and not pending_stop:
                     # --- Pino: Plan-Warteschlange zuerst, sonst Autopilot (nichts Neues → kein Modell) ---
                     auto_item = None
                     if plan_queue:
@@ -584,20 +575,43 @@ def main(argv):
                         logger.copy_current(frame)
                         kw = mind.keywords(" ".join(gate.pending)) if gate.pending else []
                         kw += mind.keywords(notebook)
-                        for n in last_vis or []:
-                            kw += mind.keywords(W.DISPLAY_NAMES.get(n, ""))
                         kw = kw or None
+                        self_lines = mind.format_self_lines()
+                        handoff_lines = cm.handoff_lines()
+                        remarkable_lines = cm.remarkable_lines(kw=kw, limit=4)
+                        chat_hist = cm.chat_history_lines(4)
+                        mem_lines = mind.memory_lines(tick_no, kw=kw, k=2)
+                        # DELTA: unveränderte Kontextblöcke nicht jedes Mal neu schicken (Tokens sparen)
+                        mem_sig = [re.sub(r"\[vor \d+ (Tick|Ticks)\]", "[vor N]", x) for x in mem_lines]
+                        ctx_sig = json.dumps([self_lines, handoff_lines, remarkable_lines, chat_hist, mem_sig],
+                                             ensure_ascii=False, sort_keys=True)
+                        if ctx_sig == last_ctx_sig and not gate.pending and not gate.force:
+                            delta_line = "(Selbstbild, Handoff, Erinnerungen und Chatverlauf sind unverändert seit dem letzten Tick.)"
+                            self_lines, handoff_lines, remarkable_lines, chat_hist, mem_lines = [], [], [], [], []
+                        else:
+                            delta_line = ""
+                            last_ctx_sig = ctx_sig
+                        # EXPLORE: Repetitions-Wächter
+                        rut = P.rut_score(act_hist, pos_hist)
+                        hint = _hint(act_hist, pos_hist, last_collided, boredom, last_result.get("message", ""))
+                        if rut["rut"]:
+                            hint = (hint + " " + rut["text"]).strip()
+                        # CLASSIFY: Stufe wählen (skip = Autopilot/Warteschlange oben, fast = kurze Antwort, quality = voll)
+                        stufe = "fast" if (not gate.pending and not gate.force and boredom < 35.0 and not rut["rut"]
+                                           and last_akt in ("warten", "gehen", "drehen")) else "quality"
+                        # ADAPT: Herzschlag an Müdigkeit/Neugier anpassen
+                        heartbeat = P.heartbeat_factor(needs)
                         state_text = O.build_life_state_text(
-                            state, world, tick_no, mind.format_self_lines(), M.boredom_text(boredom),
-                            mind.memory_lines(tick_no, kw=kw, k=2), gate.state_lines(), last_result, recent, notebook,
-                            _hint(act_hist, pos_hist, last_collided, boredom, last_result.get("message", "")),
-                            observer_line(state, obs), cm.handoff_lines(),
-                            cm.remarkable_lines(kw=kw, limit=4), cm.chat_history_lines(4),
+                            state, world, tick_no, self_lines, M.boredom_text(boredom),
+                            mem_lines, gate.state_lines(), last_result, recent, notebook, hint,
+                            observer_line(state, obs), handoff_lines, remarkable_lines, chat_hist,
                             needs_line=P.needs_text(needs), offers_line=P.offers_line(needs, world),
-                            skills_line=P.skills_line(skills))
+                            skills_line=P.skills_line(skills), delta_line=delta_line)
                         last_tick_start = now
                         inflight = True
-                        threading.Thread(target=_decide_worker, args=(brain, frame, state_text, result_q), daemon=True).start()
+                        evt({"evt": "klassifiziert", "tick": tick_no, "stufe": stufe, "rut": rut["rut"], "heartbeat": heartbeat})
+                        threading.Thread(target=_decide_worker, args=(brain, frame, state_text, result_q, stufe == "fast"),
+                                         daemon=True).start()
 
             # --- Anzeige/Live-Zustand ---
             if now - last_live_write >= 0.1:

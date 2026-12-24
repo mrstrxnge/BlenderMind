@@ -70,3 +70,12 @@ Vorbild Pino (pinos.world, @3eyes.iii): autonome KI in 3D-Welt. Übernommen:
 - **Hobby malen**: Aktion `malen` + `motiv` → abstraktes PNG in `mind/kunst/` (`agent/art.py`); Fähigkeiten malen/erkunden/navigation/reden wachsen; `self.json` hat `beduerfnisse`, `faehigkeiten`, `kunst`.
 - Nicht übernommen: Echte-Geld-Loop (Shop/Prints/Bounties), Schlaf-Charaktersheet, Bibliothek, Websites.
 Spec: `docs/superpowers/specs/2026-12-24-v5-pino-design.md`. Tests: 90 pure + 7 live_blender + 6 scene. Echter 4B-Lauf: 1 Modellaufruf für 10 Ticks (plan+autopilot), 9,0 m, `gehe_nach huette`, latency 5,0 s.
+
+
+## v6 — Creek Village, nichts hartcodiert, Pino komplett (24.12.2026)
+
+- **Map:** fertiges **Creek Village** (Download `Creek_Village_V5_Complete_v05`, JadeRealms-Lizenz, Nutzung im Werk erlaubt): Dorfkern 52×50 m, Bach, Brücke, Wasserrad, Mühle, Häuser, Hof, Gemüsegarten, Bäume; `world/build_creek.py` schneidet aus, entfernt Gras-Büschel, fasst je Material zusammen, misst Höhenkarte + begehbare Zellen per Raycast. `city.json` = nur Physik (bounds, ground_z, heightmap, spawn, blockers).
+- **Keine Objektlisten, keine Bälle, keine Ziele:** Aktionen `gehen` (relativ), `drehen`, `warten`, `malen`. Die KI sieht nur ihr Kamerabild; sie erkennt und beschreibt selbst, was da ist. `worlddata/act/observe/brain/mind/scene` + `GameScene.swift` (Bodenhöhe, bounds, keine Bälle) umgebaut.
+- **Pino komplett:** Moves 1–3 (`plan`-Strings), Bedürfnisse/Angebot ohne Modell, Autopilot (skip), **DELTA** (unveränderte Kontextblöcke weglassen), **CLASSIFY** (fast/quality/skip), **EXPLORE** (Repetitions-Wächter), **ADAPT** (Herzschlag an Müdigkeit/Neugier).
+- **Tests:** pure 88 · Szene 6 · Live-Blender 7; echter 4B-Lauf: 1 Modellaufruf für 10 Ticks, 2,4 m, latency 4,1 s, Render 434 ms.
+- Spec: `docs/superpowers/specs/2026-12-24-v6-creek-pino-design.md`.

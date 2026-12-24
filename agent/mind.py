@@ -4,13 +4,6 @@ import os
 import re
 import time
 
-def sight_objects():
-    """Objekte der aktuellen Welt (aus worlddata, lazy import)."""
-    try:
-        from . import worlddata as W
-        return W.SIGHT_OBJECTS
-    except Exception:  # noqa: BLE001
-        return ()
 SEED_SAAT = ["neugierig", "vorsichtig", "gesellig"]
 SEED_SELBSTBILD = "Ich bin ein neugieriger kleiner Bewohner, der gern neue Ecken erkundet."
 LIMITS = {"mag": 6, "mag_nicht": 6, "interessen": 3, "vorhaben": 2, "eigenschaften": 5}
@@ -20,7 +13,7 @@ BOREDOM_START = 20.0
 def _seed():
     return {
         "eigenschaften": list(SEED_SAAT), "mag": [], "mag_nicht": [], "interessen": [],
-        "vorhaben": [], "selbstbild": SEED_SELBSTBILD, "seen": [], "saat": list(SEED_SAAT),
+        "vorhaben": [], "selbstbild": SEED_SELBSTBILD, "saat": list(SEED_SAAT),
         "beduerfnisse": {}, "faehigkeiten": {}, "kunst": 0, "kunst_zuletzt": "",
     }
 
@@ -138,7 +131,7 @@ class MindStore:
                     loaded = json.load(f)
                 if isinstance(loaded, dict):
                     d = _seed()
-                    for k in ("eigenschaften", "mag", "mag_nicht", "interessen", "vorhaben", "seen", "saat"):
+                    for k in ("eigenschaften", "mag", "mag_nicht", "interessen", "vorhaben", "saat"):
                         if isinstance(loaded.get(k), list):
                             d[k] = _norm_list(loaded[k])
                     if isinstance(loaded.get("selbstbild"), str):
@@ -297,16 +290,6 @@ class MindStore:
                 out.append(obj["text"].strip()[:500])
         return out
 
-    def note_seen(self, names):
-        """Neu gesehene Objekte in `seen` aufnehmen; Rückgabe: die neuen Namen."""
-        sight = sight_objects()
-        novel = [n for n in names if n in sight and n not in self.self_data["seen"]]
-        if novel:
-            self.self_data["seen"].extend(novel)
-            self.save_self()
-        return novel
-
-    # --- Lesen / Retrieval ---
     def recent_memory(self, n=3):
         mem = [m for m in self.memory if m.get("art") != "gespraech"]
         return mem[-n:] if n else []

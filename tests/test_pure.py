@@ -1,4 +1,7 @@
-"""Headless-Tests ohne Blender: Geometrie, Aktionsausführung, Zustandstext (Städtchen v4)."""
+"""Headless-Tests ohne Blender: Geometrie, Bewegung, Weltdaten, Zustandstext (v6 Creek Village).
+
+Die KI sieht nur ihr Kamerabild — keine Objektlisten, keine Bälle, keine festen Ziele.
+"""
 import math
 import os
 import sys
@@ -9,88 +12,9 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from agent import act as A          # noqa: E402
 from agent import brain as B        # noqa: E402
 from agent import geometry as G     # noqa: E402
+from agent import mind as M         # noqa: E402
 from agent import observe as O      # noqa: E402
 from agent import worlddata as W    # noqa: E402
-
-
-def _wall_spot(world):
-    """Freier Punkt 0,6 m südlich einer großen Box, Blick nach Norden."""
-    cols = W.all_colliders(world)
-    for b in W.BLOCKERS:
-        if b[2] - b[0] > 2 and b[3] - b[1] > 2:
-            cx = (b[0] + b[2]) / 2.0
-            y = b[1] - 0.6
-            if abs(cx) < 18 and abs(y) < 18 and not G.circle_blocked(cx, y, W.CHAR_RADIUS, cols):
-                if G.raycast(cx, y, 0.0, cols, W.MAX_DIST) < 1.2:
-                    return cx, y
-    return None
-
-
-class KinematikTests(unittest.TestCase):
-    def setUp(self):
-        self.w = W.World()
-        self.s = A.CharState()
-
-    def test_walk_straight(self):
-        p0 = (self.s.x, self.s.y)
-        r = A.apply_action(self.s, self.w, {"aktion": "gehen", "richtung_grad": 0, "dauer_s": 1.0})
-        self.assertAlmostEqual(self.s.x, p0[0], places=6)
-        self.assertAlmostEqual(self.s.y, p0[1] + 1.2, places=2)
-        self.assertAlmostEqual(r["moved_m"], 1.2, places=2)
-        self.assertFalse(r["collided"])
-
-    def test_walk_blocked_by_wall(self):
-        spot = _wall_spot(self.w)
-        self.assertIsNotNone(spot, "keine Wand in der Stadt gefunden")
-        s = A.CharState(spot[0], spot[1], 0.0)
-        r = A.apply_action(s, self.w, {"aktion": "gehen", "richtung_grad": 0, "dauer_s": 1.0})
-        self.assertTrue(r["collided"])
-        self.assertGreater(r["moved_m"], 0.15)
-        self.assertLess(r["moved_m"], 0.45)
-
-    def test_turn_normalizes(self):
-        s = A.CharState()
-        y0 = s.yaw
-        A.apply_action(s, self.w, {"aktion": "drehen", "richtung_grad": 170})
-        self.assertAlmostEqual(A.normalize_yaw(y0 + 170.0), s.yaw)
-        A.apply_action(s, self.w, {"aktion": "drehen", "richtung_grad": 170})
-        self.assertAlmostEqual(A.normalize_yaw(y0 + 340.0), s.yaw)
-        self.assertEqual(A.normalize_yaw(190), -170.0)
-        self.assertEqual(A.normalize_yaw(-190), 170.0)
-
-    def test_unknown_action_becomes_wait(self):
-        s = A.CharState()
-        r = A.apply_action(s, self.w, {"aktion": "fliegen"})
-        self.assertEqual(r["moved_m"], 0.0)
-        self.assertEqual((s.x, s.y, s.yaw), W.SPAWN)
-
-    def test_gehe_nach_needs_valid_ziel(self):
-        s = A.CharState()
-        r = A.apply_action(s, self.w, {"aktion": "gehe_nach", "ziel": "gibtsnicht"})
-        self.assertEqual(r["moved_m"], 0.0)
-        self.assertIn("ziel", r["message"])
-
-
-class InteraktionTests(unittest.TestCase):
-    def setUp(self):
-        self.w = W.World()
-        self.s = A.CharState()
-
-    def test_removed_actions_become_wait(self):
-        # Greifen/Ablegen/Öffnen gibt es nicht mehr → Validierung macht „warten" daraus
-        for akt in ("greifen", "ablegen", "oeffnen"):
-            action, warn = B.validate_action({"aktion": akt, "ziel": "red_ball"})
-            self.assertEqual(action["aktion"], "warten")
-            self.assertTrue(warn)
-            r = A.apply_action(self.s, self.w, action)
-            self.assertEqual(r["moved_m"], 0.0)
-        self.assertFalse(hasattr(self.w, "held"))
-
-    def test_wait_does_nothing(self):
-        s = A.CharState()
-        r = A.apply_action(s, self.w, {"aktion": "warten", "dauer_s": 1.0})
-        self.assertEqual(r["moved_m"], 0.0)
-        self.assertEqual((s.x, s.y, s.yaw), W.SPAWN)
 
 
 class GeometrieTests(unittest.TestCase):
@@ -103,8 +27,7 @@ class GeometrieTests(unittest.TestCase):
         self.assertAlmostEqual(G.raycast(0.0, 0.0, 90.0, cols), 2.5, places=4)
 
     def test_raycast_max_distance(self):
-        cols = []
-        self.assertEqual(G.raycast(0.0, 0.0, 0.0, cols), 30.0)
+        self.assertEqual(G.raycast(0.0, 0.0, 0.0, []), 30.0)
 
     def test_circle_blocked(self):
         cols = [("box", 0.0, 1.0, 0.0, 1.0), ("circle", -3.0, 0.0, 0.5)]
@@ -120,123 +43,196 @@ class GeometrieTests(unittest.TestCase):
         self.assertAlmostEqual(rays["geradeaus"], 5.0, places=3)
         self.assertAlmostEqual(rays["schraeg_links"], 5.0 / math.cos(math.radians(30)), places=3)
 
-    def test_world_raycast_from_spawn(self):
+    def test_collider_index_matches_brute_force(self):
         w = W.World()
         cols = W.all_colliders(w)
-        ray = G.raycast(W.SPAWN[0], W.SPAWN[1], 0.0, cols, 30.0)
-        self.assertGreater(ray, 5.0)        # freie Sicht nach Norden bis zum Kartenrand
-        self.assertLess(ray, 20.0)
+        raw = list(cols)
+        self.assertGreater(len(raw), 100)
+        for (x, y) in ((W.SPAWN[0], W.SPAWN[1]), (0.0, 0.0), (10.0, -5.0), (-12.0, 20.0), (30.0, 10.0)):
+            self.assertEqual(G.circle_blocked(x, y, W.CHAR_RADIUS, cols),
+                             G.circle_blocked(x, y, W.CHAR_RADIUS, raw))
+
+
+class KinematikTests(unittest.TestCase):
+    def setUp(self):
+        self.w = W.World()
+        self.s = A.CharState()
+
+    def test_walk_forward_and_turn(self):
+        y0 = self.s.y
+        r = A.apply_action(self.s, self.w, {"aktion": "gehen", "richtung_grad": 0, "dauer_s": 1.0})
+        self.assertTrue(r["message"].startswith("gehen 1.0 s"))
+        self.assertAlmostEqual(self.s.y - y0, r["moved_m"], places=3)
+        self.assertLessEqual(r["moved_m"], 1.2)
+        yaw0 = self.s.yaw
+        A.apply_action(self.s, self.w, {"aktion": "drehen", "richtung_grad": 170})
+        self.assertAlmostEqual(self.s.yaw, A.normalize_yaw(yaw0 + 170.0))
+        A.apply_action(self.s, self.w, {"aktion": "drehen", "richtung_grad": 170})
+        self.assertAlmostEqual(self.s.yaw, A.normalize_yaw(yaw0 + 340.0))
+        self.assertEqual(A.normalize_yaw(190), -170.0)
+        self.assertEqual(A.normalize_yaw(-190), 170.0)
+
+    def test_wait_and_malen(self):
+        r = A.apply_action(self.s, self.w, {"aktion": "warten", "dauer_s": 1.0})
+        self.assertEqual(r["moved_m"], 0.0)
+        self.assertEqual((self.s.x, self.s.y, self.s.yaw), W.SPAWN)
+        r = A.apply_action(self.s, self.w, {"aktion": "malen", "motiv": "Katze"})
+        self.assertIn("Katze", r["message"])
+
+    def test_removed_actions_become_wait(self):
+        for akt in ("greifen", "ablegen", "oeffnen", "gehe_nach", "fliegen"):
+            action, warn = B.validate_action({"aktion": akt})
+            self.assertEqual(action["aktion"], "warten")
+            self.assertTrue(warn)
+            r = A.apply_action(A.CharState(), W.World(), action)
+            self.assertEqual(r["moved_m"], 0.0)
+        self.assertFalse(hasattr(self.w, "held"))
+        self.assertFalse(hasattr(self.w, "balls"))
+
+    def test_walk_never_leaves_bounds(self):
+        x0, x1, y0, y1 = W.BOUNDS
+        s = A.CharState((x0 + x1) / 2, y1 - 1.0, 0.0)      # nah am Nordrand, Blick Nord
+        collided = False
+        for _ in range(4):
+            r = A.apply_action(s, self.w, {"aktion": "gehen", "richtung_grad": 0, "dauer_s": 3.0})
+            collided = collided or r["collided"]
+            self.assertTrue(W.in_bounds(s.x, s.y, 0.3))
+        self.assertTrue(collided)
+
+    def test_some_direction_is_blocked(self):
+        """Physik wirkt: irgendwo in der Karte läuft man gegen ein Hindernis."""
+        hits = 0
+        for k in range(16):
+            r = A.apply_action(A.CharState(), W.World(), {"aktion": "gehen", "richtung_grad": k * 22.5, "dauer_s": 3.0})
+            hits += 1 if r["collided"] else 0
+        self.assertGreater(hits, 0)
+
+    def test_visited_cells_and_coverage(self):
+        self.assertGreater(len(self.w.reachable_cells()), 300)
+        for k in range(8):
+            A.apply_action(self.s, self.w, {"aktion": "gehen", "richtung_grad": 45 * k, "dauer_s": 2.0})
+        self.assertGreater(len(self.w.visited_cells), 0)
+        self.assertGreater(self.w.coverage(), 0.0)
+        self.assertLessEqual(self.w.coverage(), 1.0)
 
 
 class WeltTests(unittest.TestCase):
-    def test_world_has_city_objects(self):
-        for key in ("huette", "zelt_1", "feuerstelle", "tisch", "fass", "kiste", "baum_1", "fels", "red_ball", "blue_ball"):
-            self.assertIn(key, W.OBJECTS)
-        self.assertEqual(W.DISPLAY_NAMES["huette"], "Hütte")
-        self.assertEqual(set(W.BALL_NAMES), {"red_ball", "blue_ball"})
-        self.assertGreater(len(W.BLOCKERS), 10)
-        self.assertFalse(G.circle_blocked(W.SPAWN[0], W.SPAWN[1], W.CHAR_RADIUS, W.all_colliders(W.World())))
+    def test_world_basics(self):
+        self.assertEqual(W.NAME, "Creek Village")
+        x0, x1, y0, y1 = W.BOUNDS
+        self.assertGreater(x1 - x0, 30.0)
+        self.assertGreater(y1 - y0, 30.0)
+        self.assertTrue(W.in_bounds(W.SPAWN[0], W.SPAWN[1]))
+        self.assertFalse(W.in_bounds(x0 - 1, y0 - 1))
+        self.assertGreater(len(W.BLOCKERS), 100)
+        cols = W.all_colliders(W.World())
+        self.assertFalse(G.circle_blocked(W.SPAWN[0], W.SPAWN[1], W.CHAR_RADIUS, cols))
 
-    def test_beschreiben_keyword_count(self):
-        w = W.World()
-        text = "Links steht eine Hütte. In der Mitte brennt die Feuerstelle. Rechts ist ein Tisch und dahinter ein Baum."
-        self.assertEqual(w.predicate("beschreiben", transcript=text), True)   # Brunnen, roter Ball, Kirche, Haus
-        self.assertFalse(w.predicate("beschreiben", transcript="Ich sehe nichts."))
+    def test_edges_block(self):
+        x0, x1, y0, y1 = W.BOUNDS
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        cols = W.all_colliders(W.World())
+        for (x, y) in ((x0 - 0.5, cy), (x1 + 0.5, cy), (cx, y0 - 0.5), (cx, y1 + 0.5)):
+            self.assertTrue(G.circle_blocked(x, y, W.CHAR_RADIUS, cols))
 
-    def test_freilauf_metrics(self):
+    def test_no_object_lists_left(self):
+        for gone in ("OBJECTS", "OBJECT_NAMES", "SIGHT_OBJECTS", "BALL_NAMES", "DISPLAY_NAMES", "target_points",
+                     "find_path", "visible_objects"):
+            self.assertFalse(hasattr(W, gone), gone)
+        self.assertFalse(hasattr(O, "visible_objects"))
+        self.assertFalse(hasattr(W.World(), "balls"))
+
+    def test_height_at(self):
+        z = W.height_at(W.SPAWN[0], W.SPAWN[1])
+        self.assertAlmostEqual(z, W.GROUND_Z, delta=2.0)
+        self.assertGreater(z, 0.5)          # Dorf liegt auf einer Terrasse über dem Bach
+        self.assertIsInstance(W.height_at(-999.0, -999.0), float)
+        self.assertIsNotNone(W._HEIGHTMAP)
+        self.assertGreater(W._HEIGHTMAP["w"], 20)
+
+    def test_freilauf_predicate(self):
         w = W.World()
         self.assertFalse(w.predicate("freilauf"))
         w.moved_total = 30.0
-        for ix in range(-15, 15):  # ein paar Zellen abdecken
-            for iy in range(-15, 5):
-                w.visited_cells.add((ix, iy))
-        self.assertFalse(w.predicate("freilauf"))   # noch nicht weit vom Start weg
         w.max_spawn_dist = 9.0
+        w.visited_cells = set(w.reachable_cells())
         self.assertTrue(w.predicate("freilauf"))
         w.collided_ticks = 10
         w.ticks = 40
         self.assertFalse(w.predicate("freilauf"))   # 25 % Kollision-Ticks
         w.collided_ticks = 7
         self.assertTrue(w.predicate("freilauf"))
-        w.visited_cells = set([(0, 0)])
-        self.assertFalse(w.predicate("freilauf"))   # zu wenig Zellen
-
-    def test_reachable_coverage(self):
-        w = W.World()
-        reach = w.reachable_cells()
-        self.assertGreater(len(reach), 100)
-        w.visited_cells = set(list(reach)[:40])
-        self.assertGreater(w.coverage(), 0.0)
-        self.assertLessEqual(w.coverage(), 1.0)
+        w.visited_cells = {(0, 0)}
+        self.assertFalse(w.predicate("freilauf"))
+        with self.assertRaises(KeyError):
+            w.predicate("beschreiben")
 
 
 class ZustandstextTests(unittest.TestCase):
-    SELF = ["Selbstbild: Ich bin neugierig.", "Du bist: neugierig, vorsichtig · magst: Ball · magst nicht: —",
+    SELF = ["Selbstbild: Ich bin neugierig.", "Du bist: neugierig, vorsichtig · magst: Bach · magst nicht: —",
             "Interessen: — · Vorhaben: —"]
 
     def _txt(self, hint="", chat=None, mem=None, state=None, world=None, last="gewartet", boredom=None, observer=None,
-             handoff=None, remarkable=None, chat_hist=None):
+             handoff=None, remarkable=None, chat_hist=None, **kw):
         w = world or W.World()
         s = state or A.CharState()
         return O.build_life_state_text(
             s, w, 7, self.SELF, boredom or "Langeweile: 20/100 — es ist angenehm.",
-            mem if mem is not None else ["[vor 2 Ticks] Ball gefunden"], chat or [],
-            {"message": last}, ["a: 1.2 m"], "nb", hint, observer or "", handoff, remarkable, chat_hist)
+            mem if mem is not None else ["[vor 2 Ticks] Etwas erlebt"], chat or [],
+            {"message": last}, ["a: 1.2 m"], "nb", hint, observer or "", handoff, remarkable, chat_hist, **kw)
 
-    def test_life_state_text_observer_line(self):
-        line = "Beobachter (zweiter Charakter, orange): 2.4 m schräg rechts."
-        txt = self._txt(observer=line)
-        self.assertIn(line, txt)
-        self.assertLess(txt.index("Im Blickfeld:"), txt.index("Beobachter (zweiter Charakter"))
-        self.assertLess(txt.index("Beobachter (zweiter Charakter"), txt.index("Langeweile:"))
-        self.assertNotIn("Beobachter (zweiter", self._txt())   # ohne Beobachter keine Zeile
-
-    def test_life_state_text_contains_fields(self):
+    def test_text_has_no_object_lists(self):
         txt = self._txt()
-        sp = W.SPAWN
-        for part in ("Du lebst im Waldlager. Niemand gibt dir Aufgaben", "Selbstbild: Ich bin neugierig.",
-                     "Du bist: neugierig, vorsichtig", f"Tick 7 · Position: (x={sp[0]:.2f}, y={sp[1]:.2f})",
-                     "Blick: 0° (N)", "geradeaus (0°)", "Im Blickfeld: ", "Feuerstelle (Mitte",
-                     "roter Ball", "Langeweile: 20/100", "Erinnerung: [vor 2 Ticks] Ball gefunden",
-                     "Letzte Aktion: gewartet", "Notizbuch: nb"):
-            self.assertIn(part, txt)
-        self.assertNotIn("Aufgabe:", txt)
+        self.assertIn("Du lebst in Creek Village.", txt)
+        self.assertIn("Du siehst dein Kamerabild.", txt)
+        self.assertNotIn("Im Blickfeld", txt)
         self.assertNotIn("Greifreichweite", txt)
-        self.assertNotIn("Getragen:", txt)
+        self.assertNotIn("gehe_nach", txt)
+        self.assertNotIn("Ziel", txt)
 
-    def test_life_state_text_chat_and_hint(self):
-        txt = self._txt(hint="Hinweis: Du steckst fest.", chat=["Beobachter sagt: „Hallo“"])
-        self.assertIn("Beobachter sagt: „Hallo“", txt)
-        self.assertIn("Hinweis: Du steckst fest.", txt)
-
-    def test_life_state_text_handoff_remarkable_chat_hist(self):
-        txt = self._txt(handoff=["Dein Stand (Handoff von Tick 100): Ich stehe am Tisch."],
+    def test_text_sections(self):
+        txt = self._txt(observer="Beobachter (zweiter Charakter, orange): 2.4 m schräg rechts.",
+                        hint="Hinweis: Du steckst fest.", chat=["Beobachter sagt: „Hallo“"],
+                        handoff=["Dein Stand (Handoff von Tick 100): Ich stehe am Bach."],
                         remarkable=["Unverlierbar: Der erste Regentag."],
-                        chat_hist=["Chatverlauf (zuletzt): Beobachter: Hallo · Ich: Hi"])
-        self.assertIn("Dein Stand (Handoff von Tick 100): Ich stehe am Tisch.", txt)
-        self.assertIn("Unverlierbar: Der erste Regentag.", txt)
-        self.assertIn("Chatverlauf (zuletzt): Beobachter: Hallo · Ich: Hi", txt)
+                        chat_hist=["Chatverlauf (zuletzt): Beobachter: Hallo · Ich: Hi"],
+                        needs_line="Bedürfnisse: Müdigkeit 0.25 · …", offers_line="Angebot: malen",
+                        skills_line="Fähigkeiten: malen 0.10.", delta_line="(Kontext unverändert.)")
+        sp = W.SPAWN
+        for part in ("Selbstbild: Ich bin neugierig.", f"Tick 7 · Position: (x={sp[0]:.2f}, y={sp[1]:.2f}) m",
+                     "Abstände Boden (0,25 m): ", "geradeaus (0°)", "Blick: 0° (N)", "Beobachter (zweiter Charakter, orange)",
+                     "Langeweile: 20/100", "Bedürfnisse: Müdigkeit 0.25", "Angebot: malen",
+                     "Fähigkeiten: malen 0.10.", "(Kontext unverändert.)",
+                     "Erinnerung: [vor 2 Ticks] Etwas erlebt", "Chatverlauf (zuletzt): Beobachter: Hallo · Ich: Hi",
+                     "Beobachter sagt: „Hallo“", "Letzte Aktion: gewartet", "Notizbuch: nb", "Hinweis: Du steckst fest."):
+            self.assertIn(part, txt)
+        self.assertNotIn("Beobachter (zweiter", self._txt())
         self.assertLess(txt.index("Selbstbild:"), txt.index("Dein Stand (Handoff"))
         self.assertLess(txt.index("Dein Stand (Handoff"), txt.index("Tick 7 · Position"))
-        self.assertLess(txt.index("Unverlierbar:"), txt.index("Tick 7 · Position"))
+        self.assertLess(txt.index("Tick 7"), txt.index("(Kontext unverändert.)"))
+        self.assertLess(txt.index("Langeweile: 20/100"), txt.index("Bedürfnisse:"))
 
-    def test_life_state_text_obstacle(self):
-        spot = _wall_spot(W.World())
+    def test_obstacle_warning(self):
+        # freie Zelle mit Hindernis direkt im Norden suchen
+        w = W.World()
+        cols = W.all_colliders(w)
+        spot = None
+        for (ix, iy) in w.reachable_cells():
+            x, y = ix + 0.5, iy + 0.5
+            if G.raycast(x, y, 0.0, cols, W.MAX_DIST) < 1.2:
+                spot = (x, y)
+                break
+        self.assertIsNotNone(spot)
         txt = self._txt(state=A.CharState(spot[0], spot[1], 0.0))
         self.assertIn("Achtung: vorne Hindernis", txt)
-        self.assertIn("Im Blickfeld: ", txt)
 
-    def test_visible_objects(self):
-        w = W.World()
-        sp = W.SPAWN
-        vis = O.visible_objects(A.CharState(*sp), w)
-        self.assertIn("huette", vis)
-        self.assertIn("feuerstelle", vis)
-        self.assertIn("blue_ball", vis)
-        self.assertNotIn("zielscheibe", vis)              # Zielscheibe liegt östlich
-        vis_east = O.visible_objects(A.CharState(sp[0], sp[1], 90.0), w)
-        self.assertIn("zielscheibe", vis_east)
-        self.assertNotIn("huette", vis_east)
+
+class BoredomTests(unittest.TestCase):
+    def test_boredom_rules(self):
+        self.assertAlmostEqual(M.update_boredom(20.0, waited=True), 23.0)
+        self.assertAlmostEqual(M.update_boredom(60.0, new_cell=True), 50.0)
+        self.assertAlmostEqual(M.update_boredom(60.0, chat=1), 37.0)
+        self.assertIn("langweilst dich sehr", M.boredom_hint(91))
 
 
 if __name__ == "__main__":

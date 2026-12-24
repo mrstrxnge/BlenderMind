@@ -1,103 +1,86 @@
-"""Pure-Tests für die Navigations-Aktion gehe_nach (A*-Pfad, Annäherung) im Städtchen."""
-import math
+"""Tests für Aktionen ohne Zielobjekte: gehen/drehen/warten/malen + Validierung (kein gehe_nach)."""
+import os
+import sys
 import unittest
 
-from agent import act as A
-from agent import brain as B
-from agent import geometry as G
-from agent import observe as O
-from agent import worlddata as W
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from agent import act as A        # noqa: E402
+from agent import brain as B      # noqa: E402
+from agent import livecore as LC  # noqa: E402
+from agent import worlddata as W  # noqa: E402
 
 
-class NavTests(unittest.TestCase):
-    def test_targets_free_for_all_objects(self):
-        w = W.World()
-        cols = W.all_colliders(w)
-        for name in W.OBJECT_NAMES:
-            pts = W.target_points(name, w)
-            self.assertTrue(pts, name)
-            for (x, y, yaw) in pts:
-                self.assertFalse(G.circle_blocked(x, y, W.CHAR_RADIUS, cols), (name, x, y, yaw))
+class ActionSetTests(unittest.TestCase):
+    def test_allowed_actions(self):
+        self.assertEqual(set(B.ALLOWED_ACTIONS), {"gehen", "drehen", "warten", "malen"})
+        self.assertNotIn("gehe_nach", B.ALLOWED_ACTIONS)
+        enum = B.ACTION_SCHEMA["properties"]["aktion"]["enum"]
+        self.assertEqual(set(enum), set(B.ALLOWED_ACTIONS))
 
-    def test_gehe_nach_feuerstelle_arrives_in_view(self):
-        w = W.World()
-        s = A.CharState()
-        r = A.apply_action(s, w, {"aktion": "gehe_nach", "ziel": "feuerstelle"})
-        self.assertIn("angekommen", r["message"], r["message"])
-        self.assertTrue(r.get("path"))
-        self.assertIn("feuerstelle", O.visible_objects(s, w))
+    def test_gehe_nach_is_rejected(self):
+        a, w = B.validate_action({"aktion": "gehe_nach", "ziel": "huette"})
+        self.assertEqual(a["aktion"], "warten")
+        self.assertTrue(any("unbekannte Aktion" in x for x in w))
+        self.assertNotIn("ziel", a)                     # keine Ziel-Felder mehr in der Aktion
 
-    def test_gehe_nach_ball_arrives_in_view(self):
-        w = W.World()
-        s = A.CharState()
-        r = A.apply_action(s, w, {"aktion": "gehe_nach", "ziel": "blue_ball"})
-        self.assertIn("angekommen", r["message"], r["message"])
-        b = w.balls["blue_ball"]
-        self.assertLessEqual(math.hypot(b["x"] - s.x, b["y"] - s.y), 0.75)
-        self.assertIn("blue_ball", O.visible_objects(s, w))
+    def test_no_ziel_in_schema(self):
+        self.assertNotIn("ziel", B.ACTION_SCHEMA["properties"])
+        self.assertNotIn("ziel", B.ACTION_SCHEMA["required"])
+        self.assertNotIn("ziel", B.MOVE_SCHEMA["properties"])
+        for k in ("denken", "sagen", "aktion", "richtung_grad", "dauer_s", "motiv", "plan", "notiz", "merk"):
+            self.assertIn(k, B.ACTION_SCHEMA["required"])
 
-    def test_ball_targets_near_ball(self):
-        w = W.World()
-        pts = W.target_points("red_ball", w)
-        self.assertTrue(pts)
-        b = w.balls["red_ball"]
-        for (x, y, yaw) in pts:
-            self.assertAlmostEqual(math.hypot(x - b["x"], y - b["y"]), 0.55, places=3)
+    def test_prompt_has_no_object_targets(self):
+        p = B.LIFE_SYSTEM_PROMPT
+        for gone in ("gehe_nach", "huette", "brunnen", "red_ball", "blue_ball", "ziel:"):
+            self.assertNotIn(gone, p)
+        for must in ("gehen", "drehen", "warten", "malen", "plan", "Kamerabild", "Creek Village", "Bedürfnisse"):
+            self.assertIn(must, p)
 
-    def test_long_distance_steps_until_arrived(self):
-        w = W.World()
-        s = A.CharState()
-        msgs = []
-        for _ in range(8):
-            r = A.apply_action(s, w, {"aktion": "gehe_nach", "ziel": "huette"})
-            msgs.append(r["message"])
-            if "angekommen" in r["message"]:
-                break
-        self.assertIn("angekommen", msgs[-1], msgs)
-        self.assertGreaterEqual(len(msgs), 2, msgs)      # weiter weg als 9 m → mehr als ein Schritt
-        self.assertLessEqual(len(msgs), 4, msgs)
+    def test_malen_action(self):
+        a, w = B.validate_action({"aktion": "malen", "motiv": "Katze", "dauer_s": 1.5})
+        self.assertEqual(a["aktion"], "malen")
+        self.assertEqual(a["motiv"], "Katze")
+        self.assertEqual(w, [])
+        r = A.apply_action(A.CharState(), W.World(), a)
+        self.assertIn("Katze", r["message"])
 
-    def test_path_waypoints_are_free(self):
-        w = W.World()
-        cols = W.all_colliders(w)
-        start = (W.SPAWN[0], W.SPAWN[1])
-        for goal in ("huette", "fels", "baum_3", "feuerstelle", "blue_ball"):
-            path = W.find_path(w, start, W.target_points(goal, w)[0][:2])
-            self.assertTrue(path, goal)
-            px, py = start
-            for (qx, qy) in path:
-                n = max(1, int(math.hypot(qx - px, qy - py) / 0.1))
-                for k in range(1, n + 1):
-                    t = k / n
-                    self.assertFalse(G.circle_blocked(px + (qx - px) * t, py + (qy - py) * t, W.CHAR_RADIUS, cols),
-                                     (goal, qx, qy))
-                px, py = qx, qy
+    def test_plan_strings(self):
+        a, w = B.validate_action({"aktion": "warten", "plan": ["gehen 0 2", "drehen 90 0.5", "warten 3"]})
+        self.assertEqual(len(a["plan"]), 2)             # max 2 Folgezüge
+        self.assertEqual(a["plan"][0]["aktion"], "gehen")
+        self.assertEqual(a["plan"][0]["dauer_s"], 2.0)
+        self.assertEqual(a["plan"][0]["richtung_grad"], 0)
+        self.assertEqual(a["plan"][1]["aktion"], "drehen")
+        self.assertEqual(a["plan"][1]["richtung_grad"], 90)
+        self.assertEqual(a["plan"][1]["dauer_s"], 0.5)
+        self.assertEqual(w, [])
+        abad, wbad = B.validate_action({"aktion": "warten", "plan": ["quatsch", "drehen 90 0.5"]})
+        self.assertEqual(len(abad["plan"]), 1)
+        self.assertTrue(any("übersprungen" in x for x in wbad))
+        a2, _ = B.validate_action({"aktion": "warten", "plan": ["malen Katze", "warten 3"]})
+        self.assertEqual(a2["plan"][0]["motiv"], "Katze")
+        self.assertEqual(a2["plan"][1]["aktion"], "warten")
+        self.assertEqual(a2["plan"][1]["dauer_s"], 3.0)
 
-    def test_validation_gehe_nach(self):
-        ok, warn = B.validate_action({"aktion": "gehe_nach", "ziel": "huette"})
-        self.assertEqual(ok["aktion"], "gehe_nach")
-        self.assertEqual(ok["ziel"], "huette")
-        bad, warn = B.validate_action({"aktion": "gehe_nach"})
-        self.assertEqual(bad["aktion"], "warten")
-        self.assertTrue(any("gehe_nach" in w for w in warn))
-        self.assertIn("gehe_nach", B.ALLOWED_ACTIONS)
-        self.assertIn("gehe_nach", B.LIFE_SYSTEM_PROMPT)
-        self.assertIn("huette", B.LIFE_SYSTEM_PROMPT)
-        for gone in ("greifen", "ablegen", "oeffnen"):
-            self.assertNotIn(gone, B.ALLOWED_ACTIONS)
+    def test_plan_dict_items_still_work(self):
+        a, _ = B.validate_action({"aktion": "warten",
+                                  "plan": [{"aktion": "drehen", "richtung_grad": 0, "dauer_s": 0.5, "motiv": ""}]})
+        self.assertEqual(a["plan"][0]["richtung_grad"], 180)   # drehen 0 → 180
+        a2, _ = B.validate_action({"aktion": "warten", "plan": [{"aktion": "fliegen"}]})
+        self.assertEqual(a2["plan"], [])
 
-    def test_playback_follows_path(self):
-        from agent import livecore as LC
+    def test_playback_gehen(self):
         w = W.World()
         s = A.CharState()
         pb = LC.Playback(s, w)
-        r = pb.start({"aktion": "gehe_nach", "ziel": "feuerstelle", "dauer_s": 1.0, "richtung_grad": 0}, 100.0)
-        self.assertEqual(r["message"][:6], r["message"][:6])
+        r = pb.start({"aktion": "gehen", "richtung_grad": 0, "dauer_s": 2.0}, 100.0)
+        self.assertIn("gehen", r["message"])
         self.assertTrue(pb.busy)
-        self.assertGreater(pb.duration, 2.0)
+        self.assertGreater(pb.duration, 1.0)
         mid = pb.display(100.0 + pb.duration * 0.5)
+        self.assertGreater(abs(mid[1] - W.SPAWN[1]) + abs(mid[0] - W.SPAWN[0]), 0.0)
         end = pb.display(100.0 + pb.duration + 1.0)
-        self.assertGreater(math.hypot(mid[0] - W.SPAWN[0], mid[1] - W.SPAWN[1]), 0.5)
         self.assertAlmostEqual(end[0], s.x, places=3)
         self.assertAlmostEqual(end[1], s.y, places=3)
         self.assertTrue(pb.done(100.0 + pb.duration + 0.1))

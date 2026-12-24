@@ -1,4 +1,4 @@
-"""Blender-Tests: Szene, Szenen-Anbindung, POV-Render (Städtchen v4).
+"""Blender-Tests: Szene, Szenen-Anbindung (Bodenhöhe), POV-Render (Creek Village v6).
 
 Aufruf: blender -b world/world.blend -P tests/test_blender.py
 """
@@ -25,32 +25,39 @@ class SceneTests(unittest.TestCase):
         self.world = W.World()
 
     def test_scene_objects_exist(self):
-        for n in ("char_root", "char_model", "char_camera", "god_camera", "red_ball", "blue_ball",
+        for n in ("char_root", "char_model", "char_camera", "god_camera",
                   "observer_root", "observer_model", "sun", "fill"):
             self.assertIn(n, bpy.data.objects, f"Objekt fehlt: {n}")
-        meshes = [o for o in bpy.data.objects if o.type == "MESH"]
-        self.assertGreater(len(meshes), 80)           # Map-Meshes importiert
+        cv = [o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("cv_")]
+        self.assertGreaterEqual(len(cv), 20)          # Map als Material-Meshes (cv_*)
+        self.assertNotIn("red_ball", bpy.data.objects)
+        self.assertNotIn("blue_ball", bpy.data.objects)
         self.assertIn("Body", bpy.data.objects)        # KI-Figur (Worker_Male)
         self.assertTrue(list(bpy.data.objects["observer_model"].children_recursive))
 
-    def test_camera_for_yaw(self):
-        self.state.yaw = 90.0
+    def test_char_stands_on_ground_height(self):
         S.setup_world_objects(self.state, self.world)
         root = bpy.data.objects["char_root"]
-        self.assertAlmostEqual(root.rotation_euler.z, -1.5708, places=3)
         self.assertAlmostEqual(root.location.x, W.SPAWN[0], places=3)
         self.assertAlmostEqual(root.location.y, W.SPAWN[1], places=3)
+        self.assertAlmostEqual(root.location.z, W.height_at(self.state.x, self.state.y), places=3)
         cam = bpy.data.objects["char_camera"]
         self.assertAlmostEqual(cam.location.z, 1.6, places=3)
         self.assertEqual(cam.parent.name, "char_root")
 
-    def test_scene_reflects_ball_positions(self):
-        self.world.balls["red_ball"].update(x=2.5, y=2.8, z=0.94)
+    def test_scene_follows_state_and_height(self):
+        # Punkt mit anderer Höhe suchen (Höhenkarte variiert)
+        target = None
+        for (x, y) in self.world.reachable_cells():
+            if abs(W.height_at(x + 0.5, y + 0.5) - W.height_at(W.SPAWN[0], W.SPAWN[1])) > 1.0:
+                target = (x + 0.5, y + 0.5)
+                break
+        self.assertIsNotNone(target)
+        self.state.x, self.state.y, self.state.yaw = target[0], target[1], 90.0
         S.setup_world_objects(self.state, self.world)
-        loc = bpy.data.objects["red_ball"].location
-        self.assertAlmostEqual(loc.x, 2.5, places=3)
-        self.assertAlmostEqual(loc.y, 2.8, places=3)
-        self.assertAlmostEqual(loc.z, 0.94, places=3)
+        root = bpy.data.objects["char_root"]
+        self.assertAlmostEqual(root.location.z, W.height_at(target[0], target[1]), places=3)
+        self.assertAlmostEqual(root.rotation_euler.z, -1.5708, places=3)
 
     def test_observer_toggle(self):
         S.set_observer(None)
@@ -60,7 +67,9 @@ class SceneTests(unittest.TestCase):
         self.assertFalse(obs.hide_render)
         self.assertAlmostEqual(obs.location.x, 1.0, places=3)
         self.assertAlmostEqual(obs.location.y, 2.0, places=3)
+        self.assertAlmostEqual(obs.location.z, W.height_at(1.0, 2.0), places=3)
         self.assertAlmostEqual(obs.rotation_euler.z, -0.5236, places=3)
+        S.set_observer(None)
 
     def test_pov_render_nonempty(self):
         S.setup_world_objects(self.state, self.world)

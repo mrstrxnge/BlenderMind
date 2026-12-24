@@ -48,6 +48,7 @@ class MindStoreTests(unittest.TestCase):
         self.assertEqual(d["saat"], ["neugierig", "vorsichtig", "gesellig"])
         self.assertTrue(d["selbstbild"])
         self.assertEqual(d["mag"], [])
+        self.assertNotIn("seen", d)
         self.assertEqual(self.store.boredom, 20.0)
         self.assertTrue(os.path.exists(os.path.join(self.mind_dir, "self.json")))
 
@@ -71,15 +72,6 @@ class MindStoreTests(unittest.TestCase):
         self.assertEqual(got[-1]["tick"], 6)   # chronologisch, Neuestes zuletzt
         # ohne Treffer: nur die letzten 3
         self.assertEqual(len(s.retrieve(["xyzzy"], k=2)), 3)
-
-    def test_seen(self):
-        self.assertEqual(self.store.note_seen(["huette", "red_ball"]), ["huette", "red_ball"])
-        self.assertEqual(self.store.note_seen(["red_ball", "fels"]), ["fels"])   # red_ball schon gesehen
-        self.assertEqual(self.store.note_seen(["unbekannt_ding"]), [])           # kein Weltobjekt → ignoriert
-        self.assertEqual(self.store.self_data["seen"], ["huette", "red_ball", "fels"])
-        # persistiert
-        again = M.MindStore(self.mind_dir)
-        self.assertEqual(again.note_seen(["huette"]), [])
 
     def test_merge_reflection_caps(self):
         s = self.store

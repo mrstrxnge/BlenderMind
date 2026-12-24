@@ -2,6 +2,15 @@
 
 Alle Angaben waren beim Schreiben wahr; vor dem Handeln Git-Status/Dateien prüfen.
 
+## Stand v6 (Creek Village, keine Objekte, Pino komplett — 24.12.2026, später Abend)
+- Welt: **Creek Village** aus `assets/creek/Creek_Village_V5.blend` (Lukas' Download) via `world/build_creek.py` (Dorfkern 52×50 m, 31 Material-Meshes `cv_*`, Höhenkarte, 6504 begehbare Zellen, 494 Blocker). `city.json`: nur name/bounds/ground_z/heightmap/spawn/blockers. Spawn (24,25; 2,25) z 5,37, Blick Norden.
+- **Nichts hartcodiert:** Aktionen nur gehen/drehen/warten/malen; `gehe_nach`, `OBJECTS`, `SIGHT`, Bälle, `seen`, `Im Blickfeld`, `beschreiben` entfernt (worlddata/act/observe/brain/mind/scene/GameScene.swift). KI sieht ihr Kamerabild + Physik-Abstände.
+- Pino komplett: DELTA (Kontext-Dedup, mem-Signatur ohne Tick-Präfix), CLASSIFY (`stufe`), EXPLORE (`rut_score`), ADAPT (`heartbeat_factor`).
+- Tests: pure 88 · Szene 6 · Live-Blender 7. Echter 4B-Lauf 10 Ticks: 1 Modellaufruf, gehen+Drehen+Warten-Queue, dann Autopilot.
+- Neue Assets/Lizenzen: `assets/creek/` (JadeRealms Commercial-1.0 — Nutzung im Werk ok, kein Roh-Weiterverkauf), `assets/forest|dungeon|chars` bleiben.
+- Speicher: assets/creek blend 64 MB, world/world.blend 97 MB, world/city.usdz 51 MB (git eingecheckt).
+- Lukas-Vorgaben: keine Hintergrund-Benachrichtigungen (notify aus); keine Objekt-/Ball-Hartcodierung; eigener kleiner Pino, keine 1:1-Kopie.
+
 ## Stand v5 (Pino-Prinzip, 24.12.2026)
 - Neu: `agent/pino.py` (Bedürfnisse Müdigkeit/Neugier/Gesellschaft/Ausdruck/Ruhe sekündlich ohne Modell, Angebot, Autopilot-Regel, Fähigkeiten), `agent/art.py` (PNG-Maler, Hobby `malen`), Schema +`motiv`/`plan` (Strings) +`malen`, Live: Plan-Warteschlange + Autopilot (`quelle` im Log: modell/queue/autopilot), `--no-autopilot`, `mind/kunst/`, `self.json`: beduerfnisse/faehigkeiten/kunst.
 - Vorbild Pino (pinos.world): 1–3 Züge pro Modellaufruf, Bedürfnisse ohne Modell, Autopilot wenn nichts Neues; Geld-Loop NICHT übernommen. Spec `docs/superpowers/specs/2026-12-24-v5-pino-design.md`.
@@ -53,6 +62,8 @@ App (SwiftUI + SceneKit) ─ startet/überwacht/beendet:
 - Blender-Aufrufe: immer `--python-exit-code 1`; Builds/Signaturen in `$TMPDIR` (FinderInfo-xattr sonst codesign-Fehler).
 
 ## Offene Punkte / nächste Schritte
+0a. v6: App-Bundle mit Creek Village neu bauen + abnehmen (läuft); GameScene.swift-Änderungen (heightmap/bounds, keine Bälle) kompilieren prüfen.
+0b. v6-Beobachtung: Nach Autopilot-Kette (25 Runden) fragt wieder das Modell; prüfen ob 4B genug erkundet (gehen/drehen) statt nur zu ruhen.
 0. v5: App-Bundle nach Pino-Umbau neu bauen + abnehmen; `runs/v4test` von v5-Änderungen belegt (Datei-Name historisch).
 1. v4.1-Bundle-Abnahme bestätigen (Log `/tmp`/Notify) und ggf. App-Snapshot im echten Bundle prüfen (SceneKit: Lichtung + Worker).
 2. Beobachter-Figur im 3D-Fenster: `playerNode` ist noch die Kapsel (in First Person unsichtbar) — optional Ritter-Modell.

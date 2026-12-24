@@ -27,7 +27,7 @@ class Needs:
         dt = max(0.0, float(dt))
         v = self.v
         resting = akt == "warten"
-        walking = akt in ("gehen", "gehe_nach")
+        walking = akt == "gehen"
         # Drift (pro Sekunde)
         v["muedigkeit"] += dt * (-0.010 if resting else (0.0016 if walking else 0.0007))
         v["neugier"] += dt * 0.0009
@@ -69,29 +69,20 @@ def needs_text(needs):
 
 
 def offers(needs, world=None):
-    """Konkrete Züge, die gerade offenstehen, sortiert nach stärkstem Drang (max. 3)."""
+    """Konkrete Züge, die gerade offenstehen, sortiert nach stärkstem Drang (max. 3) — ohne Objektnamen."""
     order = sorted(NEEDS, key=lambda k: -needs.v[k])
     out = []
-
-    def target(k):
-        try:
-            from . import worlddata as W
-            names = list(W.SIGHT_OBJECTS)[:6]
-        except Exception:  # noqa: BLE001
-            names = []
-        return names[int(needs.v[k] * 100) % len(names)] if names else "huette"
-
     for k in order:
         if len(out) >= 3:
             break
         if k == "muedigkeit" and needs.v[k] >= 0.35:
             out.append("warten 3 s (ausruhen — Müdigkeit sinkt)")
         elif k == "neugier" and needs.v[k] >= 0.45:
-            out.append("gehe_nach zu einem Ort, den du noch nicht kennst (z. B. " + target(k) + ")")
+            out.append("geh weiter und schau dich um (gehen 0 2 und drehen)")
         elif k == "ausdruck" and needs.v[k] >= 0.45:
-            out.append('malen (motiv: z. B. "Wald" oder "Feuerstelle")')
+            out.append('malen (motiv: z. B. "Wald" oder "Katze")')
         elif k == "gesellschaft" and needs.v[k] >= 0.45:
-            out.append("sagen (dem Beobachter etwas erzählen) oder zu ihm gehen")
+            out.append("sagen (dem Beobachter etwas erzählen)")
         elif k == "ruhe" and needs.v[k] >= 0.45:
             out.append("warten 2 s (still stehen und schauen)")
     return out
@@ -124,8 +115,6 @@ def practice(skills, akt=None, new_cell=False, chat=False):
 
     if akt == "malen":
         add("malen", 0.05)
-    if akt == "gehe_nach":
-        add("navigation", 0.01)
     if new_cell:
         add("erkunden", 0.02)
     if chat:
@@ -138,3 +127,31 @@ def skills_line(skills):
         return ""
     parts = " · ".join(f"{k} {float(v):.2f}" for k, v in sorted(skills.items(), key=lambda kv: -kv[1]))
     return f"Fähigkeiten: {parts}."
+
+
+def heartbeat_factor(needs):
+    """ADAPT: Herzschlag an den Zustand anpassen (Pino: 'shift the heartbeat with energy')."""
+    if needs.v.get("muedigkeit", 0.0) > 0.6:
+        return 1.5
+    if needs.v.get("neugier", 0.0) > 0.75:
+        return 0.7
+    return 1.0
+
+
+def rut_score(act_hist, pos_hist):
+    """EXPLORE: Repetitions-Wächter. True, wenn die letzten Züge im Kreis laufen.
+
+    act_hist: [(aktion, richtung_grad), ...], pos_hist: [(x, y), ...]"""
+    if len(act_hist) >= 4:
+        last = act_hist[-4:]
+        kinds = {a[0] for a in last}
+        if kinds == {"drehen"}:
+            return {"rut": True, "text": "Du drehst dich seit 4 Zügen im Kreis — geh weiter oder schau in eine andere Richtung."}
+        if len(kinds) == 1 and last[-1][0] in ("gehen",) and last[0][1] == last[1][1] == last[2][1]:
+            return {"rut": True, "text": "Du läufst seit 4 Zügen in dieselbe Richtung — dreh dich um oder such eine neue Ecke."}
+    if len(pos_hist) >= 6:
+        xs = [p[0] for p in pos_hist[-6:]]
+        ys = [p[1] for p in pos_hist[-6:]]
+        if max(xs) - min(xs) < 0.8 and max(ys) - min(ys) < 0.8:
+            return {"rut": True, "text": "Du kommst seit 5 Zügen nicht von der Stelle — such dir etwas anderes zu tun."}
+    return {"rut": False, "text": ""}

@@ -18,14 +18,6 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual(a["richtung_grad"], -180)
         self.assertEqual(a["dauer_s"], 0.25)
 
-    def test_validate_bad_ziel_becomes_none(self):
-        a, w = B.validate_action({"aktion": "gehe_nach", "ziel": "schatz", "notiz": "x"})
-        self.assertIsNone(a["ziel"])
-        self.assertTrue(any("ziel" in x.lower() for x in w))
-        a, w = B.validate_action({"aktion": "gehe_nach", "ziel": "red_ball"})
-        self.assertEqual(a["ziel"], "red_ball")
-        self.assertEqual(w, [])
-
     def test_validate_unknown_action_becomes_wait(self):
         a, w = B.validate_action({"aktion": "fliegen"})
         self.assertEqual(a["aktion"], "warten")
@@ -36,7 +28,7 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual(a["aktion"], "warten")
         self.assertEqual(a["richtung_grad"], 0)
         self.assertEqual(a["dauer_s"], 1.0)
-        self.assertIsNone(a["ziel"])
+        self.assertNotIn("ziel", a)
         self.assertEqual(a["notiz"], "")
         self.assertEqual(a["denken"], "")
         self.assertTrue(w)
@@ -69,31 +61,33 @@ class ValidateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             B.validate_action("nur text")
 
-    def test_validate_ziel_ignored_for_non_target_actions(self):
-        a, _ = B.validate_action({"aktion": "gehen", "ziel": "table"})
-        self.assertIsNone(a["ziel"])
+    def test_validate_ignores_extra_fields(self):
+        a, _ = B.validate_action({"aktion": "gehen", "ziel": "table", "foo": 1})
+        self.assertNotIn("ziel", a)
+        self.assertNotIn("foo", a)
+
+    def test_validate_gehe_nach_rejected(self):
+        a, w = B.validate_action({"aktion": "gehe_nach", "ziel": "huette"})
+        self.assertEqual(a["aktion"], "warten")
+        self.assertTrue(any("unbekannte Aktion" in x for x in w))
 
 
 class SchemaTests(unittest.TestCase):
     def test_schema_lists_all_actions(self):
         enum = B.ACTION_SCHEMA["properties"]["aktion"]["enum"]
         self.assertEqual(set(enum), set(B.ALLOWED_ACTIONS))
-        self.assertEqual(len(enum), 5)
-        for k in ("denken", "sagen", "aktion", "richtung_grad", "dauer_s", "ziel", "motiv", "plan", "notiz", "merk"):
+        self.assertEqual(len(enum), 4)
+        for k in ("denken", "sagen", "aktion", "richtung_grad", "dauer_s", "motiv", "plan", "notiz", "merk"):
             self.assertIn(k, B.ACTION_SCHEMA["required"])
         self.assertEqual(B.ACTION_SCHEMA["properties"]["merk"]["type"], "string")
 
     def test_life_prompt_mentions_role_objects_chat(self):
-        for name in W.OBJECT_NAMES:
-            self.assertIn(name, B.LIFE_SYSTEM_PROMPT)
-        for word in ("JSON", "Notizbuch", "Beobachter", "Langeweile", "merk", "keine Aufgaben"):
-            pass
-        self.assertIn("JSON", B.LIFE_SYSTEM_PROMPT)
-        self.assertIn("Notizbuch", B.LIFE_SYSTEM_PROMPT)
-        self.assertIn("Beobachter", B.LIFE_SYSTEM_PROMPT)
-        self.assertIn("Langeweile", B.LIFE_SYSTEM_PROMPT)
-        self.assertIn("merk", B.LIFE_SYSTEM_PROMPT)
-        self.assertNotIn("Arbeite an der Aufgabe", B.LIFE_SYSTEM_PROMPT)
+        p = B.LIFE_SYSTEM_PROMPT
+        for word in ("JSON", "Notizbuch", "Beobachter", "Langeweile", "merk", "keine Objektliste",
+                     "Kamerabild", "Creek Village", "malen", "plan", "Bedürfnisse"):
+            self.assertIn(word, p)
+        for gone in ("gehe_nach", "Arbeite an der Aufgabe"):
+            self.assertNotIn(gone, p)
 
     def test_reflection_schema_keys(self):
         for k in ("zusammenfassung", "mag_neu", "mag_nicht_neu", "eigenschaft", "interessen", "vorhaben", "selbstbild"):

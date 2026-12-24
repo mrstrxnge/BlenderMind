@@ -34,6 +34,45 @@ def _ray_circle(ox, oy, dx, dy, cx, cy, r, max_dist):
     return None
 
 
+class ColliderIndex:
+    """Raumindex für viele Rechteck-/Kreis-Kollider (Bucket-Raster 2 m). Iterierbar wie die Liste."""
+
+    PAD = 1.5
+
+    def __init__(self, cols, cell=2.0):
+        self.cols = list(cols)
+        self.cell = cell
+        self.grid = {}
+        for c in self.cols:
+            if c[0] == "box":
+                x0, x1, y0, y1 = c[1] - self.PAD, c[2] + self.PAD, c[3] - self.PAD, c[4] + self.PAD
+            else:
+                r = c[3] + self.PAD
+                x0, x1, y0, y1 = c[1] - r, c[1] + r, c[2] - r, c[2] + r
+            for ix in range(int(math.floor(x0 / cell)), int(math.floor(x1 / cell)) + 1):
+                for iy in range(int(math.floor(y0 / cell)), int(math.floor(y1 / cell)) + 1):
+                    self.grid.setdefault((ix, iy), []).append(c)
+
+    def near(self, x, y, r=0.0):
+        """Kollider, die den Kreis (x, y, r) berühren könnten (Kandidatenliste)."""
+        cell = self.cell
+        out, seen = [], set()
+        for ix in range(int(math.floor((x - r) / cell)), int(math.floor((x + r) / cell)) + 1):
+            for iy in range(int(math.floor((y - r) / cell)), int(math.floor((y + r) / cell)) + 1):
+                for c in self.grid.get((ix, iy), ()):
+                    k = id(c)
+                    if k not in seen:
+                        seen.add(k)
+                        out.append(c)
+        return out
+
+    def __iter__(self):
+        return iter(self.cols)
+
+    def __len__(self):
+        return len(self.cols)
+
+
 def raycast(ox, oy, yaw_deg, colliders, max_dist=30.0):
     """Abstand bis zum ersten Treffer entlang yaw (0=+y, 90=+x); max_dist wenn frei."""
     a = math.radians(yaw_deg)
@@ -59,7 +98,8 @@ def five_rays(x, y, yaw_deg, colliders, max_dist=30.0):
 
 def circle_blocked(x, y, r, colliders):
     """True, wenn ein Kreis (x, y, r) einen Kollider überlappt."""
-    for c in colliders:
+    cands = colliders.near(x, y, r) if hasattr(colliders, "near") else colliders
+    for c in cands:
         if c[0] == "box":
             _, xmin, xmax, ymin, ymax = c
             nx = min(max(x, xmin), xmax)

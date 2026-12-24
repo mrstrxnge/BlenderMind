@@ -1,4 +1,8 @@
-"""Aktionsausführung: Kinematik, Kollision, Navigation (A* zu Zielobjekten). Kein bpy."""
+"""Aktionsausführung: Kinematik, Kollision, freies Laufen. Kein bpy, keine Zielobjekte.
+
+Aktionen (alle selbstgewählt, nichts vorgegeben): gehen (vorwärts/rückwärts/seitlich relativ
+zum Blick), drehen, warten, malen (Hobby, wird in live.py gemalt).
+"""
 from dataclasses import dataclass
 
 from . import geometry as G
@@ -33,7 +37,7 @@ def _walk(state, world, richtung_grad, dauer_s):
     collided = False
     for _ in range(n):
         nx, ny = state.x + dx * step, state.y + dy * step
-        if G.circle_blocked(nx, ny, W.CHAR_RADIUS, colliders):
+        if not W.in_bounds(nx, ny, 0.35) or G.circle_blocked(nx, ny, W.CHAR_RADIUS, colliders):
             collided = True
             break
         state.x, state.y = nx, ny
@@ -49,97 +53,18 @@ def _walk(state, world, richtung_grad, dauer_s):
     return {"moved_m": round(moved, 3), "collided": collided, "message": msg}
 
 
-NAV_MAX_M = 9.0
-
-
-def _navigate(state, world, ziel):
-    """Läuft automatisch zum Zielobjekt (A*-Pfad, max. NAV_MAX_M Meter pro Schritt)."""
-    import math
-    if ziel not in W.OBJECTS:
-        return {"moved_m": 0.0, "collided": False,
-                "message": "gehe_nach braucht ziel: " + ", ".join(W.SIGHT_OBJECTS) + "."}
-    disp = W.DISPLAY_NAMES[ziel]
-    targets = W.target_points(ziel, world)
-    if not targets:
-        return {"moved_m": 0.0, "collided": False, "message": f"Kein freier Platz bei {disp} gefunden."}
-    for (tx, ty, tyaw) in targets:
-        if math.hypot(tx - state.x, ty - state.y) <= 0.15:
-            state.yaw = tyaw
-            return {"moved_m": 0.0, "collided": False, "message": f"Du stehst schon bei {disp}."}
-    best = None
-    for (tx, ty, tyaw) in targets:
-        path = W.find_path(world, (state.x, state.y), (tx, ty))
-        if not path:
-            continue
-        length = 0.0
-        px, py = state.x, state.y
-        for (qx, qy) in path:
-            length += math.hypot(qx - px, qy - py)
-            px, py = qx, qy
-        if best is None or length < best[0]:
-            best = (length, path, tyaw)
-    if best is None:
-        return {"moved_m": 0.0, "collided": False, "message": f"Kein Weg zu {disp} gefunden."}
-    _, path, tyaw = best
-    colliders = W.all_colliders(world)
-    waypoints = [(state.x, state.y, state.yaw)]
-    moved = 0.0
-    collided = False
-    px, py = state.x, state.y
-    remaining = 0.0
-    for (qx, qy) in path:
-        seg = math.hypot(qx - px, qy - py)
-        if seg < 1e-9:
-            continue
-        if moved >= NAV_MAX_M - 1e-9:
-            remaining += seg
-            continue
-        limit = min(seg, NAV_MAX_M - moved)
-        steps = max(1, int(math.ceil(limit / 0.15)))
-        dx, dy = (qx - px) / seg, (qy - py) / seg
-        for _ in range(steps):
-            st = limit / steps
-            nx, ny = state.x + dx * st, state.y + dy * st
-            if G.circle_blocked(nx, ny, W.CHAR_RADIUS, colliders):
-                collided = True
-                break
-            state.x, state.y = nx, ny
-            moved += st
-            world.visited_cells.add(W.cell_of(nx, ny))
-            world.max_spawn_dist = max(world.max_spawn_dist, math.hypot(nx - W.SPAWN[0], ny - W.SPAWN[1]))
-        if collided:
-            remaining += math.hypot(qx - state.x, qy - state.y)
-            break
-        state.yaw = normalize_yaw(math.degrees(math.atan2(dx, dy)))
-        waypoints.append((state.x, state.y, state.yaw))
-        remaining += seg - limit
-        px, py = qx, qy
-    world.moved_total += moved
-    if collided:
-        world.collided_ticks += 1
-    arrived = remaining <= 0.2 and not collided
-    if arrived:
-        state.yaw = tyaw
-        waypoints.append((state.x, state.y, tyaw))
-        msg = f"Bei {disp} angekommen ({moved:.1f} m gelaufen)."
-    else:
-        msg = f"Zu {disp} gelaufen: {moved:.1f} m, noch etwa {remaining:.1f} m — mit gehe_nach weiter."
-    return {"moved_m": round(moved, 3), "collided": collided, "message": msg,
-            "path": waypoints if moved > 0 else None}
-
-
 def apply_action(state, world, action):
     """Eine validierte Aktion ausführen. Rückgabe: {moved_m, collided, message}."""
     akt = action.get("aktion", "warten")
     richtung = float(action.get("richtung_grad") or 0)
     dauer = min(3.0, max(0.25, float(action.get("dauer_s") or 1.0)))
-    ziel = action.get("ziel")
 
     if akt == "gehen":
         return _walk(state, world, richtung, dauer)
-    if akt == "gehe_nach":
-        return _navigate(state, world, ziel)
     if akt == "drehen":
         state.yaw = normalize_yaw(state.yaw + richtung)
         return {"moved_m": 0.0, "collided": False, "message": f"gedreht auf {state.yaw:.0f}°."}
+    if akt == "malen":
+        motiv = (action.get("motiv") or "etwas").strip() or "etwas"
+        return {"moved_m": 0.0, "collided": False, "message": f"gemalt: »{motiv}«."}
     return {"moved_m": 0.0, "collided": False, "message": "gewartet."}

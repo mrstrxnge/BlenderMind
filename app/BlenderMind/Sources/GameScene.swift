@@ -4,39 +4,29 @@ import SceneKit
 
 // MARK: - Datentypen aus world/city.json und live.json
 
-struct CityBlob: Codable {
-    struct Obj: Codable {
-        let name: String
-        let x: Double
-        let y: Double
-        let box: [Double]
-    }
+struct Heightmap: Codable {
+    let x0: Double
+    let y0: Double
+    let step: Double
+    let w: Int
+    let h: Int
+    let z: [[Double]]
+}
 
+struct CityBlob: Codable {
     let name: String
-    let half: Double
-    let walk_lim: Double
+    let bounds: [Double]
     let spawn: [Double]
     let blockers: [[Double]]
-    let balls: [String: [Double]]
-    let ball_radius: Double
-    let objects: [String: Obj]
+    let ground_z: Double?
+    let heightmap: Heightmap?
 }
 
 struct LiveState: Codable {
-    struct Ball: Codable {
-        let x: Double
-        let y: Double
-        let z: Double
-        let support: String?
-    }
-
     let tick: Int
     let x: Double
     let y: Double
     let yaw: Double
-    let balls: [String: Ball]
-    let held: String?
-    let door_open: Bool
     let boredom: Double
     let aktion: String?
     let aktion_bis: Double?
@@ -62,9 +52,9 @@ struct Obstacle {
     }
 }
 
-// MARK: - Szene: das Städtchen als SceneKit-Game-Fenster + Beobachter-Charakter (WASD)
+// MARK: - Szene: Creek Village als SceneKit-Game-Fenster + Beobachter-Charakter (WASD)
 
-/// Lädt das fertige Städtchen (world/city.usdz), die Roboter-Figur der KI (world/char_robot.usdz) und
+/// Lädt Creek Village (world/city.usdz), die Figur der KI (world/char_robot.usdz) und
 /// spiegelt den Live-Zustand (live.json) in die Szene.
 /// Abbildung Blender → SceneKit: (x, y, z) → (x, z, −y); Blick eulerAngles.y = −yaw.
 /// Der Beobachter ist ein zweiter Charakter (orange), der mit WASD frei herumläuft;
@@ -73,7 +63,6 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
     let scene = SCNScene()
     private(set) var cameraNode: SCNNode?
     private var charNode = SCNNode()
-    private var ballNodes: [String: SCNNode] = [:]
     private var loaded = false
 
     // Beobachter-Charakter
@@ -81,7 +70,9 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
     private(set) var playerPos = SIMD2<Double>(0.0, 0.0)   // Blender-Koordinaten (x, y)
     private(set) var playerYaw = 0.0
     private var obstacles: [Obstacle] = []
-    private var walkLimit = 18.6
+    private var boundsRect = SIMD4<Double>(-10, 10, -10, 10)
+    private var heightmap: Heightmap?
+    private var groundZ = 0.0
     // First-Person-Kamera: Yaw-Knoten (Kopf) → Pitch-Knoten → Kamera. Kein Roll möglich.
     private var camYawNode: SCNNode?
     private var camPitchNode: SCNNode?
@@ -154,22 +145,6 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
         }
         scene.rootNode.addChildNode(charNode)
 
-        // Bälle (Positionen kommen aus live.json)
-        for (name, xy) in blob.balls {
-            let geo = SCNSphere(radius: CGFloat(blob.ball_radius))
-            let mat = SCNMaterial()
-            mat.diffuse.contents = name == "red_ball"
-                ? NSColor(calibratedRed: 0.85, green: 0.05, blue: 0.05, alpha: 1)
-                : NSColor(calibratedRed: 0.05, green: 0.15, blue: 0.80, alpha: 1)
-            mat.roughness.contents = 0.5
-            geo.materials = [mat]
-            let node = SCNNode(geometry: geo)
-            node.name = name
-            node.position = SCNVector3(CGFloat(xy[0]), CGFloat(blob.ball_radius), CGFloat(-xy[1]))
-            scene.rootNode.addChildNode(node)
-            ballNodes[name] = node
-        }
-
         // Spawn des Beobachters aus city.json
         if blob.spawn.count >= 2 {
             playerPos = SIMD2(blob.spawn[0], blob.spawn[1])
@@ -178,7 +153,11 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
                 camYaw = blob.spawn[2]
             }
         }
-        walkLimit = blob.walk_lim - 0.3
+        if blob.bounds.count >= 4 {
+            boundsRect = SIMD4(blob.bounds[0], blob.bounds[1], blob.bounds[2], blob.bounds[3])
+        }
+        groundZ = blob.ground_z ?? 0.0
+        heightmap = blob.heightmap
 
         buildObstacles(blob)
         buildPlayerNode()
@@ -237,13 +216,34 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
             playerNode.addChildNode(e)
         }
         playerNode.name = "observer_root"
-        playerNode.position = SCNVector3(CGFloat(playerPos.x), 0, CGFloat(-playerPos.y))
+        playerNode.position = SCNVector3(CGFloat(playerPos.x), CGFloat(groundHeight(playerPos.x, playerPos.y)), CGFloat(-playerPos.y))
         playerNode.isHidden = true      // First Person: die Kamera IST der Beobachter (Augenhöhe)
         scene.rootNode.addChildNode(playerNode)
     }
 
+    /// Bodenhöhe (Blender-z) bilinear aus der Höhenkarte; sonst ground_z.
+    private func groundHeight(_ x: Double, _ y: Double) -> Double {
+        guard let hm = heightmap, hm.w > 1, hm.h > 1 else { return groundZ }
+        let fx = (x - hm.x0) / hm.step - 0.5
+        let fy = (y - hm.y0) / hm.step - 0.5
+        let i0 = min(max(Int(fx.rounded(.down)), 0), hm.w - 1)
+        let j0 = min(max(Int(fy.rounded(.down)), 0), hm.h - 1)
+        let i1 = min(hm.w - 1, i0 + 1)
+        let j1 = min(hm.h - 1, j0 + 1)
+        let tx = min(1.0, max(0.0, fx - Double(i0)))
+        let ty = min(1.0, max(0.0, fy - Double(j0)))
+        func v(_ j: Int, _ i: Int) -> Double {
+            let val = hm.z[j][i]
+            return val > -50 ? val : groundZ
+        }
+        let a = v(j0, i0) * (1 - tx) + v(j0, i1) * tx
+        let b = v(j1, i0) * (1 - tx) + v(j1, i1) * tx
+        return a * (1 - ty) + b * ty
+    }
+
     private func blocked(_ x: Double, _ y: Double) -> Bool {
-        if abs(x) > walkLimit || abs(y) > walkLimit { return true }
+        let m = 0.35
+        if x < boundsRect.x + m || x > boundsRect.y - m || y < boundsRect.z + m || y > boundsRect.w - m { return true }
         for o in obstacles {
             if o.isBox {
                 let nx = min(max(x, o.x0), o.x1)
@@ -258,7 +258,7 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
 
     /// First-Person: Yaw am Kopf-Knoten, Pitch am Kamera-Knoten → Horizont bleibt immer gerade.
     private func updateCamera() {
-        camYawNode?.position = SCNVector3(CGFloat(playerPos.x), 1.6, CGFloat(-playerPos.y))
+        camYawNode?.position = SCNVector3(CGFloat(playerPos.x), CGFloat(groundHeight(playerPos.x, playerPos.y) + 1.6), CGFloat(-playerPos.y))
         camYawNode?.eulerAngles = SCNVector3(0, CGFloat(-camYaw * .pi / 180.0), 0)
         camPitchNode?.eulerAngles = SCNVector3(CGFloat(camPitch * .pi / 180.0), 0, 0)
     }
@@ -386,7 +386,7 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
             }
             playerYaw = camYaw                 // Beobachter blickt, wohin die Kamera schaut
         }
-        playerNode.position = SCNVector3(CGFloat(playerPos.x), 0, CGFloat(-playerPos.y))
+        playerNode.position = SCNVector3(CGFloat(playerPos.x), CGFloat(groundHeight(playerPos.x, playerPos.y)), CGFloat(-playerPos.y))
         playerNode.eulerAngles.y = CGFloat(-playerYaw * .pi / 180.0)
         updateCamera()
         // isPlaying nur an, solange Bewegung läuft (Wesen unterwegs oder Eingabe frisch)
@@ -405,12 +405,8 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
         }
         SCNTransaction.begin()
         SCNTransaction.animationDuration = 0.12
-        charNode.position = SCNVector3(CGFloat(live.x), 0, CGFloat(-live.y))
+        charNode.position = SCNVector3(CGFloat(live.x), CGFloat(groundHeight(live.x, live.y)), CGFloat(-live.y))
         charNode.eulerAngles.y = CGFloat(-live.yaw * .pi / 180.0)
-        for (name, b) in live.balls {
-            guard let node = ballNodes[name] else { continue }
-            node.position = SCNVector3(CGFloat(b.x), CGFloat(b.z), CGFloat(-b.y))
-        }
         SCNTransaction.commit()
     }
 

@@ -7,6 +7,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from agent import act as A          # noqa: E402
+from agent import geometry as G     # noqa: E402
 from agent import livecore as L     # noqa: E402
 from agent import mind as M         # noqa: E402
 from agent import worlddata as W    # noqa: E402
@@ -15,11 +16,17 @@ from agent import worlddata as W    # noqa: E402
 class PlaybackTests(unittest.TestCase):
     def setUp(self):
         self.w = W.World()
-        self.s = A.CharState()
+        cols = W.all_colliders(self.w)
+        spot = (W.SPAWN[0], W.SPAWN[1])
+        for (ix, iy) in self.w.reachable_cells():
+            if G.raycast(ix + 0.5, iy + 0.5, 0.0, cols, 10.0) > 3.0:
+                spot = (ix + 0.5, iy + 0.5)
+                break
+        self.s = A.CharState(spot[0], spot[1], 0.0)
         self.pb = L.Playback(self.s, self.w)
 
     def test_playback_interpolates(self):
-        y0 = W.SPAWN[1]
+        y0 = self.s.y
         res = self.pb.start({"aktion": "gehen", "richtung_grad": 0, "dauer_s": 2.0}, now=100.0)
         self.assertAlmostEqual(res["moved_m"], 2.4, places=3)
         self.assertTrue(self.pb.busy)
@@ -36,11 +43,10 @@ class PlaybackTests(unittest.TestCase):
         self.assertAlmostEqual(self.s.y, y0 + 2.4, places=5)   # state ist bereits am Ziel
 
     def test_playback_done_at_end_for_instant_actions(self):
-        x0, y0 = W.SPAWN[0], W.SPAWN[1]
         res = self.pb.start({"aktion": "warten", "dauer_s": 1.0}, now=50.0)
         self.assertFalse(self.pb.busy)
         self.assertTrue(self.pb.done(50.0))
-        self.assertEqual(self.pb.display(50.0), (x0, y0, W.SPAWN[2]))
+        self.assertEqual(self.pb.display(50.0), (self.s.x, self.s.y, self.s.yaw))
 
     def test_playback_turn_interpolates_yaw(self):
         self.pb.start({"aktion": "drehen", "richtung_grad": 90, "dauer_s": 1.0}, now=200.0)
@@ -54,7 +60,7 @@ class PlaybackTests(unittest.TestCase):
         self.assertAlmostEqual(pb2.display(11.0)[2], -160.0, places=4)
 
     def test_playback_shift_on_pause(self):
-        y0 = W.SPAWN[1]
+        y0 = self.s.y
         self.pb.start({"aktion": "gehen", "richtung_grad": 0, "dauer_s": 2.0}, now=100.0)
         self.pb.shift(5.0)                           # 5 s Pause mitten im Laufen
         x, y, _ = self.pb.display(103.0)            # noch vor dem verschobenen Start → 0 %

@@ -64,3 +64,12 @@ Bundle: `dist/BlenderMind-35-4b.dmg` (3,4 GB), installiert unter `/Applications/
 - Neu: `agent/pino.py` (Bedürfnisse/Angebot/Autopilot/Fähigkeiten), `agent/art.py` (PNG-Maler), `tests/test_pino.py`; Schema +`motiv`/`plan` (Strings) +`malen`.
 - Tests: pure 90 OK · test_live_blender 7 OK (inkl. queue→autopilot) · test_blender 6 OK.
 - Echter 4B-Lauf (10 Ticks): Tick 1 modell gehe_nach huette + plan, T2 queue, T3 queue, T4–10 autopilot; 9,0 m, 0 Kollisionen, latency 5,02 s, Render p50 179 ms.
+
+## v6 — Creek Village, keine Objektlisten, Pino komplett (24.12.2026)
+
+- Map: `assets/creek/Creek_Village_V5.blend` (Lukas' Download, unverändert genutzt) → `world/build_creek.py` → world.blend 97 MB, city.usdz 51 MB (31 `cv_*`-Meshes, ~1,5 M Tris), heightmap 52×50, 494 Blocker, 6504 begehbare 0,5-m-Zellen. `city.json` nur name/bounds/ground_z/heightmap/spawn/blockers.
+- Spawn (24,25; 2,25) z 5,37 (Wiese südlich, Blick Norden zum Dorf); POV-Render geprüft (Häuser, Wiese, Hügel, Himmel).
+- Aktionen: gehen/drehen/warten/malen; kein gehe_nach, keine Objekte/Bälle/`seen` mehr (worlddata/act/observe/brain/mind/scene + GameScene.swift umgebaut).
+- Pino-Rest: DELTA (Kontextblöcke nur bei Änderung), CLASSIFY (`stufe` fast/quality/skip), EXPLORE (`rut_score`), ADAPT (`heartbeat_factor` im Takt).
+- Tests: pure 88 OK · Blender-Szene 6 OK · Live-Blender 7 OK (inkl. queue→autopilot, malen-PNG, DELTA).
+- Echter 4B-Lauf (10 Ticks): Tick 1 modell/quality `gehen 2.0 s` (motiv Neugier) + plan [drehen, warten] → T2/T3 queue → T4–10 autopilot; 2,4 m, 0 Kollisionen, latency 4,11 s, Render p50 434 ms.

@@ -5,18 +5,13 @@ from . import worlddata as W
 
 
 def setup_world_objects(state, world):
-    """Char-Figur (Roboter) und Bälle an den Spielzustand anpassen (Städtchen ist statisch)."""
+    """Figur (auf Bodenhöhe) an den Spielzustand anpassen — keine Bälle, keine Objekte."""
     import bpy
     D = bpy.data.objects
-
     root = D["char_root"]
-    root.location = (state.x, state.y, 0.0)
+    root.location = (state.x, state.y, W.height_at(state.x, state.y))
     # yaw 0 = +y (Norden); Blender dreht CCW um +z → negativer Winkel
-    root.rotation_euler = (0.0, 0.0, -math.radians(state.yaw))
-
-    for name in W.BALL_NAMES:
-        b = world.balls[name]
-        D[name].location = (b["x"], b["y"], b["z"])
+    root.rotation_euler = (0.0, 0.0, -math.radians(state.yaw or 0.0))
 
 
 def use_char_camera():
@@ -49,6 +44,6 @@ def set_observer(x=None, y=None, yaw=None):
     if x is None:
         _hide_tree(root, True)
         return
-    root.location = (x, y, 0.0)
+    root.location = (x, y, W.height_at(x, y))
     root.rotation_euler = (0.0, 0.0, -math.radians(yaw or 0.0))
     _hide_tree(root, False)
