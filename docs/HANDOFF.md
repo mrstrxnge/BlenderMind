@@ -3,7 +3,17 @@
 Alle Angaben waren beim Schreiben wahr; vor dem Handeln Git-Status/Dateien prüfen.
 
 
-## KI-Übergabe | Hier anfangen | 24.12.2026 nach v6.10
+## Aktuell | Ausbau nach v6.13 | 24.12.2026
+
+**Zuerst [LIFE.md](LIFE.md) lesen.** Basis b93a6f3. Implementierung 5366438 und 1513bf6. I–Z teilweise umgesetzt. Alte Anweisungen unten sind Historie.
+
+- Aktiver Lauf: agent/live.py → agent/decision.py → agent/journal.py und agent/cognition.py. Die vorhandene Navigation bleibt zuständig. agent/planning.py untersucht verschwundene Objekte. agent/executive.py serialisiert Modellaufträge. Die App hat einen Mind Inspector im Selbst-Fenster.
+- CLI: Hintergrundbetrieb, optionaler separater Kognitionsprozess, Offline-Ruhe, Labor für mehrere Agenten, Replay und Biografie. Befehle und Grenzen in LIFE.md.
+- Tests: 125 Python-Tests grün über `python3 -m unittest tests.test_cognition tests.test_autonomy tests.test_pino tests.test_pure tests.test_brain tests.test_mind tests.test_live_pure tests.test_nav tests.test_nav_grid tests.test_context`. Neun Tests aus tests.test_live_blender grün im Entwicklungsverlauf. Erkundung und Neustart nach letzten Änderungen nochmals grün. Blender 4.3.2 mit minimaler Testszene, Creek-Geometrie aus city.json, FakeBrain. Keine originale world.blend und kein echtes Modell. Exporttest Tisch und Becher grün.
+- Labor Creek: zwei Agenten mit je 5000 Schritten, 1553 und 1578 besuchte Zellen, jeweils null gemeldete Kollisionen mit der Karte. 4190 und 4175 Ersatzaktionen. Gemessen 10,058 ms je Schritt im Mittel unter paralleler Testlast. Ziel unter 10 ms noch nicht nachgewiesen. Die erste Version wiederholte vier Ziele trotz Ankunft. Erreichte Zielzellen werden jetzt separat von besuchten Zellen ausgeschlossen.
+- Nächste Abnahme: Swift/Xcode, echte Karten und Modell, Hot-Reload mit sichtbarer Brücke, Rig und App-Paket. Offene Funktionen stehen am Ende von LIFE.md. Keine Testszene ins Repo kopieren.
+
+## Archiv | KI-Übergabe | 24.12.2026 nach v6.10
 
 **A–H implementiert. Code-Commit [7c532ae](https://github.com/mrstrxnge/BlenderMind/commit/7c532ae2b90d5f1c3e4eb35bcb97f1da4ddfdeac).** Die Schritte unten sind jetzt Referenz und Prüfliste. Nicht noch einmal einbauen.
 
