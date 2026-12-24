@@ -5,7 +5,26 @@ Alle Angaben waren beim Schreiben wahr; vor dem Handeln Git-Status/Dateien prüf
 
 ## KI-Übergabe | Hier anfangen | 24.12.2026 nach v6.10
 
-**Auftrag für die nächste Implementierung:** Erst A. Dann B. Dann C. Ziel dieser Lieferung ist C grün. D bis H sind getrennte Folgeaufträge. Diese Datei beschreibt einen Plan. Sie schaltet keine Funktion ein.
+**A–H implementiert. Code-Commit [7c532ae](https://github.com/mrstrxnge/BlenderMind/commit/7c532ae2b90d5f1c3e4eb35bcb97f1da4ddfdeac).** Die Schritte unten sind jetzt Referenz und Prüfliste. Nicht noch einmal einbauen.
+
+- A–C laufen standardmäßig. Schalter `--no-autopilot` deaktiviert freie automatische Züge. Chat, Aufgaben und Plan behalten Vorrang. Hot-Reload startet den Blender-Prozess neu, daher startet auch der Pilot leer.
+- D und H laufen automatisch. „Wo warst du?“ liest die letzten zwei bestätigten Erkundungsankünfte. Prüfe `mind/memory.jsonl` und `exploration` in `mind/self.json`. Der Bonus ist auf ±0.10 begrenzt.
+- E ist optional. `--intents` an `agent/live.py` übergeben. Dann bekommt das Modell bei freien Entscheidungen zusätzlich explore/rest über JSON-Schema oneOf angeboten. Chat behält das bisherige Schema. Das Flag wird vom App-Launcher nicht automatisch gesetzt.
+- F gilt für neue Exporte mit `world/build_objekte.py` und `world/build_flatmap.py`. Alte Karten funktionieren ohne Elternangaben. Für echte Beziehungen Karte neu exportieren. IDs gelten nur innerhalb eines Exports.
+- G schreibt die vorausschauende Blickrichtung nach `live.json`. Die simulierte Pose und die POV-Aufnahme am Aktionsende bleiben unverändert.
+
+### Abnahme für 7c532ae
+
+- 115 Python-Tests und 9 Blender-Live-Tests grün. Befehle unter „Abnahme A–C“. Python 3.12, Blender 4.3.2, FakeBrain. Blender 4.3 verwendet EEVEE_NEXT. Testszene lokal erzeugt mit char_root, observer_root und char_camera. Originale world.blend konnte der GitHub-Connector nicht liefern. Testszene gehört nicht ins Repo.
+- Separater Blender-Exporttest mit Tisch und Becher bestanden. Nach Entfernen des Tisches bleibt parent_id null.
+- Zwei Blender-Probeläufe mit je 30 Ticks während der Entwicklung. Beide mit 28 automatischen Zügen, FakeBrain nur bei Tick 1 und 27 für die Aktionswahl, null Kollisionen. Nach Ergänzung der Ergebnisprotokollierung für Modell-Intents beide Abläufe mit dem finalen Code und virtueller Uhr wiederholt. Ergebnisse der Wiederholung unten. Gezählt sind eindeutige 1-m-Zellen der ausgeführten Wegsegmente.
+- Creek Village mit Repo-city.json. Start (24.25, 2.25), 84 Zellen, 22 Ankünfte, 0 Abbrüche.
+- Synthetische flache Testkarte ohne Blocker, Bounds ±99 m. Start (−0.25, 0.25), 102 Zellen, 29 Ankünfte, 0 Abbrüche. Das lokale Originalpaket Map_200x200 war nicht verfügbar.
+- Reproduktion der Wiederholung in `tests/test_autonomy.py`: `LoopTests().simulate(30, actions=[{"aktion":"warten","dauer_s":0.25},{"intent":"explore"}], flags=["--intents"])`. Anfangsneugier 1.0. Für andere Karten BM_WORLD_DIR vor Prozessstart setzen.
+- Kommando „komm zu mir“ im Blender-Test. „warte 5 Sekunden“, „stop“, Chat-Priorität, Pause und Wandumweg in der Hauptschleife mit virtueller Uhr getestet.
+- **Noch abnehmen:** echte Creek-Szene und eigenes Map_200x200-Paket in der macOS-App, Hot-Reload in der App, Blickvorschau am Modell und `--intents` mit echtem llama-server. Kein App-Bundle gebaut.
+
+### Referenz für A–H
 
 **Beispiel für fertig:** Figur steht auf freier Karte. Neugier hoch. Kein Chat. Figur wählt selbst eine unbesuchte Stelle, läuft um eine Wand und meldet das echte Ergebnis im Tick-Log. Kommt „warte 5 Sekunden“, gewinnt das Kommando. Danach neu entscheiden. Kein altes Ziel nachholen.
 
@@ -77,15 +96,15 @@ explore = v["neugier"] - 0.02 * weg_m
 Im Repo-Stamm ausführen. Erster Befehl für A/B und nach C. Zweiter Befehl mit verfügbarer Blender-Installation. Direkte Blender-Aufrufe immer mit `--python-exit-code 1`.
 
 ```bash
-python3 -m unittest tests.test_autonomy tests.test_pure tests.test_brain tests.test_mind tests.test_live_pure tests.test_nav tests.test_nav_grid tests.test_context
+python3 -m unittest tests.test_autonomy tests.test_pino tests.test_pure tests.test_brain tests.test_mind tests.test_live_pure tests.test_nav tests.test_nav_grid tests.test_context
 python3 -m unittest tests.test_live_blender
 ```
 
 - Auf Creek Village und Map_200x200 je einen Lauf mit 30 abgeschlossenen Ticks prüfen. Karte, Startposition, Zahl neuer Besuchszellen, Ankünfte, Abbrüche und Modellentscheidungen festhalten. Zusätzlich „komm zu mir“, „warte 5 Sekunden“, „stop“ einzeln prüfen. Log muss zum tatsächlichen Weg passen.
 - Fehlt Blender oder eine Karte, markiere genau diesen Test als **nicht ausgeführt** und schreibe den Grund dazu. Keine alten Testzahlen übernehmen.
-- Status erst nach Durchführung ändern: A offen · B offen · C offen. Pro Etappe Commit, Testbefehl, Ergebnis und offene Fehler eintragen.
+- Ergebnis und noch fehlende Abnahmen stehen oben.
 
-### D–H | Folgeaufträge nach C, getrennt umsetzen
+### D–H | Umgesetzte Erweiterungen
 
 **D · Erinnerungen und Fakten.** `agent/mind.py::add_memory` um optionale Felder `tags` (Liste) und `source_tick` (Zahl oder null) erweitern. Alte Einträge ohne Felder lesbar halten. Für echte Ankunft Tags `["ort","ankunft"]`, für Abbruch `["ort","blockade"]`. Pro abgeschlossenem Ziel genau ein Ereignis aus dem Ergebnis von C. Zwischenpunkte nicht als Ankunft speichern. Bei „Wo warst du?“ die letzten zwei bestätigten Ankünfte nach absteigender Eintrags-ID liefern. Keine Treffer → „Keine bestätigte Ankunft gespeichert.“ Modelltext allein gilt nie als Beleg. Test: Abbruch nach früherer Ankunft darf die Antwort nicht verfälschen.
 
@@ -99,7 +118,7 @@ python3 -m unittest tests.test_live_blender
 
 **Weiterhin offen:** Eigene Stimmungsachsen, echte Fuß-IK, dynamische Hindernisse und ein separater Socket-Dienst brauchen eigene Spezifikationen. Keine davon ist Voraussetzung für A–H.
 
-## Stand v6.10 (24.12.2026) — Navigation + Chat-Kommandos (Etappen 1–3 umgesetzt)
+## Archiv | Stand v6.10 (24.12.2026) — Navigation + Chat-Kommandos (Etappen 1–3 umgesetzt)
 - Neu: `agent/navgrid.py` (0,5-m-Raster + A*, Ecken-Regel, nearest), `agent/kommando.py` (Parser: kommen/folgen/warten/stop/wo/gehen_zu + Objektsuche), `worlddata.nav_grid()` + `OBJECTS` aus `objekte.json` (Geometrie, keine Aufgaben), `act.py`-Aktion `geh_zu` (+ `zu_beobachter` delegiert), Aufgaben-Slot + Statuszeilen (`von: system`) in `live.py`, `task_line` im Zustand, `world/build_objekte.py`, `objekte.json` im Kartenpaket + Repo (Creek 4753 Objekte).
 - Prioritäten im Tick: offene Chatfrage (LLM) > Kommando-Aufgabe (Code, `quelle: kommando`) > Plan-Queue > Autopilot > LLM. Befehle kosten **keinen** Modellaufruf; Statuszeilen schreibt der Code („→ Ich komme zu dir (6.0 m).“ → „✓ Bei dir angekommen.“).
 - Tests: 96 pure (inkl. `test_nav_grid.py` A*/Parser/Objekte) + 8 Live-Blender (neuer `test_command_kommen_via_parser`) OK; Flat-Map-Probe: „komm zu mir“ → 2 Schritte (7,2 m), exakt beim Beobachter, dann normaler LLM-Betrieb.
