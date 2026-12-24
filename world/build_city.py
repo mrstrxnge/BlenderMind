@@ -102,17 +102,31 @@ def deselect_all():
 
 
 def export_usdz(path, objects):
+    """Exportiert die Objekte als USDZ, Y-up für SceneKit: Inhalt dafür um -90° um X kippen
+    (Blender-USD-Exporter mit Default-Achsen ließ die Welt Z-up = in SceneKit 90° gekippt)."""
     deselect_all()
-    for o in objects:
+    objs = list(objects)
+    roots = [o for o in objs if o.parent is None or o.parent not in objs]
+    exp = bpy.data.objects.new("exp_root", None)
+    bpy.context.scene.collection.objects.link(exp)
+    saved = [(o, o.parent) for o in roots]
+    for o in roots:
+        o.parent = exp
+    exp.rotation_euler = (math.radians(-90.0), 0.0, 0.0)
+    bpy.context.view_layer.update()
+    sel = objs + [exp]
+    for o in sel:
         try:
             o.select_set(True)
         except Exception:  # noqa: BLE001
             pass
-    default_before = bpy.context.view_layer.objects.active
-    bpy.context.view_layer.objects.active = objects[0] if objects else default_before
+    bpy.context.view_layer.objects.active = sel[0]
     res = bpy.ops.wm.usd_export(
         filepath=path, export_materials=True, export_animation=False, export_normals=True,
         selected_objects_only=True, triangulate_meshes=True)
+    for o, p in saved:
+        o.parent = p
+    bpy.data.objects.remove(exp, do_unlink=True)
     deselect_all()
     print("USDZ", os.path.basename(path), res, os.path.getsize(path))
 
