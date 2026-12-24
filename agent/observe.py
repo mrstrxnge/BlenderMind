@@ -23,7 +23,7 @@ def _fmt_dist(v):
 def build_life_state_text(state, world, tick, self_lines, boredom_line, memory_lines, chat_lines,
                           last_result, recent, notebook, hint="", observer_line="",
                           handoff_lines=None, remarkable_lines=None, chat_history_lines=None,
-                          needs_line="", offers_line="", skills_line="", delta_line=""):
+                          needs_line="", offers_line="", skills_line="", delta_line="", task_line=""):
     """Zustandstext im Lebensmodus (v3): Selbst → Handoff/Remarkable → Lage → Erinnerungen → Chat → Aktion."""
     rays = G.five_rays(state.x, state.y, state.yaw, W.all_colliders(world), W.MAX_DIST)
     lines = [f"Du lebst in {W.NAME}. Niemand gibt dir Aufgaben — du entscheidest, was du tust. Du siehst dein Kamerabild."]
@@ -42,6 +42,8 @@ def build_life_state_text(state, world, tick, self_lines, boredom_line, memory_l
         lines.append(f"Achtung: vorne Hindernis in {rays['geradeaus']:.1f} m — nicht geradeaus weitergehen.")
     if observer_line:
         lines.append(observer_line)
+    if task_line:
+        lines.append(task_line)
     if boredom_line:
         lines.append(boredom_line)
     if needs_line:

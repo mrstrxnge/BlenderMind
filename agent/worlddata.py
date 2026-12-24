@@ -16,6 +16,28 @@ _CITY_PATH = os.path.join(_WORLD_DIR, "city.json")
 with open(_CITY_PATH, encoding="utf-8") as _f:
     CITY = json.load(_f)
 
+# Kartenobjekte (Name, Position, Radius, Höhe) für "geh zu <Name>" — reine Geometrie, keine Aufgaben
+_OBJ_PATH = os.path.join(_WORLD_DIR, "objekte.json")
+try:
+    with open(_OBJ_PATH, encoding="utf-8") as _f:
+        OBJECTS = json.load(_f)
+except Exception:  # noqa: BLE001
+    OBJECTS = []
+
+_NAV = None
+
+
+def nav_grid():
+    """Navigationsraster (0,5 m, gecacht) aus Bounds + Blockern + Höhenkarte."""
+    global _NAV
+    if _NAV is None:
+        from . import geometry as G
+        from . import navgrid as NG
+        cols = all_colliders()
+        _NAV = NG.build_grid(BOUNDS, cols, in_bounds, G.circle_blocked, CHAR_RADIUS + 0.02,
+                             height_at_fn=height_at if _HEIGHTMAP else None, step=0.5)
+    return _NAV
+
 NAME = CITY.get("name", "Creek Village")
 BOUNDS = tuple(CITY.get("bounds") or (-10.0, 10.0, -10.0, 10.0))
 GROUND_Z = float(CITY.get("ground_z", 0.0))

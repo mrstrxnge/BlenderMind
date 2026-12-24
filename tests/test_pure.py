@@ -150,7 +150,11 @@ class WeltTests(unittest.TestCase):
             self.assertTrue(G.circle_blocked(x, y, W.CHAR_RADIUS, cols))
 
     def test_no_object_lists_left(self):
-        for gone in ("OBJECTS", "OBJECT_NAMES", "SIGHT_OBJECTS", "BALL_NAMES", "DISPLAY_NAMES", "target_points",
+        # OBJECTS gibt es wieder — aber nur als Geometrie-Liste (Name/Ort/Radius/Höhe) für "geh zu <Name>",
+        # keine Aufgaben/Ziele/Bälle.
+        self.assertTrue(isinstance(getattr(W, "OBJECTS", None), list))
+        self.assertTrue(hasattr(W, "nav_grid"))
+        for gone in ("OBJECT_NAMES", "SIGHT_OBJECTS", "BALL_NAMES", "DISPLAY_NAMES", "target_points",
                      "find_path", "visible_objects"):
             self.assertFalse(hasattr(W, gone), gone)
         self.assertFalse(hasattr(O, "visible_objects"))

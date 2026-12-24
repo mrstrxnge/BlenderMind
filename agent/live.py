@@ -26,6 +26,7 @@ if ROOT not in sys.path:
 
 from agent import act as A        # noqa: E402
 from agent import brain as B      # noqa: E402
+from agent import kommando as KM   # noqa: E402
 from agent import contextmem as CM  # noqa: E402
 from agent import livecore as LC  # noqa: E402
 from agent import log as L        # noqa: E402
@@ -303,6 +304,7 @@ def main(argv):
         needs = P.Needs(mind.needs_data())
         skills = mind.skills_data()
         plan_queue = []
+        task = None          # Kommando-Aufgabe vom Beobachter (kommen/folgen/warten/geh_zu)
         still = 0
         last_akt = ""
         last_new_objs = 0
@@ -329,6 +331,111 @@ def main(argv):
                 "pause": paused, "ts": round(now, 2),
             })
 
+        # --- Kommando-Helfer: Statuszeilen, Kommando → Aufgabe, Aufgabe → nächster Schritt ----------
+        def _status(text):
+            mind.add_chat("system", text)
+            evt({"evt": "kommando_status", "text": text})
+
+        def _finish_task(msg):
+            nonlocal task
+            task = None
+            if msg:
+                _status(msg)
+
+        def _cmd_handle(cmd, now):
+            nonlocal task
+            typ = cmd.get("typ")
+            if typ == "stop":
+                if task is None:
+                    _status("⏹ Nichts zu stoppen.")
+                else:
+                    task = None
+                    _status("⏹ Gestoppt.")
+                return
+            if typ == "wo":
+                mind.add_chat("wesen", f"Ich stehe gerade bei x={state.x:.1f}, y={state.y:.1f}.")
+                return
+            plan_queue.clear()
+            if typ in ("kommen", "folgen"):
+                if obs is None:
+                    _status("✗ Ich sehe dich gerade nicht.")
+                    return
+                d = math.hypot(obs["x"] - state.x, obs["y"] - state.y)
+                if typ == "kommen":
+                    if d <= 1.3:
+                        task = None
+                        _status(f"✓ Ich bin schon bei dir ({d:.1f} m).")
+                        return
+                    task = {"typ": "kommen", "label": "Beobachter", "tol": 1.2, "start": now,
+                            "versuche": 0, "max_s": 180.0}
+                    _status(f"→ Ich komme zu dir ({d:.1f} m).")
+                else:
+                    task = {"typ": "folgen", "label": "Beobachter", "tol": 1.6, "start": now,
+                            "versuche": 0, "max_s": 600.0}
+                    _status("→ Ich folge dir.")
+                return
+            if typ == "warten":
+                dauer = min(120.0, max(2.0, float(cmd.get("dauer_s") or 15.0)))
+                task = {"typ": "warten", "label": "warten", "bis": now + dauer, "start": now, "versuche": 0}
+                _status(f"→ Ich warte hier ({int(round(dauer))} s).")
+                return
+            if typ == "gehen_zu":
+                obj = KM.resolve_object(cmd.get("name", ""), state.x, state.y)
+                if obj is None:
+                    _status(f"✗ Ich kenne hier nichts namens „{cmd.get('name', '')}“.")
+                    return
+                nav = W.nav_grid()
+                npt = nav.nearest(float(obj["x"]), float(obj["y"]), 8.0)
+                if npt is None:
+                    _status(f"✗ Bei „{obj['name']}“ ist kein Platz zum Stehen.")
+                    return
+                task = {"typ": "geh_zu", "label": str(obj["name"]), "ziel": npt, "tol": 1.0,
+                        "start": now, "versuche": 0, "max_s": 180.0}
+                _status(f"→ Ich gehe zu „{obj['name']}“.")
+
+        def _task_item(now):
+            nonlocal task
+            t = task
+            if t is None:
+                return None
+            base = {"warnings": [], "raw": "", "latency_s": 0.0, "prompt_tokens": 0, "out_tokens": 0,
+                    "tok_per_s": 0.0, "state_text": "", "source": "kommando"}
+            if t["typ"] == "warten":
+                if now >= t["bis"]:
+                    _finish_task("✓ Fertig gewartet.")
+                    return None
+                a = {"denken": "(Kommando: warten)", "sagen": "", "aktion": "warten", "richtung_grad": 0,
+                     "dauer_s": round(min(3.0, max(0.5, t["bis"] - now)), 2), "motiv": "warten",
+                     "plan": [], "notiz": "", "merk": ""}
+                return dict(base, action=a)
+            if t.get("max_s") and now - t["start"] > t["max_s"]:
+                label = t["label"]
+                _finish_task(f"✗ {label}: Zeit abgelaufen — ich gebe auf.")
+                return None
+            if t["typ"] in ("kommen", "folgen"):
+                if obs is None:
+                    _finish_task("✗ Ich sehe dich gerade nicht mehr.")
+                    return None
+                zx, zy = obs["x"], obs["y"]
+                d = math.hypot(zx - state.x, zy - state.y)
+                if t["typ"] == "kommen" and d <= t["tol"]:
+                    _finish_task("✓ Bei dir angekommen.")
+                    return None
+                if t["typ"] == "folgen" and d <= t["tol"]:
+                    a = {"denken": "(Kommando: ich bin direkt bei dir)", "sagen": "", "aktion": "warten",
+                         "richtung_grad": 0, "dauer_s": 1.0, "motiv": "folgen", "plan": [], "notiz": "", "merk": ""}
+                    return dict(base, action=a)
+            else:
+                zx, zy = t["ziel"]
+                if math.hypot(zx - state.x, zy - state.y) <= t["tol"]:
+                    label = t["label"]
+                    _finish_task(f"✓ Bei „{label}“ angekommen.")
+                    return None
+            a = {"denken": f"(Kommando: unterwegs zu {t['label']})", "sagen": "", "aktion": "geh_zu",
+                 "richtung_grad": 0, "dauer_s": 3.0, "motiv": t["label"], "plan": [], "notiz": "", "merk": "",
+                 "_ziel": (zx, zy), "_tol": t["tol"]}
+            return dict(base, action=a)
+
         while True:
             now = time.time()
             iters += 1
@@ -353,10 +460,24 @@ def main(argv):
                 obs_read_at = now
                 obs = read_observer(run_dir)
 
-            # --- Chat-Eingang ---
+            # --- Chat-Eingang: Kommandos (Parser) → Aufgabe, Rest → freier Chat (LLM) ---
             new_msgs = mind.read_chat_in()
             if new_msgs:
-                gate.receive(new_msgs, mind, tick)
+                free = []
+                for _raw_msg in new_msgs:
+                    _txt = str(_raw_msg).strip()[:500]
+                    if not _txt:
+                        continue
+                    _cmd = KM.parse_command(_txt)
+                    if _cmd is not None:
+                        mind.add_chat("beobachter", _txt)
+                        mind.add_memory("gespraech", "Beobachter: " + _txt, tick)
+                        evt({"evt": "kommando", "typ": _cmd.get("typ"), "name": _cmd.get("name")})
+                        _cmd_handle(_cmd, now)
+                    else:
+                        free.append(_txt)
+                if free:
+                    gate.receive(free, mind, tick)
                 boredom = M.update_boredom(boredom, chat=len(new_msgs))
                 needs.step(0.0, chat=len(new_msgs))
                 evt({"evt": "chat_in", "n": len(new_msgs)})
@@ -401,6 +522,16 @@ def main(argv):
                     action["_obs"] = obs
                 res = playback.start(action, now)
                 msg = res["message"]
+                # Kommando-Aufgabe: Ankunft/Blockade auswerten (Statuszeile im Chat schreibt der Code)
+                if item.get("source") == "kommando" and task is not None:
+                    if res.get("arrived") and task["typ"] in ("geh_zu", "kommen"):
+                        _label = task["label"]
+                        _finish_task(f"✓ Bei „{_label}“ angekommen." if task["typ"] == "geh_zu" else "✓ Bei dir angekommen.")
+                    elif res.get("blocked") or res.get("stuck"):
+                        task["versuche"] += 1
+                        if task["versuche"] >= 3:
+                            _label = task["label"]
+                            _finish_task(f"✗ {_label}: kein Weg — ich bleibe stehen.")
                 new_cells = world.visited_cells - prev_cells
                 new_cell = bool(new_cells)
                 current_action = akt
@@ -445,7 +576,7 @@ def main(argv):
                          "neue_zelle": new_cell, "chat_antwort": chat_antwort,
                          "merk": action["merk"] or None, "llm_fehler": llm_fehler,
                          "quelle": item.get("source", "modell"), "beduerfnisse": needs.to_dict(),
-                         "stufe": item.get("stufe", "skip" if item.get("source") in ("queue", "autopilot") else "quality")}
+                         "stufe": item.get("stufe", "skip" if item.get("source") in ("queue", "autopilot", "kommando") else "quality")}
                 logger.log_tick(entry)
                 save_world_now()
                 evt({"evt": "tick", "tick": tick, "aktion": akt, "render_ms": round(render_ms_last, 1),
@@ -526,22 +657,26 @@ def main(argv):
                     else:
                         server_dead_logged = False
                 if due and not pending_stop:
-                    # --- Pino: Plan-Warteschlange zuerst, sonst Autopilot (nichts Neues → kein Modell) ---
+                    # Prio: offene Chatfrage (→ LLM) > Kommando-Aufgabe (Code) > Plan-Warteschlange > Autopilot > LLM
                     auto_item = None
-                    if plan_queue:
-                        mv = plan_queue.pop(0)
-                        auto_item = {"action": dict(mv, denken="", sagen="", notiz="", merk="", plan=[]),
-                                     "warnings": [], "raw": "", "latency_s": 0.0, "prompt_tokens": 0,
-                                     "out_tokens": 0, "tok_per_s": 0.0, "state_text": "", "source": "queue"}
-                    elif (not args.no_autopilot
-                          and P.autopilot_ok(last_akt, last_new_objs, last_new_cell,
-                                             bool(gate.pending) or bool(gate.force), boredom, still)):
-                        still += 1
-                        wait_act, _w = B.validate_action({"aktion": "warten", "dauer_s": 3.0,
-                                                          "denken": "(Autopilot: nichts Neues — ich ruhe weiter.)"})
-                        auto_item = {"action": wait_act, "warnings": [], "raw": "", "latency_s": 0.0,
-                                     "prompt_tokens": 0, "out_tokens": 0, "tok_per_s": 0.0,
-                                     "state_text": "", "source": "autopilot"}
+                    chat_open = bool(gate.pending) or bool(gate.force)
+                    if not chat_open:
+                        if task is not None:
+                            auto_item = _task_item(now)
+                        if auto_item is None and task is None and plan_queue:
+                            mv = plan_queue.pop(0)
+                            auto_item = {"action": dict(mv, denken="", sagen="", notiz="", merk="", plan=[]),
+                                         "warnings": [], "raw": "", "latency_s": 0.0, "prompt_tokens": 0,
+                                         "out_tokens": 0, "tok_per_s": 0.0, "state_text": "", "source": "queue"}
+                        if (auto_item is None and task is None and not args.no_autopilot
+                                and P.autopilot_ok(last_akt, last_new_objs, last_new_cell,
+                                                   chat_open, boredom, still)):
+                            still += 1
+                            wait_act, _w = B.validate_action({"aktion": "warten", "dauer_s": 3.0,
+                                                              "denken": "(Autopilot: nichts Neues — ich ruhe weiter.)"})
+                            auto_item = {"action": wait_act, "warnings": [], "raw": "", "latency_s": 0.0,
+                                         "prompt_tokens": 0, "out_tokens": 0, "tok_per_s": 0.0,
+                                         "state_text": "", "source": "autopilot"}
                     if auto_item is not None:
                         result_q.put(auto_item)
                         last_tick_start = now
@@ -589,12 +724,14 @@ def main(argv):
                                            and last_akt in ("warten", "gehen", "drehen")) else "quality"
                         # ADAPT: Herzschlag an Müdigkeit/Neugier anpassen
                         heartbeat = P.heartbeat_factor(needs)
+                        task_line = (f"Auftrag (vom Beobachter): {task['label']} — du bist unterwegs."
+                                     if task else "")
                         state_text = O.build_life_state_text(
                             state, world, tick_no, self_lines, M.boredom_text(boredom),
                             mem_lines, gate.state_lines(), last_result, recent, notebook, hint,
                             observer_line(state, obs), handoff_lines, remarkable_lines, chat_hist,
                             needs_line=P.needs_text(needs), offers_line=P.offers_line(needs, world),
-                            skills_line=P.skills_line(skills), delta_line=delta_line)
+                            skills_line=P.skills_line(skills), delta_line=delta_line, task_line=task_line)
                         last_tick_start = now
                         inflight = True
                         evt({"evt": "klassifiziert", "tick": tick_no, "stufe": stufe, "rut": rut["rut"], "heartbeat": heartbeat})

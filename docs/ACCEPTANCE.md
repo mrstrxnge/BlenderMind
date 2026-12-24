@@ -124,3 +124,7 @@ Bundle: `dist/BlenderMind-35-4b.dmg` (3,4 GB), installiert unter `/Applications/
 ## v6.9 — „Komm zu mir" (zu_beobachter, 24.12.2026)
 - Ursache: keine Navigation zum Beobachter möglich (nur relative Züge). Neu: Aktion `zu_beobachter` (≤3 s, ~3,6 m, stoppt 1,2 m vor ihm, dreht sich selbst) + Relativwinkel/Hinweis in der Beobachter-Zeile + ChatGate-/Prompt-Hinweis + Angebot + plan-Strings.
 - Tests: 89 pure OK. Echter 4B-Lauf: 2 Züge → angekommen (1,2 m), Antwort inhaltlich.
+
+## v6.10 — Navigation + Chat-Kommandos (24.12.2026)
+- A*-Navigationsraster 0,5 m (`navgrid.py`), `geh_zu` in `act.py`, deterministischer Chat-Parser (`kommando.py`), ein Aufgaben-Slot in `live.py`, Statuszeilen im Chat (system), `objekte.json` für „geh zu <Name>“.
+- Tests: 96 pure OK · 8 Live-Blender OK (inkl. „komm zu mir“-Kommando). Flat-Map-Probe: 6 m in 2 Schritten angekommen, keine LLM-Aufrufe für den Befehl.

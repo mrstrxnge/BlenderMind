@@ -158,6 +158,30 @@ class LiveBlenderTests(unittest.TestCase):
         self.assertIn(logs[0]["stufe"], ("quality", "fast"))
         self.assertEqual(set(logs[0]["beduerfnisse"]), {"muedigkeit", "neugier", "gesellschaft", "ruhe"})
 
+    def test_command_kommen_via_parser(self):
+        """Chat-Befehl 'komm zu mir': Parser → Aufgabe → A*-Weg → Statuszeilen im Chat (ohne LLM)."""
+        run_dir = os.path.join(self.tmp, "run_cmd")
+        os.makedirs(run_dir, exist_ok=True)
+        os.makedirs(self.mind_dir, exist_ok=True)
+        obs = {"x": SPAWN[0], "y": SPAWN[1] + 6.0, "yaw": 0.0, "t": time.time()}
+        with open(os.path.join(run_dir, "observer.json"), "w", encoding="utf-8") as f:
+            json.dump(obs, f)
+        with open(os.path.join(self.mind_dir, "chat_in.jsonl"), "w", encoding="utf-8") as f:
+            f.write(json.dumps({"text": "komm bitte zu mir", "t": "2026-12-24T22:00:00Z"}) + "\n")
+        p = run_live(self.mind_dir, run_dir, self.fake_path, ["--test-ticks", "4"])
+        self.assertEqual(p.returncode, 0, p.stdout[-1500:] + p.stderr[-1500:])
+        logs = read_lines(os.path.join(run_dir, "log.jsonl"))
+        self.assertEqual(logs[0]["quelle"], "kommando")
+        self.assertEqual(logs[0]["action"]["aktion"], "geh_zu")
+        chats = read_lines(os.path.join(self.mind_dir, "chat.jsonl"))
+        texts = [c["text"] for c in chats]
+        self.assertTrue(any("→ Ich komme zu dir" in t for t in texts), texts)
+        self.assertTrue(any(t.startswith("✓") and "angekommen" in t for t in texts), texts)
+        # Figur ist beim Beobachter angekommen (≤ 1,5 m)
+        wj = read_json(os.path.join(self.mind_dir, "world.json"))
+        d = ((wj["x"] - obs["x"]) ** 2 + (wj["y"] - obs["y"]) ** 2) ** 0.5
+        self.assertLessEqual(d, 1.5)
+
     def test_restart_continues(self):
         run1 = os.path.join(self.tmp, "run1")
         p1 = run_live(self.mind_dir, run1, self.fake_path, ["--test-ticks", "4"])
@@ -239,7 +263,7 @@ class LiveBlenderTests(unittest.TestCase):
         p = run_live(self.mind_dir, run_dir, self.fake_path, ["--test-ticks", "1"])
         self.assertEqual(p.returncode, 0, p.stdout[-800:])
         logs = read_lines(os.path.join(run_dir, "log.jsonl"))
-        self.assertIn("Beobachter (zweiter Charakter, orange): 1.5 m vor dir.", logs[0]["state_text"])
+        self.assertIn("Beobachter (zweiter Charakter, orange): 1.5 m vor dir", logs[0]["state_text"])
         self.assertNotIn("Traceback", (p.stdout or "") + (p.stderr or ""))
 
     def test_pino_queue_and_autopilot(self):

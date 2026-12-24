@@ -3,6 +3,12 @@
 Alle Angaben waren beim Schreiben wahr; vor dem Handeln Git-Status/Dateien prüfen.
 
 
+## Stand v6.10 (24.12.2026) — Navigation + Chat-Kommandos (Etappen 1–3 umgesetzt)
+- Neu: `agent/navgrid.py` (0,5-m-Raster + A*, Ecken-Regel, nearest), `agent/kommando.py` (Parser: kommen/folgen/warten/stop/wo/gehen_zu + Objektsuche), `worlddata.nav_grid()` + `OBJECTS` aus `objekte.json` (Geometrie, keine Aufgaben), `act.py`-Aktion `geh_zu` (+ `zu_beobachter` delegiert), Aufgaben-Slot + Statuszeilen (`von: system`) in `live.py`, `task_line` im Zustand, `world/build_objekte.py`, `objekte.json` im Kartenpaket + Repo (Creek 4753 Objekte).
+- Prioritäten im Tick: offene Chatfrage (LLM) > Kommando-Aufgabe (Code, `quelle: kommando`) > Plan-Queue > Autopilot > LLM. Befehle kosten **keinen** Modellaufruf; Statuszeilen schreibt der Code („→ Ich komme zu dir (6.0 m).“ → „✓ Bei dir angekommen.“).
+- Tests: 96 pure (inkl. `test_nav_grid.py` A*/Parser/Objekte) + 8 Live-Blender (neuer `test_command_kommen_via_parser`) OK; Flat-Map-Probe: „komm zu mir“ → 2 Schritte (7,2 m), exakt beim Beobachter, dann normaler LLM-Betrieb.
+- Spec: `docs/superpowers/specs/2026-12-24-navigation-chat-design.md`. Offen (später): LLM-Intent-Mini-Schema, gewichteter Autopilot, Memory-Fragen-Tagging.
+
 ## Architekturentwurf (24.12.2026) — Pino-inspirierte, weltbewusste Navigation
 **Status: Konzept / noch nicht implementiert.** Dieser Abschnitt hält die Architekturentscheidung aus dem Gespräch fest. Er ist kein Bericht über bereits vorhandene Funktionen und soll vor der Umsetzung gegen den aktuellen Code geprüft werden.
 

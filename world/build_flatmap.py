@@ -15,6 +15,7 @@ Erzeugt im Paketordner: world.blend, city.json, city.usdz, char_robot.usdz.
 import json
 import math
 import os
+import re
 import time
 
 import bpy
@@ -31,6 +32,7 @@ OUT_JSON = os.path.join(OUT_DIR, "city.json")
 OUT_CITY_USDZ = os.path.join(OUT_DIR, "city.usdz")
 OUT_ROBOT_USDZ = os.path.join(OUT_DIR, "char_robot.usdz")
 OUT_LIVE_BLEND = os.path.join(OUT_DIR, "live.blend")
+OUT_OBJEKTE = os.path.join(OUT_DIR, "objekte.json")
 
 CHAR_H, KNIGHT_H = 1.75, 1.65
 STEP = 0.5            # Physik-Raster
@@ -209,6 +211,24 @@ for b in ([X0 - 4, Y1, X1 + 4, Y1 + 6], [X0 - 4, Y0 - 6, X1 + 4, Y0], [X0 - 4, Y
     blockers.append(b)
 hmap = [[round(z, 2) if z is not None else 0.0 for z in row] for row in hz]
 log("BLOCKERS", len(blockers), "HEIGHTMAP", gw, gh)
+
+# Kartenobjekte als Geometrie-Liste (Name, x, y, Radius, Höhe) — für 'geh zu <Name>', keine Aufgaben
+_obj_items = []
+for _o in [ground] + obstacles:
+    _b = obj_box(_o)
+    if _b is None:
+        continue
+    _dx, _dy, _dz = _b[1] - _b[0], _b[3] - _b[2], _b[5] - _b[4]
+    _r = max(_dx, _dy) / 2.0
+    if max(_r, _dz) < 0.25:
+        continue
+    _nm = re.sub(r"\.\d+$", "", _o.name)
+    _obj_items.append({"name": _nm, "x": round((_b[0] + _b[1]) / 2.0, 2), "y": round((_b[2] + _b[3]) / 2.0, 2),
+                       "r": round(_r, 2), "h": round(_dz, 2)})
+_obj_items.sort(key=lambda d: (d["name"].lower(), d["x"], d["y"]))
+with open(OUT_OBJEKTE, "w", encoding="utf-8") as f:
+    json.dump(_obj_items, f, ensure_ascii=False, separators=(",", ":"))
+log("OBJEKTE", len(_obj_items), os.path.getsize(OUT_OBJEKTE), "bytes")
 
 # ---------------------------------------------------------------- 3) Figur, Beobachter, Kameras
 def import_char(path, height, kind):

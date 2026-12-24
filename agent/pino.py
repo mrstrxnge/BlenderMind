@@ -26,7 +26,7 @@ class Needs:
         dt = max(0.0, float(dt))
         v = self.v
         resting = akt == "warten"
-        walking = akt == "gehen"
+        walking = akt in ("gehen", "geh_zu", "zu_beobachter")
         # Drift (pro Sekunde)
         v["muedigkeit"] += dt * (-0.010 if resting else (0.0016 if walking else 0.0007))
         v["neugier"] += dt * 0.0009
