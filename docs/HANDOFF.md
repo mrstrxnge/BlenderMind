@@ -2,6 +2,11 @@
 
 Alle Angaben waren beim Schreiben wahr; vor dem Handeln Git-Status/Dateien prüfen.
 
+## Stand v5 (Pino-Prinzip, 24.12.2026)
+- Neu: `agent/pino.py` (Bedürfnisse Müdigkeit/Neugier/Gesellschaft/Ausdruck/Ruhe sekündlich ohne Modell, Angebot, Autopilot-Regel, Fähigkeiten), `agent/art.py` (PNG-Maler, Hobby `malen`), Schema +`motiv`/`plan` (Strings) +`malen`, Live: Plan-Warteschlange + Autopilot (`quelle` im Log: modell/queue/autopilot), `--no-autopilot`, `mind/kunst/`, `self.json`: beduerfnisse/faehigkeiten/kunst.
+- Vorbild Pino (pinos.world): 1–3 Züge pro Modellaufruf, Bedürfnisse ohne Modell, Autopilot wenn nichts Neues; Geld-Loop NICHT übernommen. Spec `docs/superpowers/specs/2026-12-24-v5-pino-design.md`.
+- Tests: 90 pure + 7 live_blender + 6 scene. Echter Lauf: 10 Ticks = 1 Modellaufruf, 9 m, latency 5,0 s.
+
 ## Ziel
 Ein kleines LLM (Qwen3.5 4B, lokal via llama-server) lebt als Figur in einer 3D-Welt, sieht per eigener Kamera (POV-Bild + Zustandstext), entscheidet selbst in Echtzeit, hat Persönlichkeit + Langzeitgedächtnis + Chat mit dem Beobachter (Second-Life-Style). Auslieferung als macOS-App + DMG (Doppelklick startet Welt/Modell/Schleife; Beenden stoppt alles). Repo: `~/Desktop/BlenderMind` (Git, letzter Commit `b67310f`).
 
@@ -48,6 +53,7 @@ App (SwiftUI + SceneKit) ─ startet/überwacht/beendet:
 - Blender-Aufrufe: immer `--python-exit-code 1`; Builds/Signaturen in `$TMPDIR` (FinderInfo-xattr sonst codesign-Fehler).
 
 ## Offene Punkte / nächste Schritte
+0. v5: App-Bundle nach Pino-Umbau neu bauen + abnehmen; `runs/v4test` von v5-Änderungen belegt (Datei-Name historisch).
 1. v4.1-Bundle-Abnahme bestätigen (Log `/tmp`/Notify) und ggf. App-Snapshot im echten Bundle prüfen (SceneKit: Lichtung + Worker).
 2. Beobachter-Figur im 3D-Fenster: `playerNode` ist noch die Kapsel (in First Person unsichtbar) — optional Ritter-Modell.
 3. Worker-Textur: Figur ist eingefärbt (flache Materialfarben), Gesicht weiß — optional bessere Farben/Textur.

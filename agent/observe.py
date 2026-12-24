@@ -56,7 +56,8 @@ def visible_objects(state, world, half_fov=HALF_FOV_DEG):
 
 def build_life_state_text(state, world, tick, self_lines, boredom_line, memory_lines, chat_lines,
                           last_result, recent, notebook, hint="", observer_line="",
-                          handoff_lines=None, remarkable_lines=None, chat_history_lines=None):
+                          handoff_lines=None, remarkable_lines=None, chat_history_lines=None,
+                          needs_line="", offers_line="", skills_line=""):
     """Zustandstext im Lebensmodus (v3): Selbst → Handoff/Remarkable → Lage → Erinnerungen → Chat → Aktion."""
     rays = G.five_rays(state.x, state.y, state.yaw, W.all_colliders(world), W.MAX_DIST)
     lines = ["Du lebst im Waldlager. Niemand gibt dir Aufgaben — du entscheidest, was du tust."]
@@ -85,6 +86,12 @@ def build_life_state_text(state, world, tick, self_lines, boredom_line, memory_l
         lines.append(observer_line)
     if boredom_line:
         lines.append(boredom_line)
+    if needs_line:
+        lines.append(needs_line)
+    if offers_line:
+        lines.append(offers_line)
+    if skills_line:
+        lines.append(skills_line)
     for m in memory_lines or []:
         lines.append(f"Erinnerung: {m}")
     lines.extend(chat_history_lines or [])

@@ -12,7 +12,7 @@ def sight_objects():
     except Exception:  # noqa: BLE001
         return ()
 SEED_SAAT = ["neugierig", "vorsichtig", "gesellig"]
-SEED_SELBSTBILD = "Ich bin ein neugieriger kleiner Roboter, der gern neue Ecken erkundet."
+SEED_SELBSTBILD = "Ich bin ein neugieriger kleiner Bewohner, der gern neue Ecken erkundet."
 LIMITS = {"mag": 6, "mag_nicht": 6, "interessen": 3, "vorhaben": 2, "eigenschaften": 5}
 BOREDOM_START = 20.0
 
@@ -21,6 +21,7 @@ def _seed():
     return {
         "eigenschaften": list(SEED_SAAT), "mag": [], "mag_nicht": [], "interessen": [],
         "vorhaben": [], "selbstbild": SEED_SELBSTBILD, "seen": [], "saat": list(SEED_SAAT),
+        "beduerfnisse": {}, "faehigkeiten": {}, "kunst": 0, "kunst_zuletzt": "",
     }
 
 
@@ -144,6 +145,13 @@ class MindStore:
                         d["selbstbild"] = loaded["selbstbild"][:200]
                     if not d["saat"]:
                         d["saat"] = list(SEED_SAAT)
+                    for k in ("beduerfnisse", "faehigkeiten"):
+                        if isinstance(loaded.get(k), dict):
+                            d[k] = loaded[k]
+                    if isinstance(loaded.get("kunst"), int):
+                        d["kunst"] = loaded["kunst"]
+                    if isinstance(loaded.get("kunst_zuletzt"), str):
+                        d["kunst_zuletzt"] = loaded["kunst_zuletzt"][:200]
                     self.self_data = d
             except Exception:  # noqa: BLE001
                 self.self_data = _seed()
@@ -202,6 +210,27 @@ class MindStore:
                     self._chat_in_offset = max(0, int(f.read().strip() or "0"))
             except Exception:  # noqa: BLE001
                 self._chat_in_offset = 0
+
+    # --- Pino-Prinzip: Bedürfnisse / Fähigkeiten / Kunst -------------------
+
+    def needs_data(self):
+        return dict(self.self_data.get("beduerfnisse") or {})
+
+    def save_needs(self, v):
+        self.self_data["beduerfnisse"] = {k: round(float(x), 3) for k, x in v.items()}
+        self.save_self()
+
+    def skills_data(self):
+        return dict(self.self_data.get("faehigkeiten") or {})
+
+    def save_skills(self, s):
+        self.self_data["faehigkeiten"] = {k: round(float(x), 3) for k, x in s.items()}
+        self.save_self()
+
+    def add_artwork(self, tick, motiv, datei):
+        self.self_data["kunst"] = int(self.self_data.get("kunst", 0)) + 1
+        self.self_data["kunst_zuletzt"] = f"{motiv} (Tick {int(tick)}, {datei})"
+        self.save_self()
 
     def save_self(self):
         _atomic_write(self.self_path, json.dumps(self.self_data, ensure_ascii=False, indent=2))

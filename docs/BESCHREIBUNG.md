@@ -59,3 +59,14 @@ Keine Aufgaben, kein Spieler-Charakter für das Wesen, kein Benchmark, kein Fine
 - **Aktionen unverändert:** `gehen, drehen, warten, gehe_nach` (Ziele: huette, zelt_1, zelt_2, feuerstelle, tisch, fass, kiste, baum_1..4, zielscheibe, fahne, fels, red_ball, blue_ball).
 - **Fixes:** USDZ Y-up (Stadt war 90° gekippt), Beobachter-Kinder werden mit ausgeblendet, FBX-Alpha 1, POV-Kamera 0,46 m vor dem Kopf.
 - **Tests:** 75 pure + 6 Blender + 6 Live-Blender grün; echter 4B-Lauf: 17,9 m, 0 Kollisionen, p50 2,46 s, Render p50 126 ms.
+
+
+## v5 — Pino-Prinzip (24.12.2026)
+
+Vorbild Pino (pinos.world, @3eyes.iii): autonome KI in 3D-Welt. Übernommen:
+- **Moves 1–3**: `aktion` + `plan` (0–2 Folgezüge als kurze Texte) → Warteschlange, Ausführung ohne Modellaufruf (`quelle: queue`).
+- **Bedürfnisse ohne Modell** (`agent/pino.py`): Müdigkeit, Neugier, Gesellschaft, Ausdruck, Ruhe (0..1, sekündlich) + „Angebot" (2–3 passende Züge zum stärksten Drang) im Zustandstext.
+- **Autopilot**: nichts Neues + letzter Zug warten/malen → weiterruhen ohne Modell (`quelle: autopilot`, max. 25 Runden).
+- **Hobby malen**: Aktion `malen` + `motiv` → abstraktes PNG in `mind/kunst/` (`agent/art.py`); Fähigkeiten malen/erkunden/navigation/reden wachsen; `self.json` hat `beduerfnisse`, `faehigkeiten`, `kunst`.
+- Nicht übernommen: Echte-Geld-Loop (Shop/Prints/Bounties), Schlaf-Charaktersheet, Bibliothek, Websites.
+Spec: `docs/superpowers/specs/2026-12-24-v5-pino-design.md`. Tests: 90 pure + 7 live_blender + 6 scene. Echter 4B-Lauf: 1 Modellaufruf für 10 Ticks (plan+autopilot), 9,0 m, `gehe_nach huette`, latency 5,0 s.

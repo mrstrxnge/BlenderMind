@@ -58,3 +58,9 @@ Bundle: `dist/BlenderMind-35-4b.dmg` (3,4 GB), installiert unter `/Applications/
 - Tests: pure 75 OK · test_blender 6 OK · test_live_blender 6 OK.
 - Echter Lauf runs/v4test (Qwen3.5 4B, 10 Ticks): 17,9 m, 0 Kollisionen, p50 2,46 s, Render p50 126 ms.
 - App: `xcodebuild BUILD SUCCEEDED`; Snapshot: Lichtung mit Hütte, Zelten, Tisch, Bäumen, Worker-Figur.
+
+## v5 — Pino-Prinzip (24.12.2026)
+
+- Neu: `agent/pino.py` (Bedürfnisse/Angebot/Autopilot/Fähigkeiten), `agent/art.py` (PNG-Maler), `tests/test_pino.py`; Schema +`motiv`/`plan` (Strings) +`malen`.
+- Tests: pure 90 OK · test_live_blender 7 OK (inkl. queue→autopilot) · test_blender 6 OK.
+- Echter 4B-Lauf (10 Ticks): Tick 1 modell gehe_nach huette + plan, T2 queue, T3 queue, T4–10 autopilot; 9,0 m, 0 Kollisionen, latency 5,02 s, Render p50 179 ms.

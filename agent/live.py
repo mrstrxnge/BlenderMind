@@ -12,6 +12,7 @@ import json
 import math
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -24,12 +25,14 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from agent import act as A        # noqa: E402
+from agent import art as ART      # noqa: E402
 from agent import brain as B      # noqa: E402
 from agent import contextmem as CM  # noqa: E402
 from agent import livecore as LC  # noqa: E402
 from agent import log as L        # noqa: E402
 from agent import mind as M       # noqa: E402
 from agent import observe as O    # noqa: E402
+from agent import pino as P       # noqa: E402
 from agent import scene as S      # noqa: E402
 from agent import worlddata as W  # noqa: E402
 
@@ -47,6 +50,7 @@ def parse_args(argv):
     p.add_argument("--min-tick-s", type=float, default=1.0)
     p.add_argument("--reflect-every", type=int, default=15)
     p.add_argument("--handoff-every", type=int, default=100)
+    p.add_argument("--no-autopilot", action="store_true", help="Autopilot/Leerlauf-Modus aus (Tests)")
     return p.parse_args(argv)
 
 
@@ -205,8 +209,8 @@ def _hint(act_hist, pos_hist, last_collided, boredom, last_msg=""):
     if hint:
         pass
     elif drei_dreh:
-        hint = ("Hinweis: Du drehst dich nur im Kreis. Nutze gehe_nach mit ziel (z. B. ziel=table, ziel=red_ball, "
-                "ziel=door) — es läuft automatisch hin, auch um Ecken. Drehen allein bringt dich nicht zum Ziel.")
+        hint = ("Hinweis: Du drehst dich nur im Kreis. Nutze gehe_nach mit ziel (z. B. ziel=huette, ziel=red_ball, "
+                "ziel=feuerstelle) — es läuft automatisch hin, auch um Ecken. Drehen allein bringt dich nicht zum Ziel.")
     elif repeat:
         hint = ("Hinweis: Du wiederholst seit 3 Ticks dieselbe Aktion ohne Erfolg. "
                 "Wechsle die Aktion oder die Richtung (z. B. drehen ±90 und umschauen).")
@@ -301,6 +305,15 @@ def main(argv):
         render_ms_last = 0.0
         current_action = ""
         last_vis = None  # sichtbare Objekte (für Debug/Logs)
+        # --- Pino-Prinzip: Bedürfnisse, Plan-Warteschlange, Autopilot ---
+        needs = P.Needs(mind.needs_data())
+        skills = mind.skills_data()
+        plan_queue = []
+        still = 0
+        last_akt = ""
+        last_new_objs = 0
+        last_new_cell = False
+        last_needs_t = time.time()
 
         evt({"evt": "start", "tick": tick, "x": round(state.x, 2), "y": round(state.y, 2), "yaw": round(state.yaw, 1),
              "boredom": boredom, "model": args.model_label})
@@ -352,6 +365,7 @@ def main(argv):
             if new_msgs:
                 gate.receive(new_msgs, mind, tick)
                 boredom = M.update_boredom(boredom, chat=len(new_msgs))
+                needs.step(0.0, chat=len(new_msgs))
                 evt({"evt": "chat_in", "n": len(new_msgs)})
 
             if pending_stop:
@@ -360,6 +374,12 @@ def main(argv):
             if paused:
                 time.sleep(0.05)
                 continue
+
+            # --- Pino: Bedürfnisse laufen sekündlich weiter (ohne Modell) ---
+            dt = min(5.0, max(0.0, now - last_needs_t))
+            if dt > 0:
+                last_needs_t = now
+                needs.step(dt)
 
             # --- Ergebnis vom Entscheidungs-Worker ---
             try:
@@ -379,12 +399,28 @@ def main(argv):
                 tick += 1
                 ticks_run += 1
                 akt = action["aktion"]
+                plan_queue.extend(action.get("plan") or [])
 
                 # Aktion ausführen (Playback läuft ab jetzt in Echtzeit)
                 prev_cells = set(world.visited_cells)
                 coords_before = (state.x, state.y, state.yaw)
                 res = playback.start(action, now)
                 msg = res["message"]
+                if akt == "malen":
+                    motiv = (action.get("motiv") or "etwas").strip() or "etwas"
+                    try:
+                        kdir = os.path.join(mind.dir, "kunst")
+                        os.makedirs(kdir, exist_ok=True)
+                        slug = re.sub(r"[^a-z0-9]+", "-", motiv.lower()).strip("-")[:24] or "bild"
+                        fn = f"tick_{tick:05d}_{slug}.png"
+                        ART.paint(os.path.join(kdir, fn), motiv=motiv, seed=tick * 7919 + int(boredom * 10),
+                                  mood=needs.v.get("ausdruck", 0.4))
+                        mind.add_artwork(tick, motiv, fn)
+                        msg = f"Gemalt: »{motiv}« → kunst/{fn}."
+                        res = dict(res)
+                        res["message"] = msg
+                    except Exception as e:  # noqa: BLE001
+                        evt({"evt": "malen_fehler", "error": str(e)[:160]})
                 new_cells = world.visited_cells - prev_cells
                 new_cell = bool(new_cells)
                 current_action = akt
@@ -401,6 +437,12 @@ def main(argv):
                 boredom = M.update_boredom(boredom, waited=(akt == "warten"), new_objects=len(new_objs),
                                            new_cell=new_cell, interacted=interacted)
                 chat_antwort = gate.answer_with(action["sagen"], tick, mind) if gate.pending else False
+                needs.step(0.0, akt=akt, new_cell=new_cell, new_objects=len(new_objs),
+                           malen=(akt == "malen"), sagte=bool(action["sagen"].strip()))
+                mind.save_needs(needs.v)
+                skills = P.practice(skills, akt=akt, new_cell=new_cell, chat=bool(chat_antwort))
+                mind.save_skills(skills)
+                last_akt, last_new_objs, last_new_cell = akt, len(new_objs), new_cell
 
                 if action["notiz"].strip():
                     notebook = action["notiz"].strip()
@@ -423,6 +465,7 @@ def main(argv):
                          "render_ms": round(render_ms_last, 1), "boredom": boredom,
                          "neue_zelle": new_cell, "neues_objekt": len(new_objs), "chat_antwort": chat_antwort,
                          "merk": action["merk"] or None, "llm_fehler": llm_fehler,
+                         "quelle": item.get("source", "modell"), "beduerfnisse": needs.to_dict(),
                          "beschreibung": W.World.describe_objects(action["denken"] + " " + action["sagen"])}
                 logger.log_tick(entry)
                 save_world_now()
@@ -504,32 +547,57 @@ def main(argv):
                     else:
                         server_dead_logged = False
                 if due:
-                    tick_no = tick + 1
-                    S.setup_world_objects(state, world)
-                    if obs:
-                        S.set_observer(obs["x"], obs["y"], obs["yaw"])
+                    # --- Pino: Plan-Warteschlange zuerst, sonst Autopilot (nichts Neues → kein Modell) ---
+                    auto_item = None
+                    if plan_queue:
+                        mv = plan_queue.pop(0)
+                        auto_item = {"action": dict(mv, denken="", sagen="", notiz="", merk="", plan=[]),
+                                     "warnings": [], "raw": "", "latency_s": 0.0, "prompt_tokens": 0,
+                                     "out_tokens": 0, "tok_per_s": 0.0, "state_text": "", "source": "queue"}
+                    elif (not args.no_autopilot
+                          and P.autopilot_ok(last_akt, last_new_objs, last_new_cell,
+                                             bool(gate.pending) or bool(gate.force), boredom, still)):
+                        still += 1
+                        wait_act, _w = B.validate_action({"aktion": "warten", "dauer_s": 3.0,
+                                                          "denken": "(Autopilot: nichts Neues — ich ruhe weiter.)"})
+                        auto_item = {"action": wait_act, "warnings": [], "raw": "", "latency_s": 0.0,
+                                     "prompt_tokens": 0, "out_tokens": 0, "tok_per_s": 0.0,
+                                     "state_text": "", "source": "autopilot"}
+                    if auto_item is not None:
+                        result_q.put(auto_item)
+                        last_tick_start = now
+                        inflight = True
+                        evt({"evt": auto_item["source"], "tick": tick + 1})
                     else:
-                        S.set_observer(None)
-                    S.use_char_camera()
-                    frame = logger.frame_path(tick_no)
-                    t0 = time.time()
-                    O.render_pov(frame)
-                    render_ms_last = (time.time() - t0) * 1000.0
-                    logger.copy_current(frame)
-                    kw = mind.keywords(" ".join(gate.pending)) if gate.pending else []
-                    kw += mind.keywords(notebook)
-                    for n in last_vis or []:
-                        kw += mind.keywords(W.DISPLAY_NAMES.get(n, ""))
-                    kw = kw or None
-                    state_text = O.build_life_state_text(
-                        state, world, tick_no, mind.format_self_lines(), M.boredom_text(boredom),
-                        mind.memory_lines(tick_no, kw=kw, k=2), gate.state_lines(), last_result, recent, notebook,
-                        _hint(act_hist, pos_hist, last_collided, boredom, last_result.get("message", "")),
-                        observer_line(state, obs), cm.handoff_lines(),
-                        cm.remarkable_lines(kw=kw, limit=4), cm.chat_history_lines(4))
-                    last_tick_start = now
-                    inflight = True
-                    threading.Thread(target=_decide_worker, args=(brain, frame, state_text, result_q), daemon=True).start()
+                        still = 0
+                        tick_no = tick + 1
+                        S.setup_world_objects(state, world)
+                        if obs:
+                            S.set_observer(obs["x"], obs["y"], obs["yaw"])
+                        else:
+                            S.set_observer(None)
+                        S.use_char_camera()
+                        frame = logger.frame_path(tick_no)
+                        t0 = time.time()
+                        O.render_pov(frame)
+                        render_ms_last = (time.time() - t0) * 1000.0
+                        logger.copy_current(frame)
+                        kw = mind.keywords(" ".join(gate.pending)) if gate.pending else []
+                        kw += mind.keywords(notebook)
+                        for n in last_vis or []:
+                            kw += mind.keywords(W.DISPLAY_NAMES.get(n, ""))
+                        kw = kw or None
+                        state_text = O.build_life_state_text(
+                            state, world, tick_no, mind.format_self_lines(), M.boredom_text(boredom),
+                            mind.memory_lines(tick_no, kw=kw, k=2), gate.state_lines(), last_result, recent, notebook,
+                            _hint(act_hist, pos_hist, last_collided, boredom, last_result.get("message", "")),
+                            observer_line(state, obs), cm.handoff_lines(),
+                            cm.remarkable_lines(kw=kw, limit=4), cm.chat_history_lines(4),
+                            needs_line=P.needs_text(needs), offers_line=P.offers_line(needs, world),
+                            skills_line=P.skills_line(skills))
+                        last_tick_start = now
+                        inflight = True
+                        threading.Thread(target=_decide_worker, args=(brain, frame, state_text, result_q), daemon=True).start()
 
             # --- Anzeige/Live-Zustand ---
             if now - last_live_write >= 0.1:

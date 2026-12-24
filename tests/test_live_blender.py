@@ -19,9 +19,9 @@ with open(os.path.join(ROOT, "world", "city.json"), encoding="utf-8") as _f:
 SPAWN = CITY["spawn"]
 
 
-def act(aktion, richtung=0, dauer=1.0, ziel=None, sagen="", denken="Test", notiz="", merk=""):
+def act(aktion, richtung=0, dauer=1.0, ziel=None, sagen="", denken="Test", notiz="", merk="", motiv="", plan=None):
     return {"denken": denken, "sagen": sagen, "aktion": aktion, "richtung_grad": richtung, "dauer_s": dauer,
-            "ziel": ziel, "notiz": notiz, "merk": merk}
+            "ziel": ziel, "motiv": motiv, "plan": plan or [], "notiz": notiz, "merk": merk}
 
 
 FAKE = {
@@ -47,10 +47,13 @@ FAKE = {
 }
 
 
-def run_live(mind_dir, run_dir, fake_path, extra=None, timeout=120):
+def run_live(mind_dir, run_dir, fake_path, extra=None, timeout=120, autopilot=False):
+    extra = list(extra or [])
+    if not autopilot:
+        extra.append("--no-autopilot")
     cmd = [BLENDER, "-b", "--python-exit-code", "1", WORLD, "-P", LIVE, "--",
            "--mind-dir", mind_dir, "--run-dir", run_dir, "--fake-brain", fake_path,
-           "--min-tick-s", "0.05"] + (extra or [])
+           "--min-tick-s", "0.05"] + extra
     return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
 
 
@@ -223,6 +226,28 @@ class LiveBlenderTests(unittest.TestCase):
         logs = read_lines(os.path.join(run_dir, "log.jsonl"))
         self.assertIn("Beobachter (zweiter Charakter, orange): 1.5 m vor dir.", logs[0]["state_text"])
         self.assertNotIn("Traceback", (p.stdout or "") + (p.stderr or ""))
+
+    def test_pino_queue_and_autopilot(self):
+        """Plan-Zug kommt ohne Modellaufruf dran; danach ruht der Autopilot (kein Modell)."""
+        fake = os.path.join(self.tmp, "fake_pino.json")
+        blob = {"actions": [
+            act("warten", 0, 0.5, sagen="", denken="Ich ruh mich kurz aus.",
+                plan=[{"aktion": "warten", "richtung_grad": 0, "dauer_s": 0.5, "ziel": None, "motiv": ""}]),
+        ]}
+        with open(fake, "w", encoding="utf-8") as f:
+            json.dump(blob, f)
+        run_dir = os.path.join(self.tmp, "run_pino")
+        p = run_live(self.mind_dir, run_dir, fake, ["--test-ticks", "4"], autopilot=True)
+        self.assertEqual(p.returncode, 0, p.stdout[-1500:] + p.stderr[-1500:])
+        logs = read_lines(os.path.join(run_dir, "log.jsonl"))
+        self.assertEqual([l["action"]["aktion"] for l in logs], ["warten", "warten", "warten", "warten"])
+        self.assertEqual([l["quelle"] for l in logs], ["modell", "queue", "autopilot", "autopilot"])
+        self.assertIn("beduerfnisse", logs[0])
+        self.assertEqual(set(logs[0]["beduerfnisse"]), {"muedigkeit", "neugier", "gesellschaft", "ausdruck", "ruhe"})
+        st = logs[0]["state_text"]
+        self.assertIn("Bedürfnisse: ", st)
+        self.assertIn("stärkster Drang:", st)
+        self.assertIn("Angebot: ", st)
 
     def test_stop_saves_state(self):
         run_dir = os.path.join(self.tmp, "run_stop")
