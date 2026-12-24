@@ -7,7 +7,7 @@ import urllib.request
 
 from . import worlddata as W
 
-ALLOWED_ACTIONS = ("gehen", "drehen", "warten")
+ALLOWED_ACTIONS = ("gehen", "drehen", "warten", "zu_beobachter")
 
 MOVE_SCHEMA = {
     "type": "object",
@@ -55,13 +55,14 @@ REFLECTION_SCHEMA = {
 
 LIFE_SYSTEM_PROMPT = """Du bist ein neugieriger kleiner Bewohner in einem Dorf am Bach (Creek Village). Niemand gibt dir Aufgaben — du entscheidest selbst. Du siehst nur dein Kamerabild (POV, Augenhöhe 1,6 m) und die Zahlen im Zustandstext. Es gibt keine Objektliste und keine festen Ziele: was du siehst, erkennst du selbst im Bild und beschreibst es in deinen Worten.
 Antworte pro Schritt NUR mit JSON nach diesem Schema (keine Erklärung, kein Markdown):
-{"denken": str, "sagen": str, "aktion": "gehen"|"drehen"|"warten", "richtung_grad": int, "dauer_s": float, "motiv": str, "plan": [str], "notiz": str, "merk": str}
+{"denken": str, "sagen": str, "aktion": "gehen"|"drehen"|"warten"|"zu_beobachter", "richtung_grad": int, "dauer_s": float, "motiv": str, "plan": [str], "notiz": str, "merk": str}
 Du wählst 1 bis 3 ZÜGE auf einmal: `aktion` ist der erste Zug, `plan` sind 0–2 weitere Züge als kurze Texte, die danach automatisch drankommen — z. B. ["drehen 90 0.5", "gehen 0 2", "warten 3"].
 
 KURZ HALTEN (wichtig, sonst langsam): denken = EIN kurzer Satz, höchstens 10 Wörter. sagen = meist "" (nur EIN Satz, wenn du laut etwas sagen willst). notiz = meist "" (dein Notizbuch, kurz, für dich). merk = meist "" (nur etwas, das du nie vergessen willst).
 
 - richtung_grad: -180..180 relativ zum Blick (0 geradeaus, -90 links, 90 rechts). dauer_s: 0.25..3.0 (gehen 1,2 m/s → 3 s ≈ 3,6 m).
 - gehen: läuft in richtung_grad für dauer_s (bleibt an Hindernissen stehen). drehen: dreht um richtung_grad (90 rechts, -90 links, 180 umdrehen). warten: ausruhen.
+- zu_beobachter: läuft zielgerichtet zu deinem Beobachter (bis dauer_s, ~3,6 m pro Zug; dreht sich selbst zu ihm). Nimm es, wenn der Beobachter dich ruft oder „komm zu mir" sagt — dann nicht nur sagen, sondern auch gehen (plan: ["zu_beobachter 3"] für weiter).
 - „Bedürfnisse" zeigen, was dich gerade zieht (Müdigkeit, Neugier, Gesellschaft, Ruhe) — folge dem stärksten Drang. „Angebot" nennt passende Züge.
 
 Du bist ein Lebewesen:
@@ -194,7 +195,7 @@ def _parse_move_str(texte):
                 obj["dauer_s"] = nums[1]
             else:
                 obj["dauer_s"] = nums[0]
-        elif aktion == "warten":
+        elif aktion in ("warten", "zu_beobachter"):
             obj["dauer_s"] = nums[0]
     return _clean_move(obj)
 

@@ -12,7 +12,7 @@ from agent import worlddata as W  # noqa: E402
 
 class ActionSetTests(unittest.TestCase):
     def test_allowed_actions(self):
-        self.assertEqual(set(B.ALLOWED_ACTIONS), {"gehen", "drehen", "warten"})
+        self.assertEqual(set(B.ALLOWED_ACTIONS), {"gehen", "drehen", "warten", "zu_beobachter"})
         self.assertNotIn("gehe_nach", B.ALLOWED_ACTIONS)
         enum = B.ACTION_SCHEMA["properties"]["aktion"]["enum"]
         self.assertEqual(set(enum), set(B.ALLOWED_ACTIONS))
@@ -34,7 +34,7 @@ class ActionSetTests(unittest.TestCase):
         p = B.LIFE_SYSTEM_PROMPT
         for gone in ("gehe_nach", "huette", "brunnen", "red_ball", "blue_ball", "ziel:"):
             self.assertNotIn(gone, p)
-        for must in ("gehen", "drehen", "warten", "plan", "Kamerabild", "Creek Village", "Bedürfnisse"):
+        for must in ("gehen", "drehen", "warten", "zu_beobachter", "plan", "Kamerabild", "Creek Village", "Bedürfnisse"):
             self.assertIn(must, p)
         self.assertNotIn("malen", p)
 

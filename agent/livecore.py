@@ -31,7 +31,7 @@ class Playback:
         result = A.apply_action(self.state, self.world, action)
         b = (self.state.x, self.state.y, self.state.yaw)
         dur = 0.0
-        if action.get("aktion") in ("gehen", "drehen"):
+        if action.get("aktion") in ("gehen", "drehen", "zu_beobachter"):
             dur = float(action.get("dauer_s") or 0.0)
         self.segs = None
         path = result.get("path")
@@ -129,7 +129,8 @@ class ChatGate:
             lines.append(
                 f"AUFGABE JETZT: Der Beobachter hat dir geschrieben: „{last}“. "
                 "Setze `sagen` = deine direkte, inhaltliche Antwort darauf (1–2 kurze Sätze, Deutsch). "
-                "Kein Smalltalk wie „Hallo, wie geht es dir?“, wiederhole nicht, was du schon gesagt hast.")
+                "Kein Smalltalk wie „Hallo, wie geht es dir?“, wiederhole nicht, was du schon gesagt hast. "
+                "Will er, dass du zu ihm kommst? Dann wähle zusätzlich `aktion` = zu_beobachter (dauer_s 3).")
             if self.tries > 0:
                 lines.append("WICHTIG: Deine letzte Antwort war keine echte Antwort auf die Nachricht — "
                              "antworte jetzt KONKRET auf das, was der Beobachter gefragt hat.")

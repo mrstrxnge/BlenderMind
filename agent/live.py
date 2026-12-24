@@ -173,7 +173,9 @@ def observer_line(state, obs):
         where = "schräg hinter dir rechts" if right else "schräg hinter dir links"
     else:
         where = "hinter dir"
-    return f"Beobachter (zweiter Charakter, orange): {dist:.1f} m {where}."
+    extra = ", plane weitere zu_beobachter-Züge, bis du da bist" if dist > 3.0 else ""
+    return (f"Beobachter (zweiter Charakter, orange): {dist:.1f} m {where} ({rel:+.0f}° relativ zu deinem Blick). "
+            f"Mit `zu_beobachter` läufst du zielgerichtet zu ihm{extra}.")
 
 
 def build_reflection_input(mind, tick, boredom, recent_ticks):
@@ -395,6 +397,8 @@ def main(argv):
                 # Aktion ausführen (Playback läuft ab jetzt in Echtzeit)
                 prev_cells = set(world.visited_cells)
                 coords_before = (state.x, state.y, state.yaw)
+                if akt == "zu_beobachter":
+                    action["_obs"] = obs
                 res = playback.start(action, now)
                 msg = res["message"]
                 new_cells = world.visited_cells - prev_cells

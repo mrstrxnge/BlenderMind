@@ -72,6 +72,19 @@ class KinematikTests(unittest.TestCase):
         self.assertEqual(A.normalize_yaw(190), -170.0)
         self.assertEqual(A.normalize_yaw(-190), 170.0)
 
+    def test_zu_beobachter_laeuft_hin(self):
+        s = A.CharState()
+        w = W.World()
+        obs = {"x": W.SPAWN[0], "y": W.SPAWN[1] + 8.0, "yaw": 0.0}     # 8 m nördlich vom Spawn (freie Sicht)
+        r = None
+        for _ in range(4):
+            r = A.apply_action(s, w, {"aktion": "zu_beobachter", "dauer_s": 3.0, "_obs": obs})
+        dx, dy = obs["x"] - s.x, obs["y"] - s.y
+        self.assertLessEqual((dx * dx + dy * dy) ** 0.5, 1.4)
+        self.assertIn("angekommen", r["message"].lower())
+        r2 = A.apply_action(s, w, {"aktion": "zu_beobachter", "dauer_s": 2.0})
+        self.assertEqual(r2["moved_m"], 0.0)                          # ohne Beobachter kein Lauf
+
     def test_wait_only(self):
         r = A.apply_action(self.s, self.w, {"aktion": "warten", "dauer_s": 1.0})
         self.assertEqual(r["moved_m"], 0.0)

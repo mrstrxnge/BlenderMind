@@ -76,8 +76,8 @@ class SchemaTests(unittest.TestCase):
     def test_schema_lists_all_actions(self):
         enum = B.ACTION_SCHEMA["properties"]["aktion"]["enum"]
         self.assertEqual(set(enum), set(B.ALLOWED_ACTIONS))
-        self.assertEqual(len(enum), 3)
-        self.assertEqual(set(enum), {"gehen", "drehen", "warten"})
+        self.assertEqual(len(enum), 4)
+        self.assertEqual(set(enum), {"gehen", "drehen", "warten", "zu_beobachter"})
         for k in ("denken", "sagen", "aktion", "richtung_grad", "dauer_s", "motiv", "plan", "notiz", "merk"):
             self.assertIn(k, B.ACTION_SCHEMA["required"])
         self.assertEqual(B.ACTION_SCHEMA["properties"]["merk"]["type"], "string")

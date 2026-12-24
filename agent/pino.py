@@ -76,6 +76,7 @@ def offers(needs, world=None):
             out.append("geh weiter und schau dich um (gehen 0 2 und drehen)")
         elif k == "gesellschaft" and needs.v[k] >= 0.45:
             out.append("sagen (dem Beobachter etwas erzählen)")
+            out.append("zu_beobachter (zu ihm gehen)")
         elif k == "ruhe" and needs.v[k] >= 0.45:
             out.append("warten 2 s (still stehen und schauen)")
     return out

@@ -120,3 +120,7 @@ Bundle: `dist/BlenderMind-35-4b.dmg` (3,4 GB), installiert unter `/Applications/
 ## v6.8 — Hot-Reload + Live-Ansicht in Blender (24.12.2026)
 - source.blend speichern → App baut in ~3 s neu und lädt Szene + KI-Blender neu (Watcher 1 s, Log-Haken BM_RELOAD_LOG). Getestet: touch → reload, mtime world/live/city neu, Blender-PID neu, App läuft.
 - live.blend: KI + Beobachter sichtbar in Originalgröße (1,77 inkl. Hut / 1,65 m), live_camera folgt; Script `blender_live_view.py` liest `live_view.json` (10 Hz von der App) und bewegt Figuren/Kamera. Script-Test: char auf (-1.5; 21.64), Kamera (1.7; 17.14; 2.4) ✓. Menü: ▶-Button neben Stift (Snapshot geprüft).
+
+## v6.9 — „Komm zu mir" (zu_beobachter, 24.12.2026)
+- Ursache: keine Navigation zum Beobachter möglich (nur relative Züge). Neu: Aktion `zu_beobachter` (≤3 s, ~3,6 m, stoppt 1,2 m vor ihm, dreht sich selbst) + Relativwinkel/Hinweis in der Beobachter-Zeile + ChatGate-/Prompt-Hinweis + Angebot + plan-Strings.
+- Tests: 89 pure OK. Echter 4B-Lauf: 2 Züge → angekommen (1,2 m), Antwort inhaltlich.
