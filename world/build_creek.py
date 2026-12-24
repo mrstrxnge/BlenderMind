@@ -36,12 +36,12 @@ WALK_WHITELIST = ("V4_Terrain", "Inner bend rounded gravel", "Bridge individual 
 SLOPE_MAX = 0.6                 # max. Höhendifferenz zwischen 0,5-m-Nachbarn (Stufen an Brücke/Veranda)
 HEADROOM = 1.35                 # Überhänge (Baumkronen, Dachtraufen) über dieser Höhe blockieren NICHT
 LOW_STEP = 0.45                 # niedrige Hindernisse (Steine, Stufen bis 0,45 m) kann man übersteigen → blockieren NICHT
-Z_SCALE = 0.6                   # Map insgesamt flacher: ALLES in der Hochachse × 0,6 (Hügel, Häuser, Bäume, Bach)
+Z_SCALE = 1.0                   # ORIGINAL (1.0). 0.6 war die flachere Variante; dieser Wert skaliert die Hochachse
+SIMPLE_WATER = False            # ORIGINAL: Fluss-Material behalten (True = einfache blaue Fläche ohne Animation)
+LOWPOLY = True                  # Grafiken low-poly: flache Flächen + Decimate (weniger Dreiecke, kantiger Look)
 WATER_Z = 1.6 * Z_SCALE         # bis hierhin ist es Wasser (Bach-Oberfläche max. 1,6 m vor Skalierung)
-# Auf Wunsch: Gras und kleine Details entfernen — Map so einfach wie möglich (Objektnamen, ohne Endung)
-REMOVE_KEYWORDS = ("v5_", "cabbage", "herb", "planter", "mushroom", "firewood", "spare waterwheel boards",
-                   "eroded outer bank rock", "iron nail", "strap", "moss", "pebble", "twig", "litter",
-                   "flower", "clover", "weed", "fern", "bush", "grass", "tilled", "vegetable", "leaf pile")
+# ORIGINAL: nichts löschen (leer). Vereinfachte Variante hätte hier Stichwörter wie "v5_", "cabbage", "moss", …
+REMOVE_KEYWORDS = ()
 TERRAIN_NAME = "V4_Terrain_110x100m_Excavated_S_creek"
 
 sc = bpy.context.scene
@@ -83,7 +83,7 @@ log("SIMPLIFY removed", _removed, "meshes_left", sum(1 for o in sc.objects if o.
 
 # Bach: einfache, statische Wasserfarbe statt Fluss-Material (Material "V4_Directional_flow_animated"), ohne Animation
 _water = bpy.data.objects.get("Living_S_creek_water_real_channel")
-if _water is not None:
+if SIMPLE_WATER and _water is not None:
     _wm = bpy.data.materials.new("m_wasser")
     _wm.use_nodes = True
     _wb = _wm.node_tree.nodes.get("Principled BSDF")
@@ -106,8 +106,36 @@ sc.collection.objects.link(map_scale)
 for _o in list(sc.objects):
     if _o is not map_scale and _o.parent is None:
         _o.parent = map_scale
-map_scale.scale = (1.0, 1.0, Z_SCALE)
 bpy.context.view_layer.update()
+
+# --- Low-Poly-Look: flache Schattierung (faceted), koplanare Flächen zusammenfassen (Planar-Dissolve),
+#     dann Dreiecke ausdünnen (Decimate Collapse) -> deutlich leichter, kantiger Look.
+if LOWPOLY:
+    for _o in sc.objects:
+        if _o.type != "MESH":
+            continue
+        _me = _o.data
+        try:
+            _me.polygons.foreach_set("use_smooth", [False] * len(_me.polygons))
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            _a = _me.attributes.get("custom_normal")
+            if _a is not None:
+                _me.attributes.remove(_a)
+        except Exception:  # noqa: BLE001
+            pass
+        _me.update()
+        if len(_me.polygons) > 2:
+            _m1 = _o.modifiers.new("lp_dissolve", "DECIMATE")
+            _m1.decimate_type = "DISSOLVE"
+            _m1.angle_limit = math.radians(6.0)
+            _m2 = _o.modifiers.new("lp_collapse", "DECIMATE")
+            _m2.decimate_type = "COLLAPSE"
+            _m2.ratio = 0.15
+            _m2.use_collapse_triangulate = True
+    log("LOWPOLY an, ratio 0.15, dissolve 6 Grad")
+
 tb = obj_box(terrain)
 X0, X1, Y0, Y1 = int(round(tb[0] + 0.5)), int(round(tb[1] - 0.5)), int(round(tb[2] + 0.5)), int(round(tb[3] - 0.5))
 log("BOUNDS", X0, X1, Y0, Y1, "terrain", [round(v, 1) for v in tb], "objects", len(bpy.data.objects))

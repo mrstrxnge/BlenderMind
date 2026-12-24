@@ -128,3 +128,7 @@ Bundle: `dist/BlenderMind-35-4b.dmg` (3,4 GB), installiert unter `/Applications/
 ## v6.10 — Navigation + Chat-Kommandos (24.12.2026)
 - A*-Navigationsraster 0,5 m (`navgrid.py`), `geh_zu` in `act.py`, deterministischer Chat-Parser (`kommando.py`), ein Aufgaben-Slot in `live.py`, Statuszeilen im Chat (system), `objekte.json` für „geh zu <Name>“.
 - Tests: 96 pure OK · 8 Live-Blender OK (inkl. „komm zu mir“-Kommando). Flat-Map-Probe: 6 m in 2 Schritten angekommen, keine LLM-Aufrufe für den Befehl.
+
+## v6.12 — Creek Village zurückgesetzt + Low-Poly (24.12.2026)
+- Originalhöhe (Z 1.0), Gras/Details/Fluss-Material zurück, kein Zuschnitt; Low-Poly: flache Flächen + Planar-Dissolve 6° + Decimate 0,15 (USDZ 7,7 MB).
+- Tests: 115 pure OK · 6 Szene OK · 9 Live-Blender OK.

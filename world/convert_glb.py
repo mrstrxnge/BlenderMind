@@ -17,11 +17,39 @@ import bpy
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, "assets", "creek", "Creek_Village_V5_Static.glb")
 OUT = os.path.join(ROOT, "world", "city.usdz")
+LOWPOLY = True          # Low-Poly-Look (flache Flächen + Decimate)
+LOWPOLY_RATIO = 0.15
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=SRC)
 objs = [o for o in bpy.data.objects if o.type == "MESH"]
 print("CVG import meshes", len(objs), "mats", len(bpy.data.materials))
+
+if LOWPOLY:
+    _lp = 0
+    for _o in objs:
+        _me = _o.data
+        try:
+            _me.polygons.foreach_set("use_smooth", [False] * len(_me.polygons))
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            _a = _me.attributes.get("custom_normal")
+            if _a is not None:
+                _me.attributes.remove(_a)
+        except Exception:  # noqa: BLE001
+            pass
+        _me.update()
+        if len(_me.polygons) > 2:
+            _m1 = _o.modifiers.new("lp_dissolve", "DECIMATE")
+            _m1.decimate_type = "DISSOLVE"
+            _m1.angle_limit = math.radians(6.0)
+            _m2 = _o.modifiers.new("lp_collapse", "DECIMATE")
+            _m2.decimate_type = "COLLAPSE"
+            _m2.ratio = LOWPOLY_RATIO
+            _m2.use_collapse_triangulate = True
+            _lp += 1
+    print("CVG lowpoly meshes", _lp, "ratio", LOWPOLY_RATIO)
 
 # --- Vertexfarben mitteln und als Material-Basisfarbe setzen (nur Materialien mit COLOR_0-Nutzung)
 acc = {}   # mat name -> [r, g, b, n]
@@ -67,9 +95,9 @@ for name, (r, g, b, n) in acc.items():
     print("CVG vcol-mat", name, "->", tuple(round(x, 3) for x in inp.default_value[:3]))
 print("CVG vcol materials fixed", fixed, "of", len(acc))
 
-# --- Gras + kleine Details entfernen (Anzeige-Kopie; GLB ist je Material zusammengefasst) und Bach = einfache Farbe
-DROP = ("curved grass", "mushroom", "vegetable sage", "tilled vegetable soil", "cv4 | moss",
-        "cv4 | leaf", "cv4 | moss light")
+# --- ORIGINAL: nichts entfernen, Bach-Material behalten (True/Stichwörter = vereinfachte Variante)
+SIMPLE_WATER = False
+DROP = ()
 _drop = 0
 for _o in list(bpy.data.objects):
     if _o.type != "MESH":
@@ -81,7 +109,7 @@ for _o in list(bpy.data.objects):
 print("CVG dropped detail nodes", _drop)
 for _m in bpy.data.materials:
     _low = (_m.name or "").lower()
-    if ("flow" in _low or "water" in _low) and _m.use_nodes:
+    if SIMPLE_WATER and ("flow" in _low or "water" in _low) and _m.use_nodes:
         _bs = _m.node_tree.nodes.get("Principled BSDF") or next((nd for nd in _m.node_tree.nodes if nd.type == "BSDF_PRINCIPLED"), None)
         if _bs and _bs.inputs.get("Base Color"):
             _inp = _bs.inputs["Base Color"]
@@ -99,7 +127,7 @@ bpy.context.scene.collection.objects.link(exp)
 for o in roots:
     o.parent = exp
 exp.rotation_euler = (math.radians(-90.0), 0.0, 0.0)
-exp.scale = (1.0, 1.0, 0.6)          # Map flacher: Hochachse × 0,6 (wie build_creek.py Z_SCALE; Blender-Z = Höhe vor Rotation)
+exp.scale = (1.0, 1.0, 1.0)          # ORIGINAL (1.0); 0.6 war die flachere Variante
 bpy.context.view_layer.update()
 for o in bpy.data.objects:
     try:
