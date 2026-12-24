@@ -290,6 +290,8 @@ class MindStore:
             age = 0
         if age <= 0:
             return f"[jetzt] {txt}"
+        if age == 1:
+            return f"[vor 1 Tick] {txt}"
         if age < 200:
             return f"[vor {age} Ticks] {txt}"
         return f"[{str(entry.get('t', ''))[:16].replace('T', ' ')}] {txt}"

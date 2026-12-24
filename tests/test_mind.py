@@ -193,6 +193,7 @@ class MindStoreTests(unittest.TestCase):
         self.assertIn("Vorhaben:", lines[2])
         e = {"tick": 10, "art": "erlebnis", "text": "Ball gegriffen", "t": "2026-12-24T15:00:00"}
         self.assertEqual(s.format_memory_line(e, 13), "[vor 3 Ticks] Ball gegriffen")
+        self.assertEqual(s.format_memory_line(e, 11), "[vor 1 Tick] Ball gegriffen")
         e_old = {"tick": 1, "art": "erlebnis", "text": "Alte Sache", "t": "2026-12-24T15:00:00"}
         self.assertIn("2026-12-24 15:00", s.format_memory_line(e_old, 300))
         self.assertEqual(s.keywords("Der Rote Ball ist da!"), ["rote", "ball"])  # >= 4 Zeichen, "der"/"ist" raus? nein: "der"/"ist" sind 3
