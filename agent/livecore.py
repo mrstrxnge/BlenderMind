@@ -1,0 +1,105 @@
+"""Echtzeit-Kern für den Lebensmodus (pur, ohne bpy): Playback, Tick-Fälligkeit, ChatGate."""
+from . import act as A
+
+
+class Playback:
+    """Spielt die laufende Aktion in Echtzeit ab (Bahn interpolieren), während
+    der Zustand (CharState/World) schon am Aktionsende steht."""
+
+    def __init__(self, state, world):
+        self.state = state
+        self.world = world
+        self.active = False
+        self.t0 = 0.0
+        self.end_t = 0.0
+        self.a = (state.x, state.y, state.yaw)
+        self.b = self.a
+        self.dyaw = 0.0
+        self.duration = 0.0
+        self.last_action = None
+        self.last_result = None
+
+    @property
+    def busy(self):
+        return self.active
+
+    def start(self, action, now):
+        """Aktion ausführen und Bahn merken. Rückgabe: Ergebnis von act.apply_action."""
+        a = (self.state.x, self.state.y, self.state.yaw)
+        result = A.apply_action(self.state, self.world, action)
+        b = (self.state.x, self.state.y, self.state.yaw)
+        dur = 0.0
+        if action.get("aktion") in ("gehen", "drehen"):
+            dur = float(action.get("dauer_s") or 0.0)
+        self.a, self.b = a, b
+        self.dyaw = A.normalize_yaw(b[2] - a[2])
+        self.t0 = float(now)
+        self.duration = max(0.0, dur)
+        self.end_t = self.t0 + self.duration
+        self.active = self.duration > 0.0
+        self.last_action = action
+        self.last_result = result
+        return result
+
+    def display(self, now):
+        """Sichtbare Position/Blick zum Zeitpunkt now (für Szene + live.json)."""
+        if not self.active:
+            return (self.state.x, self.state.y, self.state.yaw)
+        if self.duration <= 0.0:
+            frac = 1.0
+        else:
+            frac = min(1.0, max(0.0, (now - self.t0) / self.duration))
+        x = self.a[0] + (self.b[0] - self.a[0]) * frac
+        y = self.a[1] + (self.b[1] - self.a[1]) * frac
+        yaw = A.normalize_yaw(self.a[2] + self.dyaw * frac)
+        return (x, y, yaw)
+
+    def done(self, now):
+        return (not self.active) or now >= self.end_t
+
+    def shift(self, dt):
+        """Pause: Zeiten um dt verschieben, damit die Aktion dort weiterläuft, wo sie war."""
+        if self.active:
+            self.t0 += dt
+            self.end_t += dt
+
+
+def tick_due(now, playback_done, inflight, last_tick_start, min_tick_s, paused, forced=False):
+    """Darf jetzt ein neuer Tick starten?"""
+    if paused or inflight or not playback_done:
+        return False
+    if not forced and (now - float(last_tick_start)) < float(min_tick_s):
+        return False
+    return True
+
+
+class ChatGate:
+    """Offene Beobachter-Nachrichten ↔ Antworten des Wesens."""
+
+    def __init__(self):
+        self.pending = []
+        self.force = False
+
+    def receive(self, texts, mind, tick):
+        got = [t for t in (texts or []) if isinstance(t, str) and t.strip()]
+        for text in got:
+            text = text.strip()[:500]
+            self.pending.append(text)
+            mind.add_chat("beobachter", text)
+            mind.add_memory("gespraech", "Beobachter: " + text, tick)
+        if got:
+            self.force = True
+
+    def state_lines(self):
+        return [f"Beobachter sagt: „{t}“" for t in self.pending[:3]]
+
+    def answer_with(self, sagen, tick, mind):
+        """Wenn eine Nachricht offen ist und das Wesen spricht: ablegen und für beantwortet erklären."""
+        sagen = (sagen or "").strip()
+        if self.pending and sagen:
+            mind.add_chat("wesen", sagen)
+            mind.add_memory("gespraech", "Ich: " + sagen, tick)
+            self.pending.clear()
+            self.force = False
+            return True
+        return False

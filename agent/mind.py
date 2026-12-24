@@ -1,0 +1,395 @@
+"""Mind-Store: Selbst, Gedächtnis, Weltzustand, Chat, Langeweile. Kein bpy."""
+import json
+import os
+import re
+import time
+
+SIGHT_OBJECTS = ("red_ball", "blue_ball", "table", "crate_1", "crate_2", "tree", "door")
+SEED_SAAT = ["neugierig", "vorsichtig", "gesellig"]
+SEED_SELBSTBILD = "Ich bin ein neugieriger kleiner Roboter, der gern neue Ecken erkundet."
+LIMITS = {"mag": 6, "mag_nicht": 6, "interessen": 3, "vorhaben": 2, "eigenschaften": 5}
+BOREDOM_START = 20.0
+
+
+def _seed():
+    return {
+        "eigenschaften": list(SEED_SAAT), "mag": [], "mag_nicht": [], "interessen": [],
+        "vorhaben": [], "selbstbild": SEED_SELBSTBILD, "seen": [], "saat": list(SEED_SAAT),
+    }
+
+
+# --- Langeweile (rein deterministisch) ------------------------------------
+
+def update_boredom(b, waited=False, new_objects=0, new_cell=False, interacted=False, chat=0):
+    b = float(b) + 2.0 + (1.0 if waited else 0.0)
+    if new_cell:
+        b -= 12.0
+    b -= 15.0 * max(0, int(new_objects))
+    if interacted:
+        b -= 20.0
+    b -= 25.0 * max(0, int(chat))
+    return round(max(0.0, min(100.0, b)), 1)
+
+
+def boredom_text(b):
+    v = int(round(b))
+    if v >= 90:
+        return f"Langeweile: {v}/100 — du langweilst dich sehr. Such dir etwas Neues."
+    if v >= 70:
+        return f"Langeweile: {v}/100 — es wird Zeit für etwas Neues."
+    if v >= 40:
+        return f"Langeweile: {v}/100 — es wird ruhig."
+    return f"Langeweile: {v}/100 — es ist angenehm."
+
+
+def boredom_hint(b):
+    if b >= 90:
+        return ("Hinweis: Du langweilst dich sehr. Geh in eine Ecke, die du noch nicht kennst, "
+                "oder probiere etwas aus, das du noch nicht getan hast.")
+    return None
+
+
+def keywords(text):
+    return [w for w in re.findall(r"[a-zäöüß]+", (text or "").lower()) if len(w) >= 4]
+
+
+def _now_iso():
+    return time.strftime("%Y-%m-%dT%H:%M:%S")
+
+
+def _norm_list(items, max_len=None):
+    """Strings säubern, trimmen, case-insensitiv deduplizieren, kappen."""
+    out, seen = [], set()
+    if isinstance(items, str):
+        items = [items]
+    if not isinstance(items, (list, tuple)):
+        return out
+    for x in items:
+        if not isinstance(x, str):
+            continue
+        t = x.strip()[:80]
+        if not t or t.lower() in seen:
+            continue
+        seen.add(t.lower())
+        out.append(t)
+        if max_len is not None and len(out) >= max_len:
+            break
+    return out
+
+
+def _extend_capped(old, new, cap, add_max):
+    new = _norm_list(new, add_max)
+    if not new:
+        return list(old)
+    lowered = [o.lower() for o in old]
+    combined = list(old)
+    for t in new:
+        if t.lower() not in lowered:
+            combined.append(t)
+            lowered.append(t.lower())
+    while len(combined) > cap:
+        combined.pop(0)   # älteste fallen raus
+    return combined
+
+
+def _atomic_write(path, text):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+class MindStore:
+    """Persistenter Selbst-/Gedächtniszustand im mind_dir."""
+
+    keywords = staticmethod(keywords)
+
+    def __init__(self, mind_dir):
+        self.dir = os.path.abspath(mind_dir)
+        os.makedirs(self.dir, exist_ok=True)
+        self.self_path = os.path.join(self.dir, "self.json")
+        self.memory_path = os.path.join(self.dir, "memory.jsonl")
+        self.world_path = os.path.join(self.dir, "world.json")
+        self.chat_path = os.path.join(self.dir, "chat.jsonl")
+        self.chat_in_path = os.path.join(self.dir, "chat_in.jsonl")
+        self.chat_in_offset_path = os.path.join(self.dir, "chat_in.offset")
+        self.self_data = _seed()
+        self.memory = []
+        self.chat = []
+        self.world = None
+        self.boredom = BOREDOM_START
+        self._chat_in_offset = 0
+        self.load()
+
+    # --- Laden / Speichern ---
+    def load(self):
+        if os.path.exists(self.self_path):
+            try:
+                with open(self.self_path, encoding="utf-8") as f:
+                    loaded = json.load(f)
+                if isinstance(loaded, dict):
+                    d = _seed()
+                    for k in ("eigenschaften", "mag", "mag_nicht", "interessen", "vorhaben", "seen", "saat"):
+                        if isinstance(loaded.get(k), list):
+                            d[k] = _norm_list(loaded[k])
+                    if isinstance(loaded.get("selbstbild"), str):
+                        d["selbstbild"] = loaded["selbstbild"][:200]
+                    if not d["saat"]:
+                        d["saat"] = list(SEED_SAAT)
+                    self.self_data = d
+            except Exception:  # noqa: BLE001
+                self.self_data = _seed()
+        else:
+            self.save_self()
+
+        self.memory = []
+        if os.path.exists(self.memory_path):
+            with open(self.memory_path, encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        obj = json.loads(line)
+                    except Exception:  # noqa: BLE001
+                        continue
+                    if isinstance(obj, dict) and isinstance(obj.get("text"), str):
+                        self.memory.append(obj)
+
+        self.chat = []
+        if os.path.exists(self.chat_path):
+            with open(self.chat_path, encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        obj = json.loads(line)
+                    except Exception:  # noqa: BLE001
+                        continue
+                    if isinstance(obj, dict) and isinstance(obj.get("text"), str):
+                        self.chat.append(obj)
+
+        self.world = None
+        if os.path.exists(self.world_path):
+            try:
+                with open(self.world_path, encoding="utf-8") as f:
+                    w = json.load(f)
+                if isinstance(w, dict) and isinstance(w.get("tick"), (int, float)) and "x" in w and "y" in w:
+                    self.world = w
+                    self.boredom = float(w.get("boredom", BOREDOM_START))
+            except Exception:  # noqa: BLE001
+                self.world = None
+
+        self._chat_in_offset = 0
+        if os.path.exists(self.chat_in_offset_path):
+            try:
+                with open(self.chat_in_offset_path, encoding="utf-8") as f:
+                    self._chat_in_offset = max(0, int(f.read().strip() or "0"))
+            except Exception:  # noqa: BLE001
+                self._chat_in_offset = 0
+
+    def save_self(self):
+        _atomic_write(self.self_path, json.dumps(self.self_data, ensure_ascii=False, indent=2))
+
+    def save_world(self, d):
+        self.world = dict(d)
+        if "boredom" in d:
+            self.boredom = float(d["boredom"])
+        _atomic_write(self.world_path, json.dumps(d, ensure_ascii=False))
+
+    # --- Schreiben ---
+    def add_memory(self, art, text, tick, ort=None, wichtig=False):
+        text = str(text).strip()
+        if not text:
+            return None
+        entry = {"t": _now_iso(), "tick": int(tick), "art": art, "text": text, "ort": ort, "wichtig": bool(wichtig)}
+        self.memory.append(entry)
+        with open(self.memory_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            f.flush()
+        return entry
+
+    def add_chat(self, von, text):
+        text = str(text).strip()
+        if not text:
+            return None
+        entry = {"t": _now_iso(), "von": von, "text": text}
+        self.chat.append(entry)
+        with open(self.chat_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            f.flush()
+        return entry
+
+    def read_chat_in(self):
+        """Neue, vollständige Zeilen aus chat_in.jsonl (Offset persistiert)."""
+        if not os.path.exists(self.chat_in_path):
+            return []
+        with open(self.chat_in_path, "rb") as f:
+            f.seek(self._chat_in_offset)
+            data = f.read()
+        if not data:
+            return []
+        last_nl = data.rfind(b"\n")
+        if last_nl == -1:
+            return []
+        chunk = data[:last_nl + 1]
+        self._chat_in_offset += len(chunk)
+        _atomic_write(self.chat_in_offset_path, str(self._chat_in_offset))
+        out = []
+        for line in chunk.decode("utf-8", "replace").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+            except Exception:  # noqa: BLE001
+                continue
+            if isinstance(obj, dict) and isinstance(obj.get("text"), str) and obj["text"].strip():
+                out.append(obj["text"].strip()[:500])
+        return out
+
+    def note_seen(self, names):
+        """Neu gesehene Objekte in `seen` aufnehmen; Rückgabe: die neuen Namen."""
+        novel = [n for n in names if n in SIGHT_OBJECTS and n not in self.self_data["seen"]]
+        if novel:
+            self.self_data["seen"].extend(novel)
+            self.save_self()
+        return novel
+
+    # --- Lesen / Retrieval ---
+    def recent_memory(self, n=3):
+        mem = [m for m in self.memory if m.get("art") != "gespraech"]
+        return mem[-n:] if n else []
+
+    def retrieve(self, kw=None, k=2):
+        """Letzte 3 Gedächtnis-Einträge + bis zu k ältere mit Stichwort-Treffer (chronologisch)."""
+        mem = [m for m in self.memory if m.get("art") != "gespraech"]
+        recent = mem[-3:]
+        older = mem[:-3]
+        relevant = []
+        if kw and k > 0 and older:
+            wanted = set(kw)
+            scored = []
+            for idx, m in enumerate(older):
+                toks = set(keywords(m.get("text", "")))
+                score = len(toks & wanted)
+                if score > 0:
+                    scored.append((-score, -idx, m))   # höhere Überlappung, bei Gleichstand neuer zuerst
+            scored.sort(key=lambda t: (t[0], t[1]))
+            relevant = [m for _, _, m in scored[:k]]
+        return relevant + list(recent)
+
+    def format_memory_line(self, entry, tick):
+        txt = str(entry.get("text", ""))[:110]
+        try:
+            age = int(tick) - int(entry.get("tick", tick))
+        except Exception:  # noqa: BLE001
+            age = 0
+        if age <= 0:
+            return f"[jetzt] {txt}"
+        if age < 200:
+            return f"[vor {age} Ticks] {txt}"
+        return f"[{str(entry.get('t', ''))[:16].replace('T', ' ')}] {txt}"
+
+    def memory_lines(self, tick, kw=None, k=2):
+        return [self.format_memory_line(e, tick) for e in self.retrieve(kw, k)]
+
+    # --- Selbsttext ---
+    def format_self_lines(self):
+        d = self.self_data
+        eig = ", ".join(d["eigenschaften"][:4]) or "—"
+        mag = ", ".join(d["mag"][:4]) or "—"
+        magn = ", ".join(d["mag_nicht"][:4]) or "—"
+        inter = ", ".join(d["interessen"][:2]) or "—"
+        vorh = ", ".join(d["vorhaben"][:1]) or "—"
+        lines = []
+        if d.get("selbstbild"):
+            lines.append("Selbstbild: " + d["selbstbild"][:200])
+        lines.append(f"Du bist: {eig} · magst: {mag} · magst nicht: {magn}")
+        lines.append(f"Interessen: {inter} · Vorhaben: {vorh}")
+        return lines
+
+    # --- Reflexion mergen ---
+    def merge_reflection(self, res, tick):
+        """Deterministisches Mergen der Reflexions-Antwort in self.json. Rückgabe: Änderungen."""
+        changes = {}
+        if not isinstance(res, dict):
+            return changes
+        d = self.self_data
+
+        for key, neu_key in (("mag", "mag_neu"), ("mag_nicht", "mag_nicht_neu")):
+            new = _extend_capped(d[key], res.get(neu_key), LIMITS[key], 2)
+            if new != d[key]:
+                d[key] = new
+                changes[key] = new
+
+        if isinstance(res.get("interessen"), list):
+            inter = _norm_list(res["interessen"], LIMITS["interessen"])
+            if inter:
+                d["interessen"] = inter
+                changes["interessen"] = inter
+        if isinstance(res.get("vorhaben"), list):
+            vor = _norm_list(res["vorhaben"], LIMITS["vorhaben"])
+            if vor != d["vorhaben"]:
+                d["vorhaben"] = vor
+                changes["vorhaben"] = vor
+
+        eig = res.get("eigenschaft")
+        if isinstance(eig, str) and eig.strip():
+            t = eig.strip()[:40]
+            if t.lower() not in [e.lower() for e in d["eigenschaften"]]:
+                d["eigenschaften"].append(t)
+                saat = [s.lower() for s in d["saat"]]
+                while len(d["eigenschaften"]) > LIMITS["eigenschaften"]:
+                    idx = next((i for i, e in enumerate(d["eigenschaften"]) if e.lower() not in saat), None)
+                    if idx is None:
+                        break
+                    d["eigenschaften"].pop(idx)
+                changes["eigenschaften"] = list(d["eigenschaften"])
+
+        sb = res.get("selbstbild")
+        if isinstance(sb, str) and sb.strip():
+            sb = sb.strip()[:200]
+            if sb != d["selbstbild"]:
+                d["selbstbild"] = sb
+                changes["selbstbild"] = sb
+
+        zus = res.get("zusammenfassung")
+        if isinstance(zus, str) and zus.strip():
+            zus = zus.strip()[:400]
+            self.add_memory("reflexion", zus, tick, wichtig=True)
+            changes["zusammenfassung"] = zus
+
+        if changes:
+            self.save_self()
+        return changes
+
+    # --- Neu beginnen ---
+    def archive_and_reset(self):
+        """mind_dir → mind_alt_<zeitstempel>, danach frisches Saat-Profil."""
+        alt = None
+        if os.path.isdir(self.dir) and any(
+                os.path.exists(os.path.join(self.dir, f))
+                for f in ("self.json", "memory.jsonl", "world.json", "chat.jsonl")):
+            alt = f"{self.dir.rstrip('/')}_alt_{time.strftime('%Y%m%d-%H%M%S')}"
+            n = 1
+            while os.path.exists(alt):
+                n += 1
+                alt = f"{self.dir.rstrip('/')}_alt_{time.strftime('%Y%m%d-%H%M%S')}_{n}"
+            os.replace(self.dir, alt)
+        os.makedirs(self.dir, exist_ok=True)
+        self.self_data = _seed()
+        self.memory = []
+        self.chat = []
+        self.world = None
+        self.boredom = BOREDOM_START
+        self._chat_in_offset = 0
+        for f in ("chat_in.offset",):
+            p = os.path.join(self.dir, f)
+            if os.path.exists(p):
+                os.remove(p)
+        self.save_self()
+        return alt
