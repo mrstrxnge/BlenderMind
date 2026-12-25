@@ -165,6 +165,7 @@ def build_run_summary(run_dir, mind=None, policy=None):
     audits = read_jsonl(os.path.join(rd, "context_audit.jsonl"))
     loops = read_jsonl(os.path.join(rd, "loop_events.jsonl"))
     gates = read_jsonl(os.path.join(rd, "chat_gate.jsonl"))
+    pol_events = read_jsonl(os.path.join(rd, "memory_policy.jsonl"))
     meta = {}
     mp = os.path.join(rd, "meta.json")
     if os.path.exists(mp):
@@ -206,14 +207,39 @@ def build_run_summary(run_dir, mind=None, policy=None):
         "context_audit": CA.summarize(audits),
         "loops": LM.summarize_records(loops),
         "chat_gate": gate_summary(gates),
+        "memory_policy": policy_events_summary(pol_events),
     }
     if mind is not None:
         try:
-            summary["memory"] = {"inventory": PV.counts(mind.memory),
-                                 "duplicates": duplicate_analysis(mind.memory)}
+            inv = PV.counts(mind.memory)
+            inv["total_mention_count"] = sum(int(e.get("mention_count", 1) or 1) for e in mind.memory)
+            inv["total_evidence_count"] = sum(int(e.get("evidence_count", 0) or 0) for e in mind.memory)
+            inv["superseded_entries"] = sum(1 for e in mind.memory if e.get("superseded_by"))
+            summary["memory"] = {"inventory": inv, "duplicates": duplicate_analysis(mind.memory)}
+            mp_path = os.path.join(rd, "memory_mentions.jsonl")
+            summary["memory"]["mentions_archived"] = len(read_jsonl(mp_path)) if os.path.exists(mp_path) else 0
         except Exception as e:  # noqa: BLE001
             summary["memory"] = {"error": str(e)[:120]}
     return summary
+
+
+def policy_events_summary(events):
+    ev = [e for e in (events or []) if isinstance(e, dict)]
+    actions, reasons = {}, {}
+    ms = []
+    for e in ev:
+        a = e.get("action", "?")
+        actions[a] = actions.get(a, 0) + 1
+        r = e.get("reason")
+        if r:
+            reasons[r] = reasons.get(r, 0) + 1
+        if isinstance(e.get("ms"), (int, float)):
+            ms.append(e["ms"])
+    return {"events": len(ev), "actions": actions, "reasons": reasons,
+            "mentioned_duplicates": actions.get("mention", 0),
+            "new_entries": actions.get("new", 0),
+            "kept_separate": actions.get("separate", 0),
+            "policy_ms": _stats(ms)}
 
 
 def write_run_summary(run_dir, mind=None, policy=None):

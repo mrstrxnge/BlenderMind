@@ -271,11 +271,13 @@ def main(argv):
         live_log.flush()
 
     engine = scheduler = None
-    loop_log = gate_log = audit_log = None
+    loop_log = gate_log = audit_log = policy_log = None
     loopmon = None
     audits_by_tick = {}
     try:
         mind = M.MindStore(args.mind_dir)
+        mind.set_runtime_context(model=args.model_label, policy=policy, policy_version=policy.get("version"),
+                                 world_id=W.NAME)
         cm = CM.ContextMemory(mind)
         world = W.World()
         state = A.CharState()
@@ -304,11 +306,19 @@ def main(argv):
         loop_log = open(os.path.join(run_dir, "loop_events.jsonl"), "a", encoding="utf-8")
         gate_log = open(os.path.join(run_dir, "chat_gate.jsonl"), "a", encoding="utf-8")
         audit_log = open(os.path.join(run_dir, "context_audit.jsonl"), "a", encoding="utf-8")
+        policy_log = open(os.path.join(run_dir, "memory_policy.jsonl"), "a", encoding="utf-8")
 
         def _append_jsonl(fh, rec):
             if fh is not None:
                 fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
                 fh.flush()
+
+        def _drain_memory_policy():
+            try:
+                for _me in mind.drain_ingest_events():
+                    _append_jsonl(policy_log, _me)
+            except Exception:  # noqa: BLE001
+                pass
 
         def _log_loop(rec):
             try:
@@ -700,6 +710,7 @@ def main(argv):
                 for _ge in gate_events_tick:
                     _ge["tick"] = _ge.get("tick") if _ge.get("tick") is not None else tick
                     _append_jsonl(gate_log, _ge)
+                _drain_memory_policy()
                 if chat_antwort:
                     last_chat_tick = tick
                 needs.step(0.0, akt=akt, new_cell=new_cell, new_objects=0,
@@ -803,6 +814,7 @@ def main(argv):
                 else:
                     _res_ref = ritem.get("result") or {}
                     changes = mind.merge_reflection(_res_ref, tick)
+                    _drain_memory_policy()
                     if loopmon is not None and isinstance(_res_ref.get("zusammenfassung"), str) and _res_ref["zusammenfassung"].strip():
                         for _rec in loopmon.on_self_statement(tick, _res_ref["zusammenfassung"], source="reflexion"):
                             _log_loop(_rec)
@@ -1091,11 +1103,12 @@ def main(argv):
                      "finished_at": iso_now()})
         logger.write_meta(meta)
         evt({"evt": "stop", "tick": tick})
+        _drain_memory_policy()
         try:
             RS.write_run_summary(run_dir, mind=mind, policy=policy)
         except Exception as e:  # noqa: BLE001
             evt({"evt": "runsummary_fehler", "error": f"{type(e).__name__}: {e}"[:160]})
-        for _fh in (loop_log, gate_log, audit_log):
+        for _fh in (loop_log, gate_log, audit_log, policy_log):
             try:
                 _fh.close()
             except Exception:  # noqa: BLE001
@@ -1120,7 +1133,7 @@ def main(argv):
             pass
         return 1
     finally:
-        for _fh in (loop_log, gate_log, audit_log):
+        for _fh in (loop_log, gate_log, audit_log, policy_log):
             try:
                 if _fh:
                     _fh.close()

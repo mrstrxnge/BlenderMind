@@ -4,6 +4,7 @@ import os
 import re
 import time
 
+from . import memorypolicy as MP
 from . import provenance as PV
 
 SEED_SAAT = ["neugierig", "vorsichtig", "gesellig"]
@@ -108,8 +109,9 @@ class MindStore:
 
     keywords = staticmethod(keywords)
 
-    def __init__(self, mind_dir):
+    def __init__(self, mind_dir, policy=None):
         self.dir = os.path.abspath(mind_dir)
+        self.policy = policy or {}
         os.makedirs(self.dir, exist_ok=True)
         self.self_path = os.path.join(self.dir, "self.json")
         self.memory_path = os.path.join(self.dir, "memory.jsonl")
@@ -149,6 +151,9 @@ class MindStore:
         else:
             self.save_self()
 
+        self.mentions_path = os.path.join(self.dir, "memory_mentions.jsonl")
+        self._runtime_ctx = {}
+        self._ingest_events = []
         self.memory = []
         if os.path.exists(self.memory_path):
             with open(self.memory_path, encoding="utf-8") as f:
@@ -174,7 +179,10 @@ class MindStore:
         migrated = 0
         for e in self.memory:
             try:
-                if PV.ensure_metadata(e):
+                ch = PV.ensure_metadata(e)
+                if MP.enrich_counters(e):
+                    ch = True
+                if ch:
                     migrated += 1
             except Exception:  # noqa: BLE001
                 pass
@@ -243,8 +251,34 @@ class MindStore:
         _atomic_write(self.memory_path, "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in self.memory))
 
     # --- Schreiben ---
+    def set_runtime_context(self, *, model=None, policy=None, policy_version=None, world_id=None,
+                            world_revision=None):
+        """Modell-/Policy-/Welt-Kontext für Herkunftsnachvollziehbarkeit (keine Bewertung nach Modell)."""
+        if policy is not None:
+            self._runtime_ctx["policy"] = policy
+        for k, v in (("model", model), ("policy_version", policy_version), ("world_id", world_id),
+                     ("world_revision", world_revision)):
+            if v is not None:
+                self._runtime_ctx[k] = v
+        if policy is not None:
+            self.policy = policy
+
+    def drain_ingest_events(self):
+        out = list(self._ingest_events)
+        self._ingest_events = []
+        return out
+
+    def _dedupe_enabled(self):
+        pol = self._runtime_ctx.get("policy") or getattr(self, "policy", None) or {}
+        return bool(((pol.get("dedupe") or {}).get("enabled", False)))
+
+    def _record_ingest(self, rec):
+        self._ingest_events.append(rec)
+        if len(self._ingest_events) > 200:
+            self._ingest_events = self._ingest_events[-200:]
+
     def add_memory(self, art, text, tick, ort=None, wichtig=False, *, tags=None, source_tick=None,
-                   origin=None, epistemic_status=None, evidence_refs=None):
+                   origin=None, epistemic_status=None, evidence_refs=None, spatial=None):
         text = str(text).strip()
         if not text:
             return None
@@ -256,10 +290,51 @@ class MindStore:
         entry = {"id": self._next_id, "t": _now_iso(), "tick": int(tick), "art": art, "text": text,
                  "ort": ort, "wichtig": bool(wichtig)}
         entry.update(meta)
+        confirmed = meta["epistemic_status"] == "confirmed" and bool(meta["evidence_refs"])
+        entry.update(MP.counters_default(tick, origin, confirmed=confirmed, evidence_refs=meta["evidence_refs"]))
         if tags is not None:
             entry["tags"] = list(tags)
         if source_tick is not None:
             entry["source_tick"] = int(source_tick)
+        ctx = self._runtime_ctx
+        if ctx.get("model") is not None:
+            entry["created_by_model"] = str(ctx["model"])[:80]
+        if ctx.get("policy_version") is not None:
+            entry["policy_version"] = ctx["policy_version"]
+        if ctx.get("world_id") is not None:
+            entry["world_id"] = ctx["world_id"]
+        if ctx.get("world_revision") is not None:
+            entry["world_revision"] = ctx["world_revision"]
+        # Optional vorbereitete räumliche Referenzen (Phase 2: nur speichern, keine künstliche Erzeugung für Altes)
+        for k in ("world_id", "world_revision", "place_id", "observation_id", "object_refs", "action_result_id"):
+            if isinstance(spatial, dict) and spatial.get(k) is not None:
+                entry[k] = spatial[k]
+
+        # --- Write-Time Memory Policy (konservativ; nur wenn Policy 'dedupe' aktiviert) ---
+        if self._dedupe_enabled():
+            pol = ctx.get("policy") or {}
+            dec = MP.decide(entry, self.memory, policy=pol)
+            rec = {"t": _now_iso(), "tick": int(tick), "art": art, "origin": origin, "action": dec["action"],
+                   "reason": dec["reason"], "target_id": (dec["target"] or {}).get("id"),
+                   "text_head": text[:100], "compared": dec["compared"], "ms": dec["ms"],
+                   "scores": dec.get("rep")}
+            if dec["action"] == "mention":
+                tgt = dec["target"]
+                tgt["mention_count"] = int(tgt.get("mention_count", 1)) + 1
+                tgt["last_mentioned"] = int(tick)
+                # Originaltext der Wiederholung verlustfrei ins Mention-Archiv (keine wachsenden Arrays im Eintrag)
+                with open(self.mentions_path, "a", encoding="utf-8") as f:
+                    f.write(json.dumps({"t": rec["t"], "tick": int(tick), "target_id": tgt.get("id"),
+                                        "art": art, "origin": origin, "epistemic_status": meta["epistemic_status"],
+                                        "text": text, "reason": dec["reason"]}, ensure_ascii=False) + "\n")
+                    f.flush()
+                self.save_memory()
+                self._record_ingest(rec)
+                return tgt
+            if dec["action"] == "separate" and dec.get("cluster_id"):
+                entry["cluster_id"] = dec["cluster_id"]
+            self._record_ingest(rec)
+
         self._next_id += 1
         self.memory.append(entry)
         with open(self.memory_path, "a", encoding="utf-8") as f:
@@ -273,11 +348,21 @@ class MindStore:
             return
         arrived = status == "arrived"
         label = "Angekommen" if arrived else "Ziel aufgegeben"
-        self.add_memory("exploration", f"{label} bei x={x:.2f}, y={y:.2f}.", tick,
-                        ort=[x, y], tags=["ort", "ankunft" if arrived else "blockade"],
-                        source_tick=tick, origin="action_result", epistemic_status="confirmed",
-                        evidence_refs=[{"kind": "exploration_" + status, "tick": int(tick),
-                                        "xy": [round(float(x), 2), round(float(y), 2)]}])
+        place_id = "xy:%d:%d" % (round(float(x)), round(float(y)))
+        prior_visits = sum(1 for e in self.memory if e.get("art") == "exploration"
+                           and e.get("place_id") == place_id)
+        e = self.add_memory("exploration", f"{label} bei x={x:.2f}, y={y:.2f}.", tick,
+                            ort=[x, y], tags=["ort", "ankunft" if arrived else "blockade"],
+                            source_tick=tick, origin="action_result", epistemic_status="confirmed",
+                            evidence_refs=[{"kind": "exploration_" + status, "tick": int(tick),
+                                            "xy": [round(float(x), 2), round(float(y), 2)]}],
+                            spatial={"place_id": place_id,
+                                     "action_result_id": f"exploration_{status}:{int(tick)}",
+                                     "world_id": self._runtime_ctx.get("world_id")})
+        if isinstance(e, dict):
+            e["visit_count"] = prior_visits + 1
+            self.save_memory()
+        return e
 
     def confirmed_exploration(self):
         for e in self.memory:
