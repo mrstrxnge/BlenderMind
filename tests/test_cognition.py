@@ -54,7 +54,7 @@ class LifeTests(unittest.TestCase):
                                        needs={"muedigkeit":.95}))
         self.assertEqual({v for _,v in s["changes"]},{"moved","rotated","resized","reparented"})
         self.assertFalse(s["beliefs"][0]["verified"])
-        self.assertFalse(s["dreams"][0]["verified"])
+        self.assertNotIn("dreams",s)
         self.assertEqual(len(s["objects"]),1)
 
     def test_replay_duplicate_and_isolation(self):

@@ -1,11 +1,63 @@
 """One local SQLite journal per mind. Immutable inputs and replayable snapshots."""
 import json
+import math
 import sqlite3
 import time
 from pathlib import Path
 from .cognition import initial, reduce_event
 
-REDUCER_VERSION = 2
+REDUCER_VERSION = 3
+EVENT_VERSION = 1
+
+
+def _number(value):
+    return type(value) in (int,float) and math.isfinite(value)
+
+
+def _vector(value, length):
+    return isinstance(value,(list,tuple)) and len(value) == length and all(_number(v) for v in value)
+
+
+def validate(event):
+    """Reject malformed new inputs; historical records remain replayable."""
+    if event.get("type") not in ("step","offline"):
+        raise ValueError("Unknown event type")
+    if not _number(event["dt"]) or event["dt"] < 0:
+        raise ValueError("Invalid elapsed time")
+    if event["type"] == "offline":
+        if event.get("tick") is not None:
+            raise ValueError("Offline event must not have a tick")
+        return
+    if type(event["tick"]) is not int or event["tick"] <= 0:
+        raise ValueError("Invalid tick")
+    if not _vector(event["pose"],3):
+        raise ValueError("Invalid pose")
+    need = event["needs"]["muedigkeit"]
+    if not _number(need) or not 0 <= need <= 1:
+        raise ValueError("Invalid fatigue")
+    if not all(isinstance(event[k],str) for k in ("action","source")):
+        raise ValueError("Invalid action or source")
+    if not isinstance(event["seen"],dict) or not isinstance(event["missing"],list):
+        raise ValueError("Invalid observation")
+    for key, obj in event["seen"].items():
+        if (not isinstance(key,str) or not isinstance(obj,dict)
+                or not isinstance(obj.get("name"),str)
+                or not _vector([obj.get("x"),obj.get("y")],2)
+                or not _number(obj.get("confidence")) or not 0 <= obj["confidence"] <= 1):
+            raise ValueError("Invalid observed object")
+    if not all(isinstance(key,str) for key in event["missing"]):
+        raise ValueError("Invalid missing object ID")
+    if not isinstance(event["messages"],list) or not all(
+        isinstance(m,(tuple,list)) and len(m)==2 and all(isinstance(v,str) for v in m)
+        for m in event["messages"]
+    ):
+        raise ValueError("Invalid message")
+    if type(event["new"]) is not bool:
+        raise ValueError("Invalid exploration flag")
+    if event.get("status") in ("arrived","aborted") and not _vector(event.get("target"),2):
+        raise ValueError("Missing or invalid result target")
+    if event.get("target") is not None and not _vector(event["target"],2):
+        raise ValueError("Invalid target")
 
 
 class Journal:
@@ -37,26 +89,38 @@ class Journal:
                         self.db.execute("INSERT INTO legacy VALUES (?,?)", (name,p.read_bytes()))
         self.state = self.replay()
 
-    def replay(self, until=2**63-1):
+    def replay(self, until=2**63-1, *, use_snapshots=True):
         columns = {row[1] for row in self.db.execute("PRAGMA table_info(snapshots)")}
         row = None
-        if "version" in columns:
+        if use_snapshots and "version" in columns:
             row = self.db.execute("SELECT id,state FROM snapshots WHERE stream=? AND id<=? AND version=? ORDER BY id DESC LIMIT 1",
                                   (self.key,until,REDUCER_VERSION)).fetchone()
         start, s = (row[0],json.loads(row[1])) if row else (0,initial())
-        for data, in self.db.execute("SELECT payload FROM events WHERE stream=? AND id>? AND id<=? ORDER BY id",
+        for event_id,data in self.db.execute("SELECT id,payload FROM events WHERE stream=? AND id>? AND id<=? ORDER BY id",
                                      (self.key,start,until)):
-            reduce_event(s,json.loads(data))
+            reduce_event(s,dict(json.loads(data),event_id=event_id))
         return s
 
     def append(self, event):
+        validate(event)
+        # Normalize through JSON so live and replay use identical lists and values.
+        payload = json.dumps(dict(event,schema_version=EVENT_VERSION),allow_nan=False)
+        event = json.loads(payload)
         try:
             with self.db:
-                row = self.db.execute("INSERT OR IGNORE INTO events(stream,tick,payload,stamp) VALUES(?,?,?,?)",
-                                      (self.key,event.get("tick"),json.dumps(event,allow_nan=False),time.time()))
-                if row.rowcount == 0:
-                    return False
-                reduce_event(self.state,event)
+                self.db.execute("BEGIN IMMEDIATE")
+                tick = event.get("tick")
+                if tick is not None:
+                    if self.db.execute("SELECT 1 FROM events WHERE stream=? AND tick=?",
+                                       (self.key,tick)).fetchone():
+                        return False
+                    last = self.db.execute("SELECT max(tick) FROM events WHERE stream=?",
+                                           (self.key,)).fetchone()[0]
+                    if last is not None and tick < last:
+                        raise ValueError("Out-of-order tick")
+                row = self.db.execute("INSERT INTO events(stream,tick,payload,stamp) VALUES(?,?,?,?)",
+                                      (self.key,tick,payload,time.time()))
+                reduce_event(self.state,dict(event,event_id=row.lastrowid))
                 if self.state["events"] % 100 == 0:
                     self.db.execute("INSERT INTO snapshots(id,stream,state,version) VALUES(?,?,?,?)",
                                     (row.lastrowid,self.key,json.dumps(self.state),REDUCER_VERSION))

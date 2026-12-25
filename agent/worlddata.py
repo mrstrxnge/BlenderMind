@@ -20,9 +20,27 @@ with open(_CITY_PATH, encoding="utf-8") as _f:
 _OBJ_PATH = os.path.join(_WORLD_DIR, "objekte.json")
 
 
-def load_objects(path):
+def load_objects(path, *, strict=False):
     with open(path, encoding="utf-8") as f:
         objects = json.load(f)
+    if strict:
+        if not isinstance(objects,list) or not objects:
+            raise ValueError("Empty or invalid object export")
+        uuids = set()
+        for obj in objects:
+            if not isinstance(obj,dict) or not isinstance(obj.get("name"),str):
+                raise ValueError("Invalid object")
+            for key in ("x","y","r","h"):
+                value = obj.get(key,0 if key in ("r","h") else None)
+                if type(value) not in (int,float) or not math.isfinite(value):
+                    raise ValueError("Invalid object geometry")
+                if key in ("r","h") and value < 0:
+                    raise ValueError("Invalid object extent")
+            uid = obj.get("uuid")
+            if uid is not None:
+                if not isinstance(uid,str) or not uid or uid in uuids:
+                    raise ValueError("Invalid or duplicate UUID")
+                uuids.add(uid)
     ids = {o["id"] for o in objects if "id" in o}
     for obj in objects:
         if obj.get("parent_id") not in ids or obj.get("parent_id") == obj.get("id"):
@@ -31,7 +49,7 @@ def load_objects(path):
 
 
 try:
-    OBJECTS = load_objects(_OBJ_PATH)
+    OBJECTS = load_objects(_OBJ_PATH, strict=True)
     OBJECTS_READY = True
 except Exception:  # noqa: BLE001
     OBJECTS = []

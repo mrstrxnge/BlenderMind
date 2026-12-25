@@ -37,7 +37,7 @@ class Eyes:
             reach = d if absent else max(0, d-min(.4, o.get("r", 0)))
             if raycast(x, y, a, nearby, reach) < reach-1e-6:
                 return
-            return (1-d/12) * (.95 if off <= 10 else .75 if off <= 30 else .45)
+            return ((1-d/12) * (.95 if off <= 10 else .75 if off <= 30 else .45), d, a)
 
         i, j = self.bin(dict(x=x, y=y))
         seen = []
@@ -49,9 +49,11 @@ class Eyes:
                         seen.append((d, key, o))
         out = {}
         for _, key, o in sorted(seen, key=lambda a: a[:2])[:80]:
-            confidence = visible(o)
-            if confidence is not None:
-                out[key] = dict(o, confidence=round(confidence, 3))
+            observation = visible(o)
+            if observation is not None:
+                confidence, distance, bearing = observation
+                out[key] = dict(o, confidence=round(confidence, 3), source="geometry",
+                                distance=round(distance,3), bearing=round(bearing,3))
         missing = [k for k, o in known.items() if k not in out
                    and (k not in self.ids or math.dist(self.positions[k],(o["x"],o["y"])) > max(.1,o.get("r",0)))
                    and (not o.get("missing") or o.get("checking"))

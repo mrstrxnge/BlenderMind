@@ -59,7 +59,7 @@ Dieser Plan ersetzt die alphabetische Ausbaupflicht. Bestehende funktionierende 
 
 ## Nicht-Ziele und Altbestand
 
-Y ist ausdrücklich ausgeschlossen. Keine neuen Mehragentenfunktionen. Bestehende Labor-, Fork- und Remote-CLI-Funktionen sind Altbestand, keine Produktanforderung; nicht automatisch starten, nicht weiter ausbauen, nicht ohne Abhängigkeitsprüfung löschen. Keine neuen Träume, universellen Planer, Objektmanipulation, festgelegten Hobbys oder alternativen Lebensverläufe. Keine zusätzlichen Prozesse ohne konkreten nachgewiesenen Bedarf und neue Freigabe.
+Y ist ausdrücklich ausgeschlossen. Keine neuen Mehragentenfunktionen. Das Labor ist jetzt auf genau einen Bewohner beschränkt. Alte Streams bleiben lesbar. Fork- und Remote-CLI-Funktionen sind Altbestand, keine Produktanforderung; nicht automatisch starten, nicht weiter ausbauen, nicht ohne Abhängigkeitsprüfung löschen. Keine neuen Träume, universellen Planer, Objektmanipulation, festgelegten Hobbys oder alternativen Lebensverläufe. Keine zusätzlichen Prozesse ohne konkreten nachgewiesenen Bedarf und neue Freigabe.
 
 ## Definition fertig
 

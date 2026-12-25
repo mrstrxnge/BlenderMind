@@ -16,7 +16,7 @@ def initial():
     return dict(seconds=0, completed=[], mood=0., arousal=.3, control=.5, mental=0., fatigue=0.,
                 regions={}, objects={}, beliefs=[], interests={}, habits={}, history=[], episodes=[],
                 confidence=.5, successes=0, attempts=0, goal=None, focus=None,
-                surprise=0., questions=[], changes=[], social={}, sleep=False, dreams=[],
+                surprise=0., questions=[], changes=[], social={}, sleep=False,
                 curiosity=.5, persistence=.5, events=0, previous=None, boredom=0.)
 
 
@@ -109,7 +109,9 @@ def reduce_event(s, e):
     if e["messages"]:
         s["mood"] = clamp(s["mood"]+.02,-1)
     status = e.get("status")
-    if status in ("arrived","aborted"):
+    if status == "aborted" and (e.get("cancel") or e["messages"]):
+        s["goal"] = None  # An interruption is not a failed expedition.
+    elif status in ("arrived","aborted"):
         success = int(status == "arrived")
         if success and e.get("intent") != "revisit":
             s.setdefault("completed",[]).append(e["target"])
@@ -137,16 +139,14 @@ def reduce_event(s, e):
         s["goal"] = dict(target=e["target"], status="active", tick=tick,
                          started=previous.get("started",tick) if same else tick,
                          intent=e.get("intent","explore"))
-    elif e["source"] == "kommando" or e.get("cancel"):
+    elif e["source"] == "kommando" or e.get("cancel") or e["messages"]:
         s["goal"] = None
     elif s["goal"]:
         s["goal"]["status"] = "paused"
     if s["goal"] and tick-s["goal"].get("started",s["goal"]["tick"]) > 12:
         s["goal"] = None
-    sleep = e["action"] == "warten" and s["fatigue"] > (.45 if s["sleep"] else .85)
-    if sleep and not s["sleep"] and s["objects"]:
-        s["dreams"] = (s["dreams"] + [dict(type="dream", tick=tick,
-                          imagined=list(s["objects"])[-3:], verified=False)])[-8:]
+    sleep = (e["action"] == "warten" and not e["messages"] and not e.get("cancel")
+             and e["source"] != "kommando" and s["fatigue"] > (.45 if s["sleep"] else .85))
     s["sleep"] = sleep
     if sleep and e["action"] == "warten":
         s["mental"] *= .5**(dt/60)

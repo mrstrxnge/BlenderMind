@@ -1,5 +1,16 @@
 # Handoff — BlenderMind (Stand 25.12.2026)
 
+## Aktueller Code: Kernvision, erste Bereinigung | 25.12.2026
+
+**Für die nächste KI:**
+- Y ist aus. `agent.lab` akzeptiert genau einen Agenten, Stream `local`. Alte nummerierte Streams nur lesen. Kein KI-zu-KI-Chat. Keine neuen Mehragententests.
+- T: Ruhe bleibt, Träume werden nicht mehr erzeugt. Chat und Kommandos unterbrechen Schlaf; eine unterbrochene Expedition senkt die Erfolgsschätzung nicht.
+- I/L/X: Journal validiert neue Events vor INSERT, speichert Schema-Version 1 und verwendet die DB-ID als Quellen-ID der Episoden. Doppelte Ticks ändern nichts, rückwärts laufende Ticks und ungültige Zeit werden abgelehnt. Reducer-Snapshot-Version 3; alte Events bleiben unverändert und werden erneut gelesen. JSON-Normalisierung sorgt für identische Live-/Replay-Typen. Kein vollständiger Action-ID/Lifecycle-Vertrag implementiert.
+- J/K: echte Objektdatei wird strenger geprüft; leerer/kaputter Export und doppelte UUIDs gelten nicht als gültige Objektliste. Sensor gibt bei Sicht die Quelle geometry, Abstand und Blickwinkel in Weltkoordinaten aus. Keine neue Exportpipeline, keine neuen Welt-IDs.
+- W/X: Remote und Fork bleiben ausschließlich kompatibler Altbestand; nicht aktiv weiterentwickeln. Keine Nutzerdaten gelöscht.
+- Tests: 136 Python-Tests erfolgreich, Labortest 1000 Schritte auf vorhandener Repo-Karte: 128 Ankünfte (21 Wiederbesuche), 347 Zellen, 0 vom Controller gemeldete Kollisionen, 13.22 ms/Schritt; Replay ohne Snapshots identisch mit Snapshot-Replay. Benchmarkziel unter 10 ms noch nicht erreicht. Kein Nachweis für Original-Blender-Szene, Mac/Swift, echten LLM-Server oder 10k Schritte.
+- Nächste Priorität: echte App-Abnahme, dann identischer Zeit-/Action-ID-Vertrag und Wiederanlauf. Kein neues Subsystem ohne konkreten Bedarf.
+
 ## Verbindlicher Richtungswechsel | 25.12.2026
 
 [VISION_I_Z.md](VISION_I_Z.md) ist jetzt die reduzierte Kernvision A–Z mit acht Kernsystemen. Y ist ausdrücklich ausgeschlossen; keine Mehragentenentwicklung. W als separater Prozess und X als alternative Lebensverläufe sind keine Ausbauziele. Z bleibt Einzelagenten-Abnahme. Vorhandene Hilfsfunktionen und Nutzerdaten nicht blind löschen. Alle folgenden Abschnitte dokumentieren historischen Implementierungsstand; frühere Ausbauaufträge sind durch die neue Vision ersetzt. Diese Änderung betrifft nur Dokumentation, keine Laufzeittests.

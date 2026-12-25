@@ -26,6 +26,8 @@ def encode(state, event):
                               .45 if kind == "noticed" else .95))
     for speaker, text in event["messages"][:3]:
         entries.append(_entry(tick, now, "statement", text, pose, .65, "statement:"+speaker))
+    for entry in entries:
+        entry["event_id"] = event.get("event_id")
     memories = state.setdefault("episodes", [])
     memories.extend(entries)
     # Retain greatest decayed importance, deterministic tie break.
