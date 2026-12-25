@@ -37,6 +37,12 @@ Lies zuerst docs/FOUNDATION.md. Im Foundation-Fenster eine .blend auswählen, st
 - **ALL_SOLID** (`world/build_flatmap.py`, Default an, `BM_ALL_SOLID=0` aus): Hindernis-Dreiecke werden in die XY-Ebene projiziert und in 0,5-m-Zellen gerastert (Kanten alle 10 cm + Innenfläche) → jedes Objekt blockiert seine Grundfläche lückenlos. 1 676 Zellen aus 42 k Quell-Dreiecken (evaluiert 1,17 Mio.), 125 Blocker-Rechtecke, 153 954 begehbare Zellen. Verifiziert: Haus nicht betretbar (quer 26 m Weg statt 22 m Luftlinie), Windmühle/Zelte/Bäume/Tiere blockiert; keine Lücke an dünnen Wänden.
 - Neubau: `bash tools/rebuild_map.sh "<pack>"` (~9 s). App-Bundle enthält den neuen Builder.
 
+## 25.12.2026 — LLM-Wechsel in der App (v6.20)
+
+- `Engine.loadConfig()` findet Modelle jetzt aus zwei Quellen: bundled (`Resources/models/manifest.json`, derzeit Qwen3.5 4B) **und** `~/Library/Application Support/BlenderMind/models/` (alle `*.gguf`-Paare mit `*-mmproj.gguf`; auf diesem Mac als Symlink auf `~/Desktop/BlenderMind/models`). Auswahl wird in `Application Support/BlenderMind/active_model.txt` gemerkt.
+- `Engine.selectModel(id)`: im Header-Dropdown (sichtbar bei >1 Modell) wählbar; **im laufenden Betrieb** wird llama-server auf demselben Port mit dem neuen Modell neu gestartet (Blender/Mind laufen weiter, `switchingModel` unterdrückt Watchdog), sonst nur gespeichert. Schöne Labels für qwen35/qwen3vl/gemma4/lfm3vl/minicpm-v46.
+- Modelle (lokal vorhanden): Qwen3.5 0.8B/2B/4B, Qwen3-VL 2B/4B/8B, Gemma 4 E2B/E4B, LFM3-VL 2B, MiniCPM-V 4.6 (MTP-Dateien werden ignoriert).
+
 ## Aktueller Code: Kernvision, erste Bereinigung | 25.12.2026
 
 **Für die nächste KI:**

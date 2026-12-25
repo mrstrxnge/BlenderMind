@@ -174,9 +174,9 @@ struct ContentView: View {
             Circle().fill(engine.running ? (engine.paused ? Color.orange : accent) : Color.gray).frame(width: 8,height: 8)
             Text(engine.running ? (engine.paused ? "Pausiert" : "Live") : "Bereit").font(.callout)
             if engine.models.count > 1 {
-                Picker("Modell",selection: $engine.modelId) {
+                Picker("LLM", selection: Binding(get: { engine.modelId }, set: { engine.selectModel($0) })) {
                     ForEach(engine.models) { model in Text(model.label).tag(model.id) }
-                }.labelsHidden().frame(width: 158).disabled(engine.running)
+                }.labelsHidden().frame(width: 190).help("LLM wechseln (wird beim Laufen neu gestartet, Welt bleibt)")
             }
             if engine.running {
                 Button(engine.paused ? "Weiter" : "Pause") { engine.togglePause() }

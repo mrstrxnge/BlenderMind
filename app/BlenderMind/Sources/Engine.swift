@@ -92,6 +92,9 @@ final class Engine: ObservableObject {
     @Published var fps: Double = 0
     @Published var models: [ModelDef] = []
     @Published var modelId = ""
+    /// Aufgelöste Dateipfade je Modell-ID (bundled oder Benutzerordner)
+    private var modelPaths: [String: (model: URL, mmproj: URL)] = [:]
+    private var switchingModel = false
     @Published var finishText = ""
     @Published var maps: [MapInfo] = []
     @Published var activeMapId = "builtin"
@@ -372,13 +375,94 @@ final class Engine: ObservableObject {
     // MARK: - Konfiguration
 
     func loadConfig() {
+        var found: [ModelDef] = []
+        modelPaths = [:]
+        // 1) Mitgelieferte Modelle (Resources/models/manifest.json)
         if let data = try? Data(contentsOf: resourceURL("models/manifest.json")),
            let m = try? JSONDecoder().decode([ModelDef].self, from: data) {
-            models = m.filter { fm.fileExists(atPath: resourceURL("models/\($0.model)").path) }
-            if let f = models.first { modelId = f.id }
+            for d in m {
+                let mu = resourceURL("models/\(d.model)")
+                let mm = resourceURL("models/\(d.mmproj)")
+                if fm.fileExists(atPath: mu.path), fm.fileExists(atPath: mm.path) {
+                    found.append(d)
+                    modelPaths[d.id] = (mu, mm)
+                }
+            }
+        }
+        // 2) Eigener Modellordner: Application Support/BlenderMind/models (alle *.gguf-Paare mit *-mmproj.gguf)
+        let userDir = supportDir.appendingPathComponent("models", isDirectory: true)
+        if let names = try? fm.contentsOfDirectory(atPath: userDir.path) {
+            let ggufs = names.filter { $0.lowercased().hasSuffix(".gguf") }.sorted()
+            for mm in ggufs where mm.lowercased().hasSuffix("-mmproj.gguf") {
+                let prefix = String(mm.dropLast("-mmproj.gguf".count))
+                let cands = ggufs.filter {
+                    $0 != mm && $0.hasPrefix(prefix + "-") && !$0.lowercased().contains("mmproj")
+                        && !$0.lowercased().contains("mtp")
+                }
+                let pick = cands.first(where: {
+                    let l = $0.lowercased()
+                    return l.contains("-q4") || l.contains("-q5") || l.contains("-q6") || l.contains("-q8") || l.contains("f16")
+                }) ?? cands.first
+                guard let pick = pick, !found.contains(where: { $0.model == pick }) else { continue }
+                let id = "user:" + pick
+                let nd = ModelDef(id: id, label: prettyModelLabel(pick), model: pick, mmproj: mm)
+                found.append(nd)
+                modelPaths[id] = (userDir.appendingPathComponent(pick), userDir.appendingPathComponent(mm))
+            }
+        }
+        models = found
+        // Zuletzt gewähltes Modell wiederherstellen
+        let savedURL = supportDir.appendingPathComponent("active_model.txt")
+        let saved = (try? String(contentsOf: savedURL, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if let m = models.first(where: { $0.id == saved }) {
+            modelId = m.id
+        } else if let f = models.first {
+            modelId = f.id
         }
         if models.isEmpty {
-            status = "Keine Modelldateien gefunden — models/manifest.json prüfen."
+            status = "Keine Modelldateien gefunden — models/manifest.json oder Application Support/BlenderMind/models prüfen."
+        }
+    }
+
+    /// Lesbarer Name für Modelldateien wie qwen35-4b-q4.gguf → "Qwen3.5 4B"
+    private func prettyModelLabel(_ file: String) -> String {
+        let l = file.lowercased()
+        let known: [(String, String)] = [
+            ("qwen35-08b", "Qwen3.5 0.8B"), ("qwen35-2b", "Qwen3.5 2B"), ("qwen35-4b", "Qwen3.5 4B"),
+            ("qwen3vl-2b", "Qwen3-VL 2B"), ("qwen3vl-4b", "Qwen3-VL 4B"), ("qwen3vl-8b", "Qwen3-VL 8B"),
+            ("gemma4-e2b", "Gemma 4 E2B"), ("gemma4-e4b", "Gemma 4 E4B"),
+            ("lfm3vl-2b", "LFM3-VL 2B"), ("minicpm-v46", "MiniCPM-V 4.6"),
+            ("qwen35-4b-mtp", "Qwen3.5 4B (MTP)"),
+        ]
+        for (k, v) in known where l.contains(k) { return v + " · " + file.replacingOccurrences(of: ".gguf", with: "") }
+        return file.replacingOccurrences(of: ".gguf", with: "")
+    }
+
+    /// Modell wählen: speichert die Wahl; läuft die App, wird llama-server im Hintergrund neu gestartet
+    /// (gleicher Port, Blender und Mind laufen weiter — der Dialog geht nach dem Laden nahtlos weiter).
+    func selectModel(_ id: String) {
+        guard id != modelId, let m = models.first(where: { $0.id == id }) else { return }
+        try? fm.createDirectory(at: supportDir, withIntermediateDirectories: true)
+        try? id.write(to: supportDir.appendingPathComponent("active_model.txt"), atomically: true, encoding: .utf8)
+        guard running, let dir = runDir else {
+            modelId = id
+            return
+        }
+        modelId = id
+        switchingModel = true
+        serverRestarts = 0
+        status = "Wechsle Modell auf \(m.label) …"
+        let old = server
+        server = nil
+        old?.terminationHandler = nil
+        old?.terminate()
+        let port = serverPort
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
+            guard let self, self.running, !self.shuttingDown else { return }
+            self.startServer(model: m, port: port, dir: dir) { ok in
+                self.switchingModel = false
+                self.status = ok ? "Modell gewechselt: \(m.label)." : "Modellwechsel fehlgeschlagen."
+            }
         }
     }
 
@@ -433,9 +517,10 @@ final class Engine: ObservableObject {
         let fh = try? FileHandle(forWritingTo: logURL)
         let p = Process()
         p.executableURL = llamaURL()
+        let (mURL, mmURL) = modelPaths[model.id] ?? (resourceURL("models/\(model.model)"), resourceURL("models/\(model.mmproj)"))
         p.arguments = [
-            "-m", resourceURL("models/\(model.model)").path,
-            "--mmproj", resourceURL("models/\(model.mmproj)").path,
+            "-m", mURL.path,
+            "--mmproj", mmURL.path,
             "--port", "\(port)", "-ngl", "99", "-c", "8192", "--no-warmup", "--host", "127.0.0.1",
             "-np", "2", "--cache-reuse", "256", "--reasoning", "off",
         ]
@@ -461,7 +546,7 @@ final class Engine: ObservableObject {
 
     /// Server-Watchdog: unerwarteter Abgang → gleicher Port, bis 3× in Folge.
     private func serverExited(_ proc: Process) {
-        guard server === proc, running, !shuttingDown else { return }
+        guard server === proc, running, !shuttingDown, !switchingModel else { return }
         if serverRestarts < 3, let model = models.first(where: { $0.id == modelId }), let dir = runDir {
             serverRestarts += 1
             status = "Modell-Server abgestürzt — Neustart \(serverRestarts)/3 …"
