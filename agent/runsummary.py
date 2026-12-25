@@ -87,6 +87,23 @@ def _count_entries_with_dup(rows, jaccard_same, trigram_same):
     return len(flagged)
 
 
+def _error_classes(logs):
+    """Zählt Inferenzfehler je Klasse (neues Feld llm_fehler_art; alte Logs per Textklassifikation)."""
+    try:
+        from . import brain as B
+    except Exception:  # noqa: BLE001
+        B = None
+    out = {}
+    for e in logs or []:
+        if not e.get("llm_fehler"):
+            continue
+        cls = e.get("llm_fehler_art") or ((e.get("llm_diag") or {}).get("error_class"))
+        if not cls:
+            cls = B.classify_error_text(e.get("llm_fehler")) if B is not None else "unknown"
+        out[cls] = out.get(cls, 0) + 1
+    return out
+
+
 def gate_summary(events):
     ev = [e for e in (events or []) if isinstance(e, dict)]
     acts, kinds, tries = {}, {}, []
@@ -143,7 +160,8 @@ def build_run_summary(run_dir, mind=None, policy=None):
                   "kommando": sum(1 for e in logs if e.get("quelle") == "kommando"),
                   "chat_antworten": chat_yes, "model_sagen_nonempty": len(sayings),
                   "model_sagen_ohne_chat_antwort": sum(1 for e in sayings if not e.get("chat_antwort")),
-                  "llm_fehler": sum(1 for e in logs if e.get("llm_fehler"))},
+                  "llm_fehler": sum(1 for e in logs if e.get("llm_fehler")),
+                  "llm_fehler_by_class": _error_classes(logs)},
         "tokens": {"prompt_tokens": _stats([e.get("prompt_tokens") for e in logs]),
                    "out_tokens": _stats([e.get("out_tokens") for e in logs]),
                    "latency_s": _stats([e.get("latency_s") for e in logs]),

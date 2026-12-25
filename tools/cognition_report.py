@@ -59,6 +59,7 @@ def print_run(r):
     _line("out_tokens median/max", r["out_tokens_median_max"])
     _line("state_text chars median/max", r["state_text_chars_median_max"])
     _line("latenz_s median", r["latency_s_median"])
+    _line("llm_fehler nach Klasse", r.get("error_classes"))
     _line("Telemetriedateien", r["telemetry_files"])
     _line("Events", r["events"])
 

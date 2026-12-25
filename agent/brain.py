@@ -3,6 +3,7 @@ import base64
 import json
 import re
 import time
+import urllib.error
 import urllib.request
 
 from . import worlddata as W
@@ -95,7 +96,77 @@ Bleib konkret, erfinde nichts, was nicht in den Erlebnissen steht. Sprich Deutsc
 
 
 class BrainError(RuntimeError):
-    pass
+    """Fehler mit Diagnose-Dict (diag). `diag["error_class"]` ist eine der ERROR_CLASSES."""
+
+    def __init__(self, msg, diag=None):
+        super().__init__(msg)
+        self.diag = diag or {}
+
+
+ERROR_CLASSES = ("output_truncated", "invalid_json", "schema_violation", "empty_response",
+                 "reasoning_overflow", "context_overflow", "transport_error", "timeout", "unknown")
+
+
+def classify_error_text(text):
+    """Ordnet Fehlertexte (v. a. alte Logs vor Phase 2A) grob einer Klasse zu — nur Diagnose."""
+    t = str(text or "").lower()
+    if "timeout" in t or "timed out" in t:
+        return "timeout"
+    if re.search(r"http error 5\d\d|service unavailable|connection refused|connection reset|urlopen error|remote end closed", t):
+        return "transport_error"
+    if re.search(r"http error 4\d\d", t):
+        return "context_overflow" if ("context" in t or "exceed" in t) else "unknown"
+    if "unterminated string" in t or "expecting value" in t or "jsondecodeerror" in t or "json object must be" in t:
+        return "invalid_json"
+    if "kein json-objekt" in t or "schema" in t or "validation" in t:
+        return "schema_violation"
+    if "leer" in t or "empty response" in t:
+        return "empty_response"
+    return "unknown"
+
+
+def _http_body(e):
+    try:
+        return e.read().decode("utf-8", "replace")[:800]
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def classify_exception(e, *, content=None, finish_reason=None, reasoning=None, body=""):
+    """Klassifiziert eine Exception/einen Fehlerzustand deterministisch anhand verfügbarer Daten."""
+    import socket
+    if isinstance(e, (socket.timeout, TimeoutError)):
+        return "timeout"
+    if isinstance(e, json.JSONDecodeError):
+        if content is not None and not str(content).strip():
+            return "reasoning_overflow" if reasoning else "empty_response"
+        if finish_reason == "length":
+            return "output_truncated"
+        return "invalid_json"
+    if isinstance(e, urllib.error.HTTPError):
+        b = (body or _http_body(e)).lower()
+        if e.code in (400, 413):
+            if "context" in b or "exceed" in b or "too long" in b or "n_ctx" in b:
+                return "context_overflow"
+            return "unknown"
+        return "transport_error"
+    if isinstance(e, urllib.error.URLError):
+        r = str(getattr(e, "reason", e)).lower()
+        return "timeout" if "timed out" in r or "timeout" in r else "transport_error"
+    if isinstance(e, ValueError):
+        return "schema_violation"
+    msg = str(e).lower()
+    if "timed out" in msg or "timeout" in msg:
+        return "timeout"
+    if "connection" in msg or "urlopen" in msg or "http error" in msg:
+        return "transport_error"
+    return "unknown"
+
+
+class _ClassifiedError(Exception):
+    def __init__(self, cls, text):
+        super().__init__(text)
+        self.error_class = cls
 
 
 def validate_action(obj):
@@ -294,13 +365,48 @@ class Brain:
         with urllib.request.urlopen(req, timeout=timeout or self.timeout) as resp:
             return json.loads(resp.read())
 
-    def _chat(self, payload, timeout=None):
+    def _chat_raw(self, payload, timeout=None):
+        """Rohe Chat-Antwort: (content, reasoning, finish_reason, res). Wirft bei Transport-/HTTP-Fehlern."""
         res = self._post("/v1/chat/completions", payload, timeout)
-        msg = res["choices"][0]["message"]
-        return (msg.get("content") or "").strip(), res
+        ch = (res.get("choices") or [{}])[0]
+        msg = ch.get("message") or {}
+        content = (msg.get("content") or "").strip()
+        reasoning = (msg.get("reasoning_content") or msg.get("reasoning") or "")
+        return content, str(reasoning or "").strip(), ch.get("finish_reason"), res
+
+    def _chat(self, payload, timeout=None):
+        content, _, _, res = self._chat_raw(payload, timeout)
+        return content, res
+
+    def _diag(self, *, attempt, error_class, error_text="", payload=None, res=None, content="", reasoning="",
+              finish_reason=None, elapsed=None):
+        """Diagnose-Datensatz für einen Inferenzversuch (wird in BrainError.diag & Logs abgelegt)."""
+        usage = (res or {}).get("usage") or {}
+        timings = (res or {}).get("timings") or {}
+        ch = ((res or {}).get("choices") or [{}])[0] if res else {}
+        msgkeys = sorted(((res or {}).get("choices") or [{}])[0].get("message", {}).keys()) if res else []
+        return {
+            "error_class": error_class,
+            "error_text": (str(error_text) or "")[:400],
+            "attempt": attempt,
+            "model": self.tag,
+            "max_tokens": (payload or {}).get("max_tokens"),
+            "temperature": (payload or {}).get("temperature"),
+            "finish_reason": finish_reason if finish_reason is not None else ch.get("finish_reason"),
+            "prompt_tokens": int(usage.get("prompt_tokens") or 0) or None,
+            "completion_tokens": int(usage.get("completion_tokens") or 0) or None,
+            "tok_per_s": round(float(timings.get("predicted_per_second") or 0.0), 1) or None,
+            "elapsed_s": round(float(elapsed), 2) if elapsed is not None else None,
+            "content_chars": len(content or ""),
+            "content_head": (content or "")[:120],
+            "content_tail": (content or "")[-80:] if content else "",
+            "reasoning_chars": len(reasoning or ""),
+            "message_keys": msgkeys,
+            "request_has_image": bool(payload and any(isinstance(m.get("content"), list) for m in payload.get("messages", []))),
+        }
 
     def decide(self, png_path, state_text, task_text="", fast=False, intents=False):
-        """Bild + Zustand → validierte Aktion. Wirft BrainError nach 2 Fehlversuchen.
+        """Bild + Zustand → validierte Aktion. Wirft BrainError (mit .diag) nach 2 Fehlversuchen.
         `task_text` bleibt nur aus Kompatibilität (v1) erhalten und wird nicht mehr angehängt."""
         with open(png_path, "rb") as f:
             b64 = base64.b64encode(f.read()).decode("ascii")
@@ -324,27 +430,65 @@ class Brain:
                                 "json_schema": {"name": "action", "schema": schema, "strict": True}},
         }
         last_err = None
+        last_diag = None
         for attempt in range(2):
             t0 = time.time()
+            res = None
+            content = reasoning = ""
+            finish = None
             try:
-                content, res = self._chat(payload)
+                content, reasoning, finish, res = self._chat_raw(payload)
                 dt = time.time() - t0
-                obj = json.loads(content)
-                action, warnings = validate_action(obj)
+                if not content:
+                    if reasoning:
+                        raise _ClassifiedError("reasoning_overflow", "leere Antwort, nur Reasoning-Inhalt")
+                    if finish == "length":
+                        raise _ClassifiedError("output_truncated", "leere Antwort (finish_reason=length)")
+                    raise _ClassifiedError("empty_response", "leere Antwort")
+                try:
+                    obj = json.loads(content)
+                except json.JSONDecodeError as je:
+                    if finish == "length":
+                        raise _ClassifiedError("output_truncated", str(je))
+                    raise _ClassifiedError("invalid_json", str(je))
+                try:
+                    action, warnings = validate_action(obj)
+                except Exception as ve:  # noqa: BLE001
+                    raise _ClassifiedError("schema_violation", f"{type(ve).__name__}: {ve}")
                 usage = res.get("usage") or {}
                 timings = res.get("timings") or {}
+                diag = self._diag(attempt=attempt + 1, error_class=None, payload=payload, res=res,
+                                  content=content, reasoning=reasoning, finish_reason=finish, elapsed=dt)
                 return {
                     "raw": content, "action": action, "warnings": warnings, "intent_input": "intent" in obj,
                     "latency_s": round(dt, 2),
                     "prompt_tokens": int(usage.get("prompt_tokens") or 0),
                     "out_tokens": int(usage.get("completion_tokens") or 0),
                     "tok_per_s": round(float(timings.get("predicted_per_second") or 0.0), 1),
+                    "llm_diag": diag,
                 }
-            except Exception as e:  # Netzwerk, JSON, Schema
+            except _ClassifiedError as ce:
+                last_err = ce
+                last_diag = self._diag(attempt=attempt + 1, error_class=ce.error_class, error_text=str(ce),
+                                       payload=payload, res=res, content=content, reasoning=reasoning,
+                                       finish_reason=finish, elapsed=time.time() - t0)
+            except Exception as e:  # noqa: BLE001 — Netzwerk, HTTP, JSON, Schema
                 last_err = e
-                if attempt == 0:
-                    messages[1]["content"][0]["text"] += "\n(Wichtig: Antworte NUR mit gültigem JSON genau nach Schema.)"
-        raise BrainError(f"LLM-Antwort unbrauchbar nach 2 Versuchen: {last_err}")
+                last_diag = self._diag(attempt=attempt + 1,
+                                       error_class=classify_exception(e, content=content, finish_reason=finish,
+                                                                      reasoning=reasoning,
+                                                                      body=_http_body(e) if isinstance(e, urllib.error.HTTPError) else ""),
+                                       error_text=f"{type(e).__name__}: {e}", payload=payload, res=res,
+                                       content=content, reasoning=reasoning, finish_reason=finish,
+                                       elapsed=time.time() - t0)
+            if attempt == 0:
+                payload["messages"][1]["content"][0]["text"] += "\n(Wichtig: Antworte NUR mit gültigem JSON genau nach Schema.)"
+                if last_diag and last_diag.get("error_class") == "output_truncated":
+                    # konkreter technischer Fix: bei nachweisbar abgeschnittener Antwort (finish_reason=length)
+                    # bekommt der Wiederholungsversuch mehr Ausgabebudget (begrenzt)
+                    payload = dict(payload)
+                    payload["max_tokens"] = min(1600, int(payload.get("max_tokens") or 1000) * 3 // 2 + 100)
+        raise BrainError(f"LLM-Antwort unbrauchbar [{(last_diag or {}).get('error_class', 'unknown')}] nach 2 Versuchen: {last_err}", diag=last_diag)
 
     def reflect(self, summary_text, timeout=None):
         """Text-Only-Reflexion: Selbst + letzte Erlebnisse → Reflexions-JSON."""
@@ -358,17 +502,42 @@ class Brain:
             "response_format": {"type": "json_schema",
                                 "json_schema": {"name": "reflection", "schema": REFLECTION_SCHEMA, "strict": True}},
         }
-        content, _ = self._chat(payload, timeout)
-        obj = json.loads(content)
-        if not isinstance(obj, dict):
-            raise ValueError("Reflexion ist kein JSON-Objekt")
-        return obj
-
+        t0 = time.time()
+        res = None
+        content = reasoning = ""
+        finish = None
+        try:
+            content, reasoning, finish, res = self._chat_raw(payload, timeout)
+            dt = time.time() - t0
+            if not content:
+                if reasoning:
+                    raise _ClassifiedError("reasoning_overflow", "leere Antwort, nur Reasoning-Inhalt")
+                if finish == "length":
+                    raise _ClassifiedError("output_truncated", "leere Antwort (finish_reason=length)")
+                raise _ClassifiedError("empty_response", "leere Antwort")
+            try:
+                obj = json.loads(content)
+            except json.JSONDecodeError as je:
+                if finish == "length":
+                    raise _ClassifiedError("output_truncated", str(je))
+                raise _ClassifiedError("invalid_json", str(je))
+            if not isinstance(obj, dict):
+                raise _ClassifiedError("schema_violation", "Reflexion ist kein JSON-Objekt")
+            return obj
+        except Exception as e:  # noqa: BLE001
+            cls = e.error_class if isinstance(e, _ClassifiedError) else classify_exception(
+                e, content=content, finish_reason=finish, reasoning=reasoning,
+                body=_http_body(e) if isinstance(e, urllib.error.HTTPError) else "")
+            diag = self._diag(attempt=1, error_class=cls, error_text=f"{type(e).__name__}: {e}", payload=payload,
+                              res=res, content=content, reasoning=reasoning, finish_reason=finish,
+                              elapsed=time.time() - t0)
+            raise BrainError(f"Reflexion unbrauchbar: {e}", diag=diag)
 
     def memory_update(self, summary_text, timeout=None, max_tokens=1200):
         """Handoff + Konsolidierung (Text-only): Selbst, letzter Handoff, Erlebnisse, nummerierte Erinnerungen.
         Bei abgeschnittenem/unlesbarem JSON ein zweiter Versuch mit mehr Budget und Kürze-Hinweis."""
         last_err = None
+        last_diag = None
         for attempt in range(2):
             user = summary_text
             if attempt == 1:
@@ -384,12 +553,33 @@ class Brain:
                 "response_format": {"type": "json_schema",
                                     "json_schema": {"name": "handoff", "schema": HANDOFF_SCHEMA, "strict": True}},
             }
+            t0 = time.time()
+            res = None
+            content = reasoning = ""
+            finish = None
             try:
-                content, _ = self._chat(payload, timeout)
-                obj = json.loads(content)
-                if isinstance(obj, dict):
-                    return obj
-                last_err = ValueError("Handoff ist kein JSON-Objekt")
+                content, reasoning, finish, res = self._chat_raw(payload, timeout)
+                if not content:
+                    if reasoning:
+                        raise _ClassifiedError("reasoning_overflow", "leere Antwort, nur Reasoning-Inhalt")
+                    if finish == "length":
+                        raise _ClassifiedError("output_truncated", "leere Antwort (finish_reason=length)")
+                    raise _ClassifiedError("empty_response", "leere Antwort")
+                try:
+                    obj = json.loads(content)
+                except json.JSONDecodeError as je:
+                    if finish == "length":
+                        raise _ClassifiedError("output_truncated", str(je))
+                    raise _ClassifiedError("invalid_json", str(je))
+                if not isinstance(obj, dict):
+                    raise _ClassifiedError("schema_violation", "Handoff ist kein JSON-Objekt")
+                return obj
             except Exception as e:  # noqa: BLE001
                 last_err = e
-        raise ValueError(f"Handoff unbrauchbar: {last_err}")
+                cls = e.error_class if isinstance(e, _ClassifiedError) else classify_exception(
+                    e, content=content, finish_reason=finish, reasoning=reasoning,
+                    body=_http_body(e) if isinstance(e, urllib.error.HTTPError) else "")
+                last_diag = self._diag(attempt=attempt + 1, error_class=cls, error_text=f"{type(e).__name__}: {e}",
+                                       payload=payload, res=res, content=content, reasoning=reasoning,
+                                       finish_reason=finish, elapsed=time.time() - t0)
+        raise BrainError(f"Handoff unbrauchbar: {last_err}", diag=last_diag)

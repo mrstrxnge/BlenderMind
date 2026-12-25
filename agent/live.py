@@ -147,14 +147,14 @@ def _decide_worker(brain, frame, state_text, q, fast=False, intents=False, deadl
             return
         q.put({"state_text": state_text, **dec})
     except Exception as e:  # noqa: BLE001
-        q.put({"state_text": state_text, "error": f"{type(e).__name__}: {e}"})
+        q.put({"state_text": state_text, "error": f"{type(e).__name__}: {e}", "diag": getattr(e, "diag", None)})
 
 
 def _reflect_worker(brain, text, q):
     try:
         q.put({"result": brain.reflect(text)})
     except Exception as e:  # noqa: BLE001
-        q.put({"error": f"{type(e).__name__}: {e}"})
+        q.put({"error": f"{type(e).__name__}: {e}", "diag": getattr(e, "diag", None)})
 
 
 def _memory_worker(brain, text, q):
@@ -607,15 +607,21 @@ def main(argv):
                     stale_decision = False
                     continue
                 llm_fehler = None
+                llm_diag = None
+                llm_fehler_art = None
                 if item.get("error"):
                     llm_fehler = str(item.get("error"))[:300]
+                    llm_diag = item.get("diag") or None
+                    llm_fehler_art = (llm_diag or {}).get("error_class") or B.classify_error_text(llm_fehler)
+                    # Defekte Modellantwort: nur warten — keine Erinnerung, kein Erlebnis, keine Persönlichkeitsänderung
                     action, warnings = B.validate_action({"aktion": "warten"})
-                    warnings = [f"llm_fehler: {llm_fehler}"] + warnings
+                    warnings = [f"llm_fehler[{llm_fehler_art}]: {llm_fehler}"] + warnings
                     raw, lat, ptok, otok, tps = "", 0.0, 0, 0, 0.0
                     cooldown_until = now + 5.0
                 else:
                     action, warnings, raw = item["action"], item["warnings"], item["raw"]
                     lat, ptok, otok, tps = item["latency_s"], item["prompt_tokens"], item["out_tokens"], item["tok_per_s"]
+                    llm_diag = item.get("llm_diag")
 
                 intent = action.get("intent")
                 if intent:
@@ -724,6 +730,7 @@ def main(argv):
                          "render_ms": round(render_ms_last, 1), "boredom": boredom,
                          "neue_zelle": new_cell, "chat_antwort": chat_antwort,
                          "merk": action["merk"] or None, "llm_fehler": llm_fehler,
+                         "llm_fehler_art": llm_fehler_art, "llm_diag": llm_diag,
                          "quelle": item.get("source", "modell"), "beduerfnisse": needs.to_dict(),
                          "stufe": item.get("stufe", "skip" if item.get("source") in ("queue", "autopilot", "kommando") else "quality"),
                          "chat_gate": gate_events_tick,
@@ -789,7 +796,10 @@ def main(argv):
                 ritem = refl_q.get_nowait()
                 refl_inflight = False
                 if ritem.get("error"):
-                    evt({"evt": "reflexion_fehler", "error": ritem["error"][:200]})
+                    _rd = ritem.get("diag") or {}
+                    evt({"evt": "reflexion_fehler", "error": ritem["error"][:200],
+                         "art": _rd.get("error_class") or B.classify_error_text(ritem["error"]),
+                         "finish_reason": _rd.get("finish_reason")})
                 else:
                     _res_ref = ritem.get("result") or {}
                     changes = mind.merge_reflection(_res_ref, tick)
@@ -807,7 +817,10 @@ def main(argv):
                 mitem = mem_q.get_nowait()
                 mem_inflight = False
                 if mitem.get("error"):
-                    evt({"evt": "handoff_fehler", "error": mitem["error"][:200]})
+                    _hd = mitem.get("diag") or {}
+                    evt({"evt": "handoff_fehler", "error": mitem["error"][:200],
+                         "art": _hd.get("error_class") or B.classify_error_text(mitem["error"]),
+                         "finish_reason": _hd.get("finish_reason")})
                     cm.fallback_handoff(since_handoff, tick, (state.x, state.y))
                     ticks_since_handoff = 0
                     since_handoff = []

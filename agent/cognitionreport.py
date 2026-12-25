@@ -90,6 +90,7 @@ def analyze_run(run_dir):
             "policy_snapshot": os.path.exists(os.path.join(run_dir, "policy_snapshot.json")),
         },
         "errors": sum(1 for e in logs if e.get("llm_fehler")),
+        "error_classes": RS._error_classes(logs),
     }
 
 
