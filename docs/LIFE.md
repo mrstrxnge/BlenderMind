@@ -1,6 +1,8 @@
 # BlenderMind nach v6.13 | Betrieb und Abnahme
 
-## Vision I–Z
+## Verbindliche Kernvision A–Z
+
+Nur ein autonomes Wesen ist Produktziel. Mehragentenlabor, Fork und separater Mind-Prozess sind historische optionale Werkzeuge, keine Ausbauziele. Die folgenden Betriebsbefehle dokumentieren vorhandene Funktionen, nicht den gewünschten Produktumfang.
 
 Der verbindliche Ausbauplan steht in [VISION_I_Z.md](VISION_I_Z.md). Der episodische Index speichert bis zu 256 aus Ereignissen abgeleitete Erinnerungen; die vollständige Historie bleibt im Journal. Freie Wiederbesuche bekannter Orte werden getrennt von Erkundung gezählt. Ab .85 Müdigkeit hat freie Ruhe Vorrang, bis .45 erreicht ist. Chat und explizite Aufgaben behalten Vorrang.
 
