@@ -47,6 +47,7 @@ mkdir -p "$WORK" "$DIST"
   xcodebuild -project BlenderMind.xcodeproj -scheme BlenderMind -configuration Release \
     -derivedDataPath "$DD" build >/dev/null)
 ditto "$DD/Build/Products/Release/$APP_NAME.app" "$APP"
+mkdir -p "$APP/Contents/Resources"
 cp "$ROOT/app/BlenderMind/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"   # App-Icon
 
 echo "== 2/6 Blender bündeln"
