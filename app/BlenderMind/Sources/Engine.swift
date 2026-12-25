@@ -432,6 +432,8 @@ final class Engine: ObservableObject {
             ("qwen3vl-2b", "Qwen3-VL 2B"), ("qwen3vl-4b", "Qwen3-VL 4B"), ("qwen3vl-8b", "Qwen3-VL 8B"),
             ("gemma4-e2b", "Gemma 4 E2B"), ("gemma4-e4b", "Gemma 4 E4B"),
             ("lfm3vl-2b", "LFM3-VL 2B"), ("minicpm-v46", "MiniCPM-V 4.6"),
+            ("gemma3-12b", "Gemma 3 12B"), ("pixtral12b", "Pixtral 12B"),
+            ("internvl3-14b", "InternVL3 14B"),
             ("qwen35-4b-mtp", "Qwen3.5 4B (MTP)"),
         ]
         for (k, v) in known where l.contains(k) { return v + " · " + file.replacingOccurrences(of: ".gguf", with: "") }
