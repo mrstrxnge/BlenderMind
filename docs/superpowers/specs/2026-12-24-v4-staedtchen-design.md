@@ -1,3 +1,5 @@
+> Historical design. Use the current [A–Z scope](../../VISION_I_Z.md) for implementation decisions. [Current documentation](../../README.md) · [Open work](../../TODO.md)
+
 # BlenderMind v4 — Figur & fertige Map (Designspezifikation)
 
 Datum: 2026-12-24 · Status: umgesetzt · ersetzt die graue Hof-Primitiven-Welt (v1–v3)

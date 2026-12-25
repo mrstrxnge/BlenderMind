@@ -1,3 +1,5 @@
+> Historical session record. Observations apply to this run only. [Current documentation](README.md) · [Open work](TODO.md)
+
 # Instanz-Log #3 & Stellungnahme — Map_200x200 (Instanz ab 11:47)
 
 Stand: 25.12.2026 12:05 · Sitzung `1798195641-leben` · 11:47:30–12:04:57 · **187 Ticks**

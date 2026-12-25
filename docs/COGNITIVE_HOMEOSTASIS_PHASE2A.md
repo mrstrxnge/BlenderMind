@@ -1,3 +1,5 @@
+> Historical engineering report. Results apply to the stated test conditions. [Current documentation](README.md) · [Open work](TODO.md)
+
 # Phase 2A — Inferenzstabilität: Diagnose & Befund
 
 **Datum:** 25.12.2026 · **Auftrag:** Fehler `LLM-Antwort unbrauchbar (Unterminated string)` untersuchen, Fehlerklassen einführen, defekte Antworten von Gedächtnis/Persönlichkeit entkoppeln, nur nachweisbare technische Fehler beheben, keine pauschalen Sampling-Änderungen.

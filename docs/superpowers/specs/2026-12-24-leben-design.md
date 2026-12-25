@@ -1,3 +1,5 @@
+> Historical design. Use the current [A–Z scope](../../VISION_I_Z.md) for implementation decisions. [Current documentation](../../README.md) · [Open work](../../TODO.md)
+
 # BlenderMind v2 — „Leben" Design-Spec
 
 Datum: 2026-12-24 · Status: zur Prüfung · ersetzt den Aufgaben-Betrieb aus v1

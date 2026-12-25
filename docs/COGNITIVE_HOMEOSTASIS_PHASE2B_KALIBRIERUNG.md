@@ -1,3 +1,5 @@
+> Historical engineering report. Results apply to the stated test conditions. [Current documentation](README.md) · [Open work](TODO.md)
+
 # Phase 2B — Validierung & Kalibrierung der Ähnlichkeits-/Loop-Erkennung
 
 **Datum:** 25.12.2026 · **Methode:** deterministische Stichproben (`tools/calibrate_similarity.py --seed 7`), manuelle Prüfung durch den Agenten, Nachrechnung der Phase-1-Werte. Keine Modellaufrufe.

@@ -1,6 +1,6 @@
-# Externe Assets (CC0)
+# Asset credits
 
-Alle Assets hier sind **CC0 1.0 Universal** (gemeinfrei, kommerziell nutzbar, keine Namensnennung nötig).
+Licenses vary by source. [Creek Village](creek/README-CreekVillage.md) has its own [license](creek/MODEL_LICENSE.txt). [Lila](../docs/LILA_DESIGN.md) is a separate project design. The CC0 credits below apply only to the named third-party packs.
 
 ## Map „Waldlager": `forest/` + `dungeon/` (Auszug)
 

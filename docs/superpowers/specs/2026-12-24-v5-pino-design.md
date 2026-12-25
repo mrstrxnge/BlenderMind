@@ -1,3 +1,5 @@
+> Historical design. Use the current [A–Z scope](../../VISION_I_Z.md) for implementation decisions. [Current documentation](../../README.md) · [Open work](../../TODO.md)
+
 # v5 — Pino-Prinzip (24.12.2026)
 
 Vorbild: **Pino** (pinos.world) — autonome KI-Kiwi in 3D-Browser-Städtchen, Creator @3eyes.iii.

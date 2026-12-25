@@ -1,3 +1,5 @@
+> Historical engineering report. Results apply to the stated test conditions. [Current documentation](README.md) · [Open work](TODO.md)
+
 # Cognitive Homeostasis — Phase 2: Memory Integrity & Feedback Reduction (Abschlussbericht)
 
 **Datum:** 25.12.2026 · **Umfang:** Phase 2A (Inferenzstabilität) + Phase 2B (Kalibrierung) + Phase 2C (Write-Time Policy) + Phase 2D (Konsolidierung/Archiv/Chat-Entkopplung). Keine Phase-3-Funktionen (keine Habituation, kein Context Builder, keine Prompt-Änderungen, keine neuen Retries, kein Sampling-Eingriff).

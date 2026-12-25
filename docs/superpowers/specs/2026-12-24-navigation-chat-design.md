@@ -1,3 +1,5 @@
+> Historical design. Use the current [A–Z scope](../../VISION_I_Z.md) for implementation decisions. [Current documentation](../../README.md) · [Open work](../../TODO.md)
+
 # Navigation + Chat-Kommandos (v6.10) — Design
 
 Datum: 2026-12-24 · Status: umgesetzt (Etappen 1–3) · Vorbild: Pino (protocol.pinos.world: Welt bietet

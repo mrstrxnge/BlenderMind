@@ -1,3 +1,5 @@
+> Historical design. Use the current [A–Z scope](../../VISION_I_Z.md) for implementation decisions. [Current documentation](../../README.md) · [Open work](../../TODO.md)
+
 # v6 — Creek Village, keine Objektlisten, Pino komplett (24.12.2026)
 
 Ziel (Lukas): „ein eigener kleiner Pino, nur auf mich abgestimmt, keine 1:1-Kopie" — und: nichts

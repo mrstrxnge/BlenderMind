@@ -1,3 +1,28 @@
+# Engineering handoff
+
+Reviewed 25 December 2026 against [7009226](https://github.com/mrstrxnge/BlenderMind/commit/70092261bed2ecaecd0ee745b6791adc25db3dfb). Check pull request status before starting new work.
+
+## On main
+
+- [Foundation](FOUNDATION.md) runs one resident with local action selection, A* and a separate dialogue worker. Familiar places are bounded coordinate pairs. The current selector takes the first eligible familiar point.
+- [Live](LIFE.md) supports local model switching, commands, queued plans and autopilot. The [memory policy](../agent/memorypolicy.py) has a baseline preset and optional write-time dedupe. An offline historical replay reduced 126 active entries to 93. This is a storage result, not a live behavioral evaluation.
+- [Lila](LILA_DESIGN.md) is a standalone design. The character is not installed in the world.
+
+## Open branches at review
+
+[PR #1](https://github.com/mrstrxnge/BlenderMind/pull/1) checks routes and actual arrival, resumes a visit after rest and updates per-place preferences. [PR #2](https://github.com/mrstrxnge/BlenderMind/pull/2) records decision sources and adds a [read-only inspector](https://github.com/mrstrxnge/BlenderMind/blob/codex/decision-audit/docs/AUTONOMY_AUDIT.md). Both touch Resident. Check the combined diff and run both test sets before integration. The report command requires the audit branch.
+
+## Next session
+
+Follow the [short checklist](STANDBY.md). Keep the long experiments on the [backlog](TODO.md). Preserve one writer, profile compatibility and the separation between resident chat and physical actions. Record actual test coverage, including which scene, model and mode ran.
+
+## Historical implementation notes
+
+The original notes below cover several earlier builds. The [current scope](VISION_I_Z.md) takes precedence over old work orders.
+
+<details>
+<summary>Original chronological notes in German</summary>
+
 # Handoff — BlenderMind (Stand 25.12.2026)
 
 
@@ -481,3 +506,5 @@ App (SwiftUI + SceneKit) ─ startet/überwacht/beendet:
 
 ## Vorgeschlagene Skills (skill_view)
 `caveman` (Token-Stil, aktiv), `handoff`, `strategic-compact`, `writing-for-agents`, `blender-headless-python`, `local-vlm-llamacpp`, `macos-app-dmg-packaging`, `xcode-ios-development`, `swiftui-pro` (bei Swift-Arbeit), `superpowers:*`.
+
+</details>

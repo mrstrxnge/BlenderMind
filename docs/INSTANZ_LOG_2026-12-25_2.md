@@ -1,3 +1,5 @@
+> Historical session record. Observations apply to this run only. [Current documentation](README.md) · [Open work](TODO.md)
+
 # Instanz-Log #2 & Verhaltensanalyse — Map_200x200 mit Haus
 
 Stand: 25.12.2026 11:59 · Sitzung `1798195641-leben` · 11:47:30–11:59:19 · **123 Ticks**

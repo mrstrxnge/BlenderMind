@@ -1,3 +1,5 @@
+> Historical engineering report. Results apply to the stated test conditions. [Current documentation](README.md) · [Open work](TODO.md)
+
 # Cognitive Homeostasis — Phase 1: Technischer Bericht
 
 **Datum:** 25.12.2026 · **Umfang:** nur Phase 1 (Beobachten/Messen) gemäß Architekturentscheidung.

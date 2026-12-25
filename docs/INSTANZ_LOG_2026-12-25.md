@@ -1,3 +1,5 @@
+> Historical session record. Observations apply to this run only. [Current documentation](README.md) · [Open work](TODO.md)
+
 # Instanz-Log & Analyse — BlenderMind (laufende Instanz)
 
 Erstellt: 25.12.2026 11:19 · Karte: **Creek_Fixed** · Sitzung: `1798193603-leben`

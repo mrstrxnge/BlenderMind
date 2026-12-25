@@ -1,3 +1,39 @@
+# Acceptance checks
+
+Run from the repository root. Record the commit, OS, Blender version, model, scene and outcome. Separate mock results from real inference.
+
+## Short checks
+
+```bash
+python3 -m unittest tests.test_resident tests.test_foundation
+python3 -m unittest tests.test_phase1 tests.test_phase2a tests.test_memorypolicy tests.test_phase2d
+python3 -m unittest tests.test_foundation_blender
+blender -b --factory-startup --python-exit-code 1 -P tests/resident_objects_blender.py
+```
+
+The Blender integration tests require Blender. Check for skipped tests. The HTTP fixture uses scripted responses. For the model-free Live check, follow [Live](LIFE.md).
+
+## Mac smoke test
+
+| Check | Expected observation |
+| --- | --- |
+| Foundation fixture | Start paused, render a POV frame and take a single step |
+| Chat while paused | A reply arrives without advancing time, pose or tick |
+| Automatic movement | Pause stops further steps. Stop exits cleanly |
+| Edit a working copy | A successful reload replaces the frame. A broken export leaves the previous map active |
+| Real model | Verify a visible scene detail against the actual frame and check an unrelated follow-up |
+| Live model switch | Check the selected label and server readiness. Verify Blender continues and the same profile remains active |
+| Restart | Check saved memory against the previous session. Foundation does not restore pose or carried items |
+
+## Branch-specific checks
+
+Run `python3 -m unittest tests.test_resident_places` on PR #1 and `python3 -m unittest tests.test_decisionaudit` on PR #2. Repeat both on the combined tree. Check that interrupted movement is neutral and a fallback wait is distinguishable from a voluntary rest.
+
+[Long tests are deferred](TODO.md#deferred-long-tests). A passing short test is not evidence of endurance.
+
+<details>
+<summary>Historical acceptance records by build, in German</summary>
+
 # Abnahme — BlenderMind v2 („Leben") + v2.2 (Beobachter, Tempo, Navigation)
 
 Protokoll vom 24.12.2026, MacBook Pro **M4 Pro, 24 GB**, macOS 27.0, Blender 5.3.1, llama.cpp 1.2.0.
@@ -132,3 +168,5 @@ Bundle: `dist/BlenderMind-35-4b.dmg` (3,4 GB), installiert unter `/Applications/
 ## v6.12 — Creek Village zurückgesetzt + Low-Poly (24.12.2026)
 - Originalhöhe (Z 1.0), Gras/Details/Fluss-Material zurück, kein Zuschnitt; Low-Poly: flache Flächen + Planar-Dissolve 6° + Decimate 0,15 (USDZ 7,7 MB).
 - Tests: 115 pure OK · 6 Szene OK · 9 Live-Blender OK.
+
+</details>
