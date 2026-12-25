@@ -357,6 +357,9 @@ class LiveBlenderTests(unittest.TestCase):
         logs = read_lines(os.path.join(run_dir, "log.jsonl"))
         self.assertEqual([l["action"]["aktion"] for l in logs], ["warten", "warten", "warten", "warten"])
         self.assertEqual([l["quelle"] for l in logs], ["modell", "queue", "autopilot", "autopilot"])
+        self.assertEqual([e["decision"]["owner"] for e in logs], ["model", "model", "local", "local"])
+        self.assertEqual(logs[1]["decision"]["stage"], "continue")
+        self.assertEqual(logs[2]["decision"]["reason"], "forced_rest")
         self.assertIn("beduerfnisse", logs[0])
         self.assertEqual(set(logs[0]["beduerfnisse"]), {"muedigkeit", "neugier", "gesellschaft", "ruhe"})
         st = logs[0]["state_text"]

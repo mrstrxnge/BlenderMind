@@ -22,6 +22,7 @@ from agent.foundation_protocol import Mailbox, read_json, atomic_json
 
 
 from agent.resident import Resident
+from agent.decisionaudit import trace
 from agent.resident_scene import Interactions
 
 
@@ -255,7 +256,8 @@ class Controller:
             self.last_error = ""
             self.ipc.event("action_result", request_id=job["id"], sequence=job["sequence"],
                            tick=self.tick, input_frame=job["frame"], before=before,
-                           after=list(self.scene.pose()), proposal=result, result=actual)
+                           after=list(self.scene.pose()), proposal=result, result=actual,
+                           decision=trace("model", "validated_proposal", result["action"], actual))
             self.next_due = time.monotonic() + max(self.cadence, result["duration_s"])
             self.phase = "ready" if self.auto else "paused"
         self.publish()
@@ -301,7 +303,8 @@ class Controller:
         self.last_result = result
         self.ipc.event("action_result",tick=self.tick,sequence=seq,before=before,
                        after=list(self.scene.pose()),source="resident",dt=dt,
-                       input_frame=self.frame,result=result,goal=self.resident.goal)
+                       input_frame=self.frame,result=result,goal=self.resident.goal,
+                       decision=self.resident.last_decision)
         if self.resident.resting and before == list(self.scene.pose()):
             # A static rest has no visual delta. Preserve the last true frame tick.
             self.static_tick = self.tick
