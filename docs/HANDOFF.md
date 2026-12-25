@@ -1,6 +1,14 @@
 # Handoff — BlenderMind (Stand 25.12.2026)
 
 
+## Aktuell · Bewohner-Modus in Foundation
+
+Zuerst docs/FOUNDATION.md oben lesen. SwiftPM startet jetzt --resident. Ohne Flag bleibt der ältere CLI-Vertrag aktiv. Der Bewohner entscheidet lokal in agent/resident.py. agent/resident_scene.py prüft Sicht und Blender-Kontakte. Dialoge dürfen keine Aktionen auslösen. Keine zusätzlichen Bewohner. Die alte SceneKit-App blendet die Gedankenzeile aus, die neue Oberfläche liegt in app/Foundation.
+
+149 Python-Tests bestanden. Blender 4.3.2 mit HTTP-Testserver hat Chat ohne Bewegung, lokale Schritte, Kamerawechsel und Stop geprüft. Separater Blender-Test für Trinken, Tragen und Ablegen bestanden. Die neue SwiftUI-/SceneKit-Oberfläche und der neue Dialog mit realem Modell sind auf dem Mac noch zu prüfen. Die ältere Mac-Abnahme unten gilt für den vorherigen Stand.
+
+Nächste Schritte: Swift build und alle fünf Bereiche auf macOS prüfen. Dynamische Kollisionen beim Aufnehmen und Ablegen, kontinuierliche Körperanimation in der Originalszene, stabile Objekt-IDs für Präferenzen und tatsächliche GPU-/RAM-Telemetrie sind offen. Keine gemeinsame Pose in zwei Controllern führen.
+
 ## Foundation – direkter Import und Neuladen beim Speichern
 
 Lies zuerst docs/FOUNDATION.md. Im Foundation-Fenster eine .blend auswählen, starten, in Blender ändern und speichern. Der direkte Modus nutzt agent/blend_source.py und den Physikteil des v6.17-Builders. Kein USDZ oder FBX nötig. Jede Revision bekommt ein eigenes Verzeichnis. Blender läuft beim Wechsel weiter. Die alte Lebensmodus-App hat keinen neuen Dateidialog. Mac-Abnahme der neuen Swift-Änderungen steht aus. Test mit `python3 -m unittest tests.test_blend_source`. Für die bestehende Mac-Abnahme vor dieser Änderung siehe Abschnitt 6 der Foundation-Doku.

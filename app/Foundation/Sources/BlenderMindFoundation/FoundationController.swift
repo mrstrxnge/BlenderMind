@@ -95,7 +95,8 @@ final class FoundationController: ObservableObject {
             p.arguments = initial + ["--python-exit-code", "1",
                            "-P", script.path, "--", "--session", session,
                            "--run-dir", dir.path, "--world-dir", world.path,
-                           "--server", serverURL, "--require-host"]
+                           "--server", serverURL, "--require-host", "--resident", "--profile-dir",
+                           dir.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("profiles").path]
             var childEnv = env
             if direct {
                 p.arguments = (p.arguments ?? []) + ["--source", source.path]
@@ -178,10 +179,14 @@ final class FoundationController: ObservableObject {
             if changedPhase && !stopping && latest.error.isEmpty {
                 status = switchLabel(latest.phase)
             }
-            if latest.frame != lastFrame, let url = FoundationIPC.frameURL(latest, directory: dir),
+            var frameURL = FoundationIPC.frameURL(latest, directory: dir)
+            if let view = latest.viewFrame, view.range(of: "^frames/view_[0-9]+[.]png$", options: .regularExpression) != nil {
+                frameURL = dir.appendingPathComponent(view)
+            }
+            if frameURL?.path != lastFrame, let url = frameURL,
                let next = NSImage(contentsOf: url) {
                 image = next
-                lastFrame = latest.frame
+                lastFrame = url.path
             }
         }
         for n in pending.sorted() {

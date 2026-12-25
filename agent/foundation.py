@@ -18,7 +18,11 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from agent.foundation_model import LocalModel, validate_proposal
-from agent.foundation_protocol import Mailbox, read_json
+from agent.foundation_protocol import Mailbox, read_json, atomic_json
+
+
+from agent.resident import Resident
+from agent.resident_scene import Interactions
 
 
 class Controller:
@@ -47,9 +51,17 @@ class Controller:
         self.require_host = require_host
         self.source = None
         self.revision = 0
+        self.resident = None
+        self.view_mode, self.angle, self.distance = "POV",0.,6.
+        self.view_frame = None
+        self.view_no = 0
+        self.static_tick = None
+        self.map_revision = -1
 
     def publish(self):
         self.ipc.snapshot(
+            map_revision=self.map_revision,view_mode=self.view_mode,view_frame=self.view_frame,
+            resident=self.resident.snapshot() if self.resident else None,
             phase=self.phase, auto=self.auto, tick=self.tick,
             import_status=self.source.notice if self.source else "",
             world=self.scene.name, pose=list(self.scene.pose()),
@@ -106,10 +118,37 @@ class Controller:
                 else:
                     self.pending = (seq, "")
                     self.last_error = ""
+            elif kind == "camera":
+                parts = row["text"].split(",")
+                try:
+                    if not self.resident or parts[0] not in ("POV","Übersicht","Verfolgen","Orbit"):
+                        raise ValueError()
+                    if len(parts)>1:
+                        angle,distance = map(float,parts[1:])
+                        if not -180<=angle<=180 or not 2<=distance<=20:
+                            raise ValueError()
+                        self.angle,self.distance = angle,distance
+                    self.view_mode = parts[0]
+                    self.view_frame = None
+                except ValueError:
+                    accepted, reason = False, "Ungültige Kamera"
+            elif kind in ("pickup","drop"):
+                if not self.resident or self.job or self.pending or self.auto:
+                    accepted, reason = False, "Zuerst pausieren"
+                elif self.scene.carry(kind=="drop"):
+                    self.revision += 1
+                    self.frame_tick = None
+                    self.resident.held = self.scene.held
+                    self.resident.note("Abgelegt" if kind=="drop" else "Aufgenommen · "+self.scene.held)
+                    self.resident.cancel()
+                else:
+                    accepted,reason = False,"Kein geeignetes Objekt oder Platz in Reichweite"
             elif kind == "chat":
                 # A new human message supersedes a prior in-flight model proposal.
                 self.invalidate("new chat")
                 self.pending = (seq, row["text"])
+                if self.resident:
+                    self.resident.say("Du",row["text"])
                 self.last_error = ""
             self.ipc.ack(seq, accepted, reason)
             self.ipc.event("command", sequence=seq, command=kind, accepted=accepted,
@@ -117,12 +156,22 @@ class Controller:
         if rows:
             self.publish()
 
+    def publish_map(self):
+        from agent import worlddata as W
+        self.map_revision += 1
+        atomic_json(self.ipc.root / f"map_{self.map_revision}.json",
+                    dict(bounds=W.BOUNDS,boxes=W.BLOCKERS))
+
     def render(self):
         self.phase = "rendering"
         self.publish()
         relative = f"frames/frame_{self.tick:06d}.png" if not self.revision else f"frames/r{self.revision}_frame_{self.tick:06d}.png"
+        started = time.monotonic()
         self.scene.render(self.ipc.root / relative)
+        if self.resident:
+            self.resident.render_ms = (time.monotonic()-started)*1000
         self.frame, self.frame_tick = relative, self.tick
+        self.view_frame = None
         self.ipc.event("frame", tick=self.tick, frame=relative, pose=list(self.scene.pose()))
         self.phase = "ready"
         self.publish()
@@ -134,6 +183,12 @@ class Controller:
         self.job = job
         frame = self.ipc.root / self.frame if self.frame else None
         last_result = self.last_result
+        job["started"] = time.monotonic()
+        if kind == "dialogue":
+            r = self.resident
+            r.calls += 1
+            last_result = dict(goal=r.goal,values=r.snapshot()["values"],events=r.history[-4:],
+                               dialogue=r.chat[-7:-1],visible=r.visible[:5])
         self.model_status = "checking" if kind == "health" else "thinking"
         self.phase = "checking_model" if kind == "health" else "thinking"
         self.ipc.event("request", request_id=job["id"], request_type=kind,
@@ -143,7 +198,10 @@ class Controller:
         def work():
             # Never access Blender, the controller or any files except this immutable frame.
             try:
-                result = self.model.health() if kind == "health" else self.model.decide(frame, last_result, chat)
+                if kind == "dialogue":
+                    result = self.model.converse(frame,last_result,chat)
+                else:
+                    result = self.model.health() if kind == "health" else self.model.decide(frame, last_result, chat)
                 self.results.put((job, result, None))
             except Exception as e:
                 self.results.put((job, None, f"{type(e).__name__}: {e}"[:300]))
@@ -157,6 +215,8 @@ class Controller:
             return
         self.job = None
         self.model_status = "error" if error else "ready"
+        if self.resident and job["kind"] == "dialogue" and not error:
+            self.resident.tokens += getattr(self.model,"last_tokens",0)
         if job["generation"] != self.generation:
             self.ipc.event("discarded", request_id=job["id"], reason="generation changed")
             self.phase = "ready" if self.auto or self.pending else "paused"
@@ -167,12 +227,21 @@ class Controller:
                 result = validate_proposal(result, chat=bool(job["chat"]))
             except (TypeError, ValueError) as e:
                 error = str(e)
+        if self.resident:
+            self.resident.model_ms = (time.monotonic()-job["started"])*1000
         if error:
-            self.auto = False
+            if not self.resident:
+                self.auto = False
             self.phase = "error"
             self.model_status = "error"
             self.last_error = error
             self.ipc.event("model_error", request_id=job["id"], error=error)
+        elif job["kind"] == "dialogue":
+            self.last_reply = result
+            self.resident.say("Wesen",result)
+            self.last_error = ""
+            self.phase = "ready" if self.auto else "paused"
+            self.ipc.event("reply",sequence=job["sequence"],text=result)
         elif job["kind"] == "health":
             self.phase = "ready"
             self.ipc.event("model_ready", request_id=job["id"])
@@ -215,11 +284,31 @@ class Controller:
             self.source.notice = "Alte Karte wiederhergestellt: " + str(e)
             self.ipc.event("reload_failed", error=str(e))
         else:
+            if self.resident:
+                self.resident.reset_world()
+                self.resident.resources = self.scene.resources
+                self.publish_map()
             self.source.active = folder
             self.source.notice = f"Karte aktualisiert ({self.revision})"
             self.ipc.event("reload", before=list(pose), after=list(self.scene.pose()))
         self.publish()
         self.commands()
+
+    def physical_step(self, seq=None):
+        before = list(self.scene.pose())
+        result, dt = self.resident.step(self.scene)
+        self.tick += 1
+        self.last_result = result
+        self.ipc.event("action_result",tick=self.tick,sequence=seq,before=before,
+                       after=list(self.scene.pose()),source="resident",dt=dt,
+                       input_frame=self.frame,result=result,goal=self.resident.goal)
+        if self.resident.resting and before == list(self.scene.pose()):
+            # A static rest has no visual delta. Preserve the last true frame tick.
+            self.static_tick = self.tick
+        self.resident.save()
+        self.next_due = time.monotonic()+dt
+        self.phase = "ready" if self.auto else "paused"
+        self.publish()
 
     def run(self):
         self.publish()
@@ -233,23 +322,43 @@ class Controller:
                 if self.stopping:
                     break
             self.collect()
-            if self.frame_tick != self.tick:
+            if self.frame_tick != self.tick and (self.frame_tick is None or self.static_tick != self.tick):
                 self.render()
                 # Model dispatch never happens until commands received during render are read.
                 self.commands()
                 if self.stopping:
                     break
+            if self.view_mode != "POV" and not self.view_frame:
+                self.view_no += 1
+                path = f"frames/view_{self.view_no}.png"
+                try:
+                    self.scene.render_display(self.ipc.root / path,self.view_mode,self.angle,self.distance)
+                    self.view_frame = path
+                except Exception as e:
+                    self.view_mode = "POV"
+                    self.last_error = str(e)[:250]
+                self.publish()
+                continue
+            if (self.resident and self.auto and self.job and self.job["kind"] == "dialogue"
+                    and not self.pending and time.monotonic() >= self.next_due):
+                self.physical_step()
             if self.job is None:
                 if self.pending:
                     seq, chat = self.pending
                     self.pending = None
                     health_started = True
-                    self.launch("action", seq, chat)
+                    if self.resident and not chat:
+                        self.physical_step(seq)
+                    else:
+                        self.launch("dialogue" if self.resident else "action", seq, chat)
                 elif not health_started:
                     health_started = True
                     self.launch("health")
                 elif self.auto and time.monotonic() >= self.next_due:
-                    self.launch("action")
+                    if self.resident:
+                        self.physical_step()
+                    else:
+                        self.launch("action")
                 elif self.phase == "ready" and not self.auto:
                     self.phase = "paused"
                     self.publish()
@@ -258,6 +367,8 @@ class Controller:
             time.sleep(.025)
         if self.job:
             self.ipc.event("discarded", request_id=self.job["id"], reason="stop")
+        if self.resident:
+            self.resident.save()
         self.phase = "stopped"
         self.auto = False
         self.job = None
@@ -265,7 +376,7 @@ class Controller:
         self.publish()
 
 
-class BlenderScene:
+class BlenderScene(Interactions):
     """Minimal adapter to the real world, camera and collision controller."""
 
     def __init__(self, resolution):
@@ -293,6 +404,7 @@ class BlenderScene:
             raise ValueError("Map spawn is invalid or blocked")
         scene.set_observer()  # No second autonomous resident.
         scene.use_char_camera()
+        self.setup_interactions()
         scene.setup_world_objects(self.state, self.world)
 
     def pose(self):
@@ -319,6 +431,8 @@ def main(argv=None):
     p.add_argument("--run-dir", required=True)
     p.add_argument("--world-dir", required=True)
     p.add_argument("--source")
+    p.add_argument("--resident",action="store_true")
+    p.add_argument("--profile-dir")
     p.add_argument("--server", default="http://127.0.0.1:8080")
     p.add_argument("--require-host", action="store_true", help="Stop if the native UI heartbeat disappears")
     p.add_argument("--timeout", type=float, default=15)
@@ -363,6 +477,14 @@ def main(argv=None):
         else:
             scene = factory()
         controller = Controller(ipc, scene, model, require_host=args.require_host)
+        if args.resident:
+            import hashlib
+            identity = str(Path(args.source or args.world_dir).resolve())
+            key = hashlib.sha256(identity.encode()).hexdigest()[:32]
+            profile = Path(args.profile_dir or ipc.root) / (key+".json")
+            controller.resident = Resident(profile)
+            controller.resident.resources = scene.resources
+            controller.publish_map()
         controller.source = source
         controller.run()
     except Exception as e:
@@ -380,6 +502,8 @@ def main(argv=None):
         traceback.print_exc()
         return 1
     finally:
+        if controller and controller.resident:
+            controller.resident.close()
         if source:
             source.close()
     return 0

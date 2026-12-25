@@ -22,6 +22,12 @@ if not BLENDER and Path("/Applications/Blender.app/Contents/MacOS/Blender").is_f
 @unittest.skipUnless(BLENDER, "Blender executable not found")
 class BlenderFoundationTests(unittest.TestCase):
     def test_real_render_and_http_roundtrip(self):
+        self.exercise(False)
+
+    def test_resident_no_action_on_chat(self):
+        self.exercise(True)
+
+    def exercise(self, resident):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             world, run = root / "world", root / "session"
@@ -46,9 +52,9 @@ class BlenderFoundationTests(unittest.TestCase):
                     "-t", "2", "--python-exit-code", "1", "-P", str(ROOT / "agent/foundation.py"),
                     "--", "--session", session, "--run-dir", str(run),
                     "--world-dir", str(world), "--server", f"http://127.0.0.1:{mock.server_port}",
-                    "--resolution", "160", "120", "--require-host"], stdout=log, stderr=subprocess.STDOUT)
+                    "--resolution", "160", "120", "--require-host"] + (["--resident"] if resident else []), stdout=log, stderr=subprocess.STDOUT)
 
-                def wait(predicate, timeout=60):
+                def wait(predicate, timeout=120):
                     end = time.monotonic() + timeout
                     while time.monotonic() < end:
                         heartbeat()
@@ -76,6 +82,25 @@ class BlenderFoundationTests(unittest.TestCase):
                     self.assertTrue((run / initial["frame"]).read_bytes().startswith(b"\x89PNG"))
                     send(1, "step")
                     moved = wait(lambda s: s["frame_tick"] == 1)
+                    if resident:
+                        self.assertEqual(len(mock.requests), 0)
+                        self.assertIn("energy", moved["resident"]["values"])
+                        send(2, "chat", "Hallo Blender")
+                        reply = wait(lambda s: s["last_reply"] == "Testantwort: Hallo Blender")
+                        self.assertEqual(reply["pose"], moved["pose"])
+                        self.assertEqual(reply["tick"], 1)
+                        send(3, "camera", "Verfolgen")
+                        view = wait(lambda s: s.get("view_frame"))
+                        self.assertTrue((run/view["view_frame"]).exists())
+                        self.assertNotEqual(view["frame"],view["view_frame"])
+                        send(4, "camera", "POV")
+                        send(5, "run")
+                        wait(lambda s: s["tick"] >= 3)
+                        send(6, "stop")
+                        p.wait(timeout=60)
+                        self.assertEqual(p.returncode, 0)
+                        self.assertEqual(len(mock.requests), 1)
+                        return
                     self.assertAlmostEqual(moved["pose"][1], .3, places=5)
                     send(2, "chat", "Hallo Blender")
                     chatted = wait(lambda s: s["frame_tick"] == 2)

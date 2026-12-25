@@ -4,6 +4,41 @@
 
 Die bisherige BlenderMind-App und agent/live.py bleiben erhalten. Foundation ist ein separater Entwicklungsmodus, **nicht** der bereits vollständige Lebensmodus. Nicht beide Modi gleichzeitig gegen dieselben Daten starten. Foundation benutzt absichtlich keinen bestehenden Mind-Ordner.
 
+## Bewohner und Oberfläche
+
+Die SwiftPM-App in app/Foundation startet jetzt mit `--resident`. Zum Testen im Repo `bash tools/run_foundation_mac.sh --fixture --mock` ausführen. Für eine eigene .blend einfach `--fixture` weglassen und die Datei ins Fenster ziehen. Für ein reales Modell `--llama` mit den unten aufgeführten Pfaden oder einen vorhandenen lokalen Server verwenden.
+
+- **Welt** zeigt die echte POV-Kamera. Verfolgen, Übersicht und Orbit rendern zusätzliche Beobachterbilder mit einer einfachen Markierung der Figur. Nur das POV geht ans Modell. Navigation zeigt das abstrahierte Kollisionsraster, das Ziel und die Animation der tatsächlich zurückgelegten Wegsegmente. Mit der Maus die SceneKit-Kamera bewegen. Das ist keine vollständige 3D-Kopie der Blender-Szene.
+- **Bewohner** zeigt Energie, Neugier, Tatendrang, Kontaktbedarf, Freude, Belastung und weitere Werte. Hoher Hunger oder Durst bedeutet hohen Bedarf. Diese beiden Werte erscheinen nur in Szenen mit entsprechend markierten Ressourcen. Die Zahlen sind Simulationsparameter. Beharrlichkeit und Offenheit ändern sich langsam aufgrund von Erfahrungen. Die übrigen Persönlichkeitswerte bilden das Ausgangsprofil.
+- **Erinnerungen** zeigt die 30 jüngsten von bis zu 100 gespeicherten Beobachtungen und Ergebnissen. **Entwicklung** zeigt bis zu 60 Messpunkte und 64 Objektpräferenzen. Ein Name bezeichnet ein Objekt, Umbenennen kann ein neues Interesse erzeugen.
+- **System** zeigt Controller-Ergebnis, Fehler, Renderzeit, Anfragen, vom Server gemeldete Tokens und Kollisionen. GPU- und RAM-Messungen fehlen.
+- Der Chat sendet eine POV-Aufnahme mit kurzem Kontext an den lokalen Server. Die Antwort ist reiner Text. Bei laufender Automatik bewegt sich der Bewohner währenddessen unabhängig weiter. Im pausierten Zustand verändert eine Antwort weder Pose noch Tick. Eine seltene eigenständige Meldung ist nach einer bestätigten Ressourceninteraktion möglich.
+- Einzelschritt und Automatik laufen mit lokalen Regeln, Sichtstrahlen und dem bestehenden A*-Controller. Auch ohne erreichbaren Modellserver ist die lokale Automatik nutzbar. Es gibt keine Modellanfrage pro Bewegung. Simulationszeit entspricht der Aktionsdauer, die Blender-Renderzeit wird nicht berechnet. Pausieren und Chat treiben die Simulationszeit nicht voran.
+- Profile liegen getrennt nach absolutem Kartenpfad unter `~/Library/Application Support/BlenderMind/Foundation/profiles`. Gespeichert werden Werte, Interessen, Erlebnisse, Zeit und bekannte Orte. Pose, mitgetragene Objekte und Chat werden nicht als Profil fortgesetzt. Chats können in Sitzungsprotokollen stehen. Die bisherige SQLite-Historie bleibt separat. Ein zweiter Schreiber desselben Profils wird abgewiesen.
+
+### Blender-Objekte einrichten
+
+Am Mesh unter Benutzerdefinierte Eigenschaften die gewünschten booleschen Werte aktivieren. Dann die Datei speichern. Die Reichweite für Kontakt beträgt 1,65 m vom Kamerastandpunkt zum sichtbaren Treffer. Für den ersten Versuch ein kleines Objekt auf Augenhöhe etwa einen Meter vor der Figur aufstellen.
+
+| Eigenschaft | Verhalten |
+|---|---|
+| bm_drinkable | Trinken bei Bedarf, bm_hydration 0–1, Standard 0,35 |
+| bm_edible | Essen bei Bedarf, bm_nutrition 0–1, Standard 0,35. Objekt wird in dieser Laufzeit ausgeblendet |
+| bm_pickable | Im pausierten Zustand aufnehmen und ablegen. Freies lokales Mesh ohne Eltern oder Kinder, höchstens 0,6 m je Achse |
+| bm_touchable | Kontakt erhöht die Eigenschaft bm_touches |
+| bm_usable | Kontakt schaltet die Eigenschaft bm_active um |
+
+Interaktionen betreffen ausschließlich die laufende Blender-Kopie. Ein Kartenwechsel oder Neuladen setzt Objektänderungen zurück. Tragen wird durch Ausblenden und einen Inventarplatz dargestellt. Das statische Kollisionsraster bleibt nach Essen und Tragen unverändert. Keine Greifanimation oder allgemeine Objektphysik. Bei mehreren Eigenschaften haben Trinken und Essen bei Bedarf Vorrang.
+
+### Abnahme
+
+```bash
+python3 -m unittest tests.test_resident tests.test_foundation tests.test_foundation_blender
+blender -b --factory-startup --python-exit-code 1 -P tests/resident_objects_blender.py
+```
+
+Der folgende frühere Vertrag für Modellaktionen, die alte Klickfolge und die Mac-Abnahme beschreiben den Kompatibilitätsmodus ohne `--resident` oder frühere Versionen. Die Modell- und Kartenpfade bleiben gültig. Für den neuen Modus die Anweisungen oben verwenden.
+
 ## Eigene .blend direkt öffnen und bearbeiten
 
 1. Im Repository `bash tools/run_foundation_mac.sh --mock` starten. Für das echte Modell wie unten beschrieben `--llama` verwenden oder den vorhandenen lokalen Server benutzen.

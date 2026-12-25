@@ -1,0 +1,230 @@
+"""One resident. Simulation time advances only on committed physical actions."""
+import math
+from pathlib import Path
+from .foundation_protocol import atomic_json, read_json
+from . import autonomy
+
+def unit(x):
+    return min(1., max(0., x))
+
+class Resident:
+    def __init__(self, path=None):
+        self.path = Path(path) if path else None
+        if self.path:
+            import fcntl
+            self.path.parent.mkdir(parents=True,exist_ok=True)
+            self.lock = self.path.with_suffix(".lock").open("a")
+            try:
+                fcntl.flock(self.lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                self.lock.close()
+                raise RuntimeError("Dieses Bewohnerprofil ist bereits geöffnet")
+        self.values = dict(energy=.85, curiosity=.68, drive=.65, contact=.22,
+                           hunger=.25, thirst=.30, joy=.55, stress=.12, confidence=.5,
+                           boredom=.1, frustration=0., safety=.1, autonomy=.6, competence=.4)
+        self.traits = dict(openness=.72, persistence=.55, sociability=.45,
+                           patience=.6, playfulness=.65, independence=.7, risk=.4)
+        self.history, self.timeline, self.interests, self.places = [], [], {}, []
+        self.seconds = 0.
+        self.successes = self.failures = 0
+        self.chat = []
+        self.calls = self.collisions = self.tokens = 0
+        self.render_ms = self.model_ms = 0.
+        self.last_share = -120.
+        self.reset_world()
+        if self.path and self.path.exists():
+            data = read_json(self.path)
+            if data.get("schema") != 1:
+                raise ValueError("Unbekannte Profilversion")
+            for key in self.saved():
+                if key != "schema":
+                    setattr(self, key, data[key])
+            self.last_share = self.seconds
+
+    def reset_world(self):
+        self.target = None
+        self.focus = None
+        self.cooldown = {}
+        self.resting = False
+        self.steps = 0
+        self.resources = set()
+        self.blocked = {}
+        self.visible = []
+        self.held = ""
+        self.goal = "Orientieren"
+
+    def saved(self):
+        return dict(schema=1, **{k:getattr(self,k) for k in (
+            "values","traits","seconds","history","timeline","interests","places",
+            "successes","failures")})
+
+    def close(self):
+        if self.path:
+            self.lock.close()
+
+    def save(self):
+        if self.path:
+            atomic_json(self.path, self.saved())
+
+    def note(self, text):
+        self.history = (self.history + [dict(at=self.seconds, text=text)])[-100:]
+
+    def say(self, who, text):
+        self.chat = (self.chat + [dict(who=who,text=text)])[-40:]
+        if who == "Du":
+            self.values["contact"] = unit(self.values["contact"]-.35)
+            self.last_share = self.seconds
+            self.values["autonomy"] = unit(self.values["autonomy"]+.045)
+
+    def snapshot(self):
+        v = self.values.copy()
+        for key in ("hunger","thirst"):
+            if key not in self.resources:
+                v.pop(key)
+        v["satisfaction"] = unit((v["joy"]+v["energy"]+1-v["stress"])/3)
+        return dict(values=v, traits=self.traits, goal=self.goal, history=self.history[-30:],
+                    timeline=self.timeline, interests=self.interests, seconds=self.seconds,
+                    chat=self.chat, calls=self.calls, tokens=self.tokens, collisions=self.collisions,
+                    renderMs=self.render_ms, modelMs=self.model_ms, successes=self.successes,
+                    failures=self.failures, held=self.held, visible=self.visible[:8],
+                    target=list(self.target) if self.target else [])
+
+    def advance(self, dt, result, new, rest=False):
+        self.seconds += dt
+        v = self.values
+        moved = result.get("moved_m",0)
+        failed = bool(result.get("blocked") or result.get("collided") or result.get("stuck"))
+        self.collisions += int(bool(result.get("collided")))
+        success = bool(result.get("arrived") or result.get("interaction")) and not failed
+        self.successes += int(success)
+        self.failures += int(failed)
+        v["energy"] += .026*dt if rest else -.002*dt-.005*moved
+        v["curiosity"] += .006*dt-.045*new
+        v["drive"] += (.012 if rest else .003)*dt-.007*moved
+        v["contact"] += .002*dt*self.traits["sociability"]
+        for key, rate in (("hunger",.002),("thirst",.003)):
+            if key in self.resources:
+                v[key] += rate*(dt+.45*moved)
+        v["stress"] += .14*failed - (.025 if rest else .004)*dt
+        v["frustration"] += .22*failed-.012*dt
+        v["boredom"] += .016*dt-.12*new-.12*success
+        v["joy"] += .05*success+.025*new-.08*failed+(.5-v["joy"])*.01*dt
+        v["confidence"] += .045*success-.07*failed
+        v["competence"] += .005*dt-.05*success
+        v["autonomy"] += .003*dt-.02*success
+        v["safety"] = .7*v["stress"]+.3*(1-v["confidence"])
+        for k in v:
+            v[k] = unit(v[k])
+        if success or failed:
+            self.traits["persistence"] = unit(self.traits["persistence"] + .001*(success-failed))
+        if not self.timeline or self.seconds-self.timeline[-1]["at"] >= 10:
+            self.timeline = (self.timeline+[dict(at=self.seconds,energy=v["energy"],
+                             joy=v["joy"],stress=v["stress"])])[-60:]
+
+    def cancel(self):
+        self.target = self.focus = None
+        self.steps = 0
+
+    def step(self, scene):
+        from . import worlddata as W
+        v = self.values
+        x,y,yaw = scene.pose()
+        obs = scene.sense()
+        self.resources = set(scene.resources)
+        self.visible = [o["name"] for o in obs]
+        self.held = scene.held
+        by_id = {o["key"]:o for o in obs}
+        traits = self.traits
+        self.resting = (v["energy"] < (.76 if self.resting else .22)
+                        or v["stress"] > .84 or (v["drive"] < .12 and v["energy"] < .55))
+        if self.resting:
+            self.cancel()
+            self.goal = "Ausruhen"
+            return self.commit(scene,dict(aktion="warten",dauer_s=2.),rest=True)
+        if self.focus and self.focus not in by_id:
+            self.cancel()
+        options = []
+        for o in obs:
+            if self.cooldown.get(o["key"],0)>self.seconds:
+                continue
+            need = max([v[k] for k in o["needs"]] or [0])
+            preference = self.interests.get(o["name"],{}).get("value",.5)
+            score = max(need, .45*v["curiosity"]+.2*v["boredom"]+.25*preference+
+                        .15*traits["openness"]+.1*v["competence"]+
+                        .06*traits["playfulness"]*v["joy"])-.015*o["distance"]
+            options.append((score,o["key"]))
+        if options and (not self.target or max(options)[0]>.8):
+            score,key = max(options)
+            if score >= .35+.08*traits["independence"]*v["autonomy"] and self.focus != key:
+                self.cancel()
+                self.focus = key
+        if self.focus:
+            obj = by_id[self.focus]
+            self.goal = "Untersuchen · "+obj["name"]
+            if obj["distance"] <= 1.65:
+                effect = scene.interact(obj, v)
+                self.held = scene.held
+                for k,amount in effect.get("restore",{}).items():
+                    v[k] = unit(v[k]-amount)
+                self.cooldown[self.focus] = self.seconds+35
+                self.cancel()
+                if effect.get("interaction"):
+                    name = obj["name"]
+                    entry = self.interests.setdefault(name,dict(count=0,value=.5))
+                    entry["count"] += 1
+                    reward = unit(.5+.25*v["curiosity"]+.25*v["boredom"]-.3*v["stress"])
+                    entry["value"] += .12*(reward-entry["value"])
+                    if len(self.interests)>64:
+                        del self.interests[min(self.interests,key=lambda n:self.interests[n]["count"])]
+                    self.goal = effect["message"]
+                    self.note(self.goal)
+                    traits["openness"] = unit(traits["openness"]+.002*(reward-.5))
+                    if (v["contact"]>.65 and self.seconds-self.last_share>120
+                            and effect.get("restore")):
+                        self.say("Wesen", "Ich habe gerade "+name+" entdeckt.")
+                        self.last_share = self.seconds
+                self.advance(1.,effect,False)
+                return effect,1.
+            self.target = obj["xy"]
+        if not self.target:
+            nav = W.nav_grid()
+            self.blocked = {k:t for k,t in self.blocked.items() if t>self.seconds}
+            args = (nav,x,y,scene.world.visited_cells,W.cell_of,set(self.blocked))
+            goal = autonomy.pick_goal(*args) or autonomy.frontier(*args)
+            familiar = [p for p in self.places if 2<math.dist(p,(x,y))<12
+                        and W.cell_of(*p) not in self.blocked]
+            if familiar and (not goal or v["safety"]>.35+.35*traits["risk"] or v["boredom"]>.75):
+                self.target = familiar[0]
+                self.goal = "Vertrauten Ort besuchen"
+            elif goal:
+                self.target = goal[:2]
+                self.goal = "Umgebung erkunden"
+            else:
+                self.goal = "Umschauen"
+                return self.commit(scene,dict(aktion="drehen",richtung_grad=65,dauer_s=1.))
+        dt = round(.7+.6*v["drive"],2)
+        return self.commit(scene,dict(aktion="geh_zu",_ziel=self.target,_tol=.45,dauer_s=dt))
+
+    def commit(self, scene, action, rest=False):
+        from . import worlddata as W
+        n = len(scene.world.visited_cells)
+        result = scene.act.apply_action(scene.state,scene.world,action)
+        dt = action["dauer_s"]
+        self.advance(dt,result,len(scene.world.visited_cells)>n,rest)
+        if self.target:
+            self.steps += 1
+            if result.get("arrived"):
+                if not self.focus:
+                    self.note(self.goal+" · angekommen")
+                    self.places = (self.places+[list(scene.pose()[:2])])[-20:]
+                else:
+                    self.cooldown[self.focus] = self.seconds+1
+                self.cancel()
+            elif (result.get("collided") or result.get("stuck") or result.get("blocked")
+                  or self.steps>=round(7+5*self.traits["persistence"]+4*self.traits["patience"])):
+                self.blocked[W.cell_of(*self.target)] = self.seconds+25
+                if self.focus:
+                    self.cooldown[self.focus] = self.seconds+15
+                self.note("Weg versperrt · neues Ziel suchen")
+                self.cancel()
+        return result,dt

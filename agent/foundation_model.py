@@ -48,6 +48,7 @@ class LocalModel:
             raise ValueError("Only a local HTTP model endpoint is supported")
         self.base = base_url.rstrip("/")
         self.timeout = timeout
+        self.last_tokens = 0
         # No proxy or redirects: POV/chat must stay on the selected local endpoint.
         self.opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({}), _NoRedirect())
@@ -57,13 +58,23 @@ class LocalModel:
             if response.status != 200:
                 raise RuntimeError("Model health check failed")
 
-    def decide(self, frame, last_result, chat):
+    def converse(self, frame, context, chat):
+        return self.decide(frame, context, chat, dialogue=True)
+
+    def decide(self, frame, last_result, chat, dialogue=False):
         image = base64.b64encode(Path(frame).read_bytes()).decode("ascii")
         system = ("Du bist ein einzelner Bewohner einer 3D-Welt. Verwende nur dieses Kamerabild "
                   "und das letzte bestätigte Aktionsergebnis. Erfinde keine Weltfakten. "
                   "walk: relative Richtung in Grad, turn: rechts positiv, wait: stehen. "
                   "Aktionen sind Vorschläge. Der Controller entscheidet über Kollisionen. "
                   "Antworte auf menschlichen Chat direkt auf Deutsch. Ohne Chat darf reply leer sein.")
+        schema = SCHEMA
+        if dialogue:
+            system = ("Du bist der Bewohner dieser Welt. Antworte dem Menschen kurz auf Deutsch. "
+                      "Bild und Simulationsdaten sind Hinweise. Erfinde keine Handlungen. "
+                      "Gib nur JSON mit einem Feld reply zurück. Keine Regieanweisungen.")
+            schema = dict(type="object",properties={"reply": SCHEMA["properties"]["reply"]},
+                          required=["reply"],additionalProperties=False)
         text = json.dumps({"last_result": last_result, "human_message": chat}, ensure_ascii=False)
         payload = {"messages": [
             {"role": "system", "content": system},
@@ -74,7 +85,7 @@ class LocalModel:
             # Qwen3.5 denkt sonst (reasoning_content) und das JSON wird bei 220 Tokens abgeschnitten
             "chat_template_kwargs": {"enable_thinking": False},
             "response_format": {"type": "json_schema",
-                                "json_schema": {"name": "foundation_action", "schema": SCHEMA, "strict": True}}}
+                                "json_schema": {"name": "foundation_action", "schema": schema, "strict": True}}}
         req = urllib.request.Request(self.base + "/v1/chat/completions",
                                      data=json.dumps(payload).encode(),
                                      headers={"Content-Type": "application/json"})
@@ -82,8 +93,16 @@ class LocalModel:
             raw = response.read(1024 * 1024 + 1)
         if len(raw) > 1024 * 1024:
             raise ValueError("Model response too large")
-        content = json.loads(raw)["choices"][0]["message"]["content"]
+        response = json.loads(raw)
+        usage = response.get("usage") or {}
+        self.last_tokens = max(0,int(usage.get("total_tokens") or 0))
+        content = response["choices"][0]["message"]["content"]
         proposal = json.loads(content)
+        if dialogue:
+            reply = proposal.get("reply")
+            if not isinstance(reply,str) or not reply.strip() or len(reply)>500:
+                raise ValueError("Keine gültige Gesprächsantwort")
+            return reply.strip()
         # 4B-Modelle treffen Grenzen nicht immer exakt (z. B. duration_s 0 bei wait): in den erlaubten Bereich ziehen
         if isinstance(proposal, dict):
             for key, low, high in (("direction_deg", -180, 180), ("duration_s", .25, 3)):

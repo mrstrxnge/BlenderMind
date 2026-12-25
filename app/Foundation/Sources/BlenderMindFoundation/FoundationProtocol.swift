@@ -19,8 +19,13 @@ struct FoundationState: Decodable {
     let activeRequest: Int?
     let heartbeat: Double
     let importStatus: String?
+    let resident: ResidentState?
+    let viewFrame: String?
+    let viewMode: String?
+    let mapRevision: Int?
 
     struct ActionResult: Decodable {
+        let path: [[Double]]?
         let movedM: Double?
         let collided: Bool?
         let message: String?
@@ -79,4 +84,21 @@ enum FoundationIPC {
               frame.hasSuffix(String(format: "frame_%06lld.png", Int64(tick))) else { return nil }
         return directory.appendingPathComponent(frame)
     }
+}
+
+struct ResidentState: Decodable {
+    struct Memory: Decodable { let at: Double; let text: String }
+    struct Message: Decodable { let who, text: String }
+    struct Sample: Decodable { let at, energy, joy, stress: Double }
+    struct Interest: Decodable { let count: Int; let value: Double }
+    let values, traits: [String: Double]
+    let goal, held: String
+    let visible: [String]
+    let history: [Memory]
+    let timeline: [Sample]
+    let interests: [String: Interest]
+    let seconds, renderMs, modelMs: Double
+    let chat: [Message]
+    let calls, collisions, successes, failures, tokens: Int
+    let target: [Double]
 }

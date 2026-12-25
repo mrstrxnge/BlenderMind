@@ -350,17 +350,14 @@ struct ContentView: View {
 
     private var bottomBar: some View {
         HStack(spacing: 10) {
-            Text("💭 " + (engine.rows.last?.action.denken ?? "…"))
+            Label(engine.paused ? "Pausiert" : (engine.running ? "Aktiv" : "Bereit"),
+                  systemImage: engine.paused ? "pause.circle" : "circle.fill")
                 .font(.callout)
-                .lineLimit(1)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(Color.black.opacity(0.35), in: Capsule())
-                .foregroundStyle(.white)
+                .foregroundStyle(engine.running && !engine.paused ? Color.mint : Color.secondary)
 
             Spacer()
 
-            toggle("Gedanken", $showLog)
+            toggle("Diagnose", $showLog)
             toggle("Selbst", $showSelf)
             toggle("Chat", $showChat)
 

@@ -6,7 +6,7 @@ import tempfile
 import uuid
 
 VERSION = 1
-COMMANDS = frozenset(("run", "pause", "step", "chat", "stop"))
+COMMANDS = frozenset(("run", "pause", "step", "chat", "stop", "pickup", "drop", "camera"))
 
 
 def atomic_json(path, value):
