@@ -1,6 +1,10 @@
 # Handoff — BlenderMind (Stand 25.12.2026)
 
 
+## Foundation – direkter Import und Neuladen beim Speichern
+
+Lies zuerst docs/FOUNDATION.md. Im Foundation-Fenster eine .blend auswählen, starten, in Blender ändern und speichern. Der direkte Modus nutzt agent/blend_source.py und den Physikteil des v6.17-Builders. Kein USDZ oder FBX nötig. Jede Revision bekommt ein eigenes Verzeichnis. Blender läuft beim Wechsel weiter. Die alte Lebensmodus-App hat keinen neuen Dateidialog. Mac-Abnahme der neuen Swift-Änderungen steht aus. Test mit `python3 -m unittest tests.test_blend_source`. Für die bestehende Mac-Abnahme vor dieser Änderung siehe Abschnitt 6 der Foundation-Doku.
+
 ## Neuer Entwicklungszweig: Foundation | 25.12.2026
 
 **Erst die Grundlage abnehmen, dann A–Z.** Lies [FOUNDATION.md](FOUNDATION.md), danach VISION_I_Z.md. Es gibt jetzt ein getrennt startbares Grundprogramm:

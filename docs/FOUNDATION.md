@@ -4,6 +4,18 @@
 
 Die bisherige BlenderMind-App und agent/live.py bleiben erhalten. Foundation ist ein separater Entwicklungsmodus, **nicht** der bereits vollständige Lebensmodus. Nicht beide Modi gleichzeitig gegen dieselben Daten starten. Foundation benutzt absichtlich keinen bestehenden Mind-Ordner.
 
+## Eigene .blend direkt öffnen und bearbeiten
+
+1. Im Repository `bash tools/run_foundation_mac.sh --mock` starten. Für das echte Modell wie unten beschrieben `--llama` verwenden oder den vorhandenen lokalen Server benutzen.
+2. Vor dem Start die .blend ins Fenster ziehen oder „.blend wählen“. Optional Start X,Y in Metern mit Dezimalpunkt angeben, etwa `2.5,4`. Der Export wählt einen nahen begehbaren Rasterpunkt. Alternativ BM_FOUNDATION_WORLD auf die Datei setzen.
+3. „Starten“ drücken. „In Blender bearbeiten“ öffnet die Quelle über macOS. Nach dem Bearbeiten in Blender mit Cmd+S speichern.
+4. Nach ca. 0,8 s ohne weitere Dateiänderung berechnet ein zweiter Blender-Prozess die Karte. Export und Render brauchen zusätzliche Zeit. Die laufende Simulation nutzt bis zum Wechsel die bisherige Karte. Beim Wechsel verfallen ausstehende Aktionen und Chat-Anfragen. Bei Bedarf die Nachricht erneut senden.
+5. Die Position und Blickrichtung bleiben erhalten, wenn möglich. Bei einer Blockade sucht der Controller einen freien Punkt in der Nähe, sonst nutzt er den neuen Spawn. Der Tick bleibt beim Wechsel gleich. Neue POV-Dateien erhalten eine Revisionsnummer.
+
+Der direkte Modus erzeugt pro Export eine eigene Kopie unter imports im Sitzungsordner. Die Originaldatei wird durch BlenderMind nicht gespeichert. Fehlerhafte Exporte lassen die bisherige Karte aktiv. Nach Korrektur erneut speichern. Sitzungsordner inklusive Kopien bei Bedarf nach dem Beenden manuell aufräumen. Nur Änderungen an der gespeicherten Hauptdatei lösen einen Import aus. Ungespeicherte Änderungen oder allein geänderte externe Texturen lösen keinen Import aus.
+
+Geeignet für statische Szenen mit einem zusammenhängenden Bodenmesh, vorzugsweise Ground, Terrain, Map oder Floor. Der v6.17-Exporter projiziert Hindernisse ins Bodenraster und wählt die größte begehbare Fläche. Stockwerke und Überhänge können dadurch falsch blockieren. Für die direkte Sicht erzeugt Foundation eine Kamera, kein sichtbares Figuren-Rig. Vorbereitete Kartenordner funktionieren weiterhin wie bisher.
+
 ## 1. Start auf dem Mac
 
 Voraussetzungen: macOS 14+, Swift/Xcode-Command-Line-Tools, Blender, Python 3 (für Testserver und Launcher). Im Repository-Stamm:

@@ -26,9 +26,6 @@ if [[ "$FIXTURE" == 1 ]]; then
   "$BM_FOUNDATION_BLENDER" -b --python-exit-code 1 -P "$ROOT/world/build_foundation_fixture.py" -- "$BM_FOUNDATION_WORLD"
   echo "Generated test world: $BM_FOUNDATION_WORLD"
 fi
-[[ -f "$BM_FOUNDATION_WORLD/world.blend" && -f "$BM_FOUNDATION_WORLD/city.json" ]] || {
-  echo "Set BM_FOUNDATION_WORLD to a valid map folder, or add --fixture." >&2; exit 2; }
-
 SERVER_PID=""
 cleanup() {
   if [[ -n "$SERVER_PID" ]]; then

@@ -341,6 +341,36 @@ for b in ([X0 - 4, Y1, X1 + 4, Y1 + 6], [X0 - 4, Y0 - 6, X1 + 4, Y0], [X0 - 4, Y
 hmap = [[round(z, 2) if z is not None else 0.0 for z in row] for row in hz]
 log("BLOCKERS", len(blockers), "HEIGHTMAP", gw, gh)
 
+# Foundation uses the same raster, without the USDZ/FBX dependencies.
+if os.environ.get("BM_FOUNDATION_IMPORT") == "1":
+    if not sp:
+        raise ValueError("Keine zusammenhängende begehbare Fläche")
+    if os.path.realpath(bpy.data.filepath) == os.path.realpath(OUT_BLEND) or os.path.exists(OUT_BLEND):
+        raise ValueError("Frischen Ausgabeordner verwenden")
+    for reserved in ("char_root", "char_camera"):
+        obj = bpy.data.objects.get(reserved)
+        if obj:
+            obj.name = "source_" + reserved
+    root = bpy.data.objects.new("char_root", None)
+    sc.collection.objects.link(root)
+    cam = bpy.data.objects.new("char_camera", bpy.data.cameras.new("Foundation POV"))
+    sc.collection.objects.link(cam)
+    cam.parent = root
+    cam.location.z = 1.6
+    cam.rotation_euler.x = math.pi / 2
+    cam.data.lens = 24
+    sc.camera = cam
+    sc.render.use_compositing = False
+    sc.render.use_sequencer = False
+    data = dict(name=os.environ.get("BM_MAP_NAME") or os.path.basename(bpy.data.filepath),
+                bounds=[X0,X1,Y0,Y1], ground_z=sp[3], spawn=SPAWN, blockers=blockers,
+                heightmap=dict(x0=X0,y0=Y0,step=STEP,w=gw,h=gh,z=hmap))
+    with open(OUT_JSON, "x", encoding="utf-8") as f:
+        json.dump(data, f, allow_nan=False)
+    if "FINISHED" not in bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND, copy=True, relative_remap=True):
+        raise RuntimeError("Export fehlgeschlagen")
+    raise SystemExit(0)
+
 # Kartenobjekte als Geometrie-Liste (Name, x, y, Radius, Höhe) — für 'geh zu <Name>', keine Aufgaben
 _obj_items = []
 _exported = {}

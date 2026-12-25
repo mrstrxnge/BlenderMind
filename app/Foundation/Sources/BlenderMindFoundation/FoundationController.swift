@@ -43,17 +43,30 @@ final class FoundationController: ObservableObject {
         serverURL = e["BM_FOUNDATION_SERVER"] ?? "http://127.0.0.1:8080"
     }
 
+    @Published var startXY = ""
+
+    func chooseBlend() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        if panel.runModal() == .OK, let url = panel.url, url.pathExtension.lowercased() == "blend" {
+            worldPath = url.path
+        }
+    }
+
     func start() {
         guard process == nil else { return }
         let fm = FileManager.default
         let root = URL(fileURLWithPath: rootPath, isDirectory: true)
-        let world = URL(fileURLWithPath: worldPath, isDirectory: true)
+        let source = URL(fileURLWithPath: worldPath)
+        let direct = source.pathExtension.lowercased() == "blend"
+        let world = direct ? source.deletingLastPathComponent() : source
         let script = root.appendingPathComponent("agent/foundation.py")
         let scene = world.appendingPathComponent("world.blend")
         guard fm.isExecutableFile(atPath: blenderPath),
               fm.fileExists(atPath: script.path),
-              fm.fileExists(atPath: scene.path),
-              fm.fileExists(atPath: world.appendingPathComponent("city.json").path) else {
+              direct ? fm.fileExists(atPath: source.path) :
+                (fm.fileExists(atPath: scene.path) && fm.fileExists(atPath: world.appendingPathComponent("city.json").path)) else {
             status = "Blender, Projektordner oder Kartenpaket fehlt."
             return
         }
@@ -78,11 +91,17 @@ final class FoundationController: ObservableObject {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: blenderPath)
             p.currentDirectoryURL = root
-            p.arguments = ["-b", scene.path, "--python-exit-code", "1",
+            let initial = direct ? ["-b", "-Y", "--factory-startup"] : ["-b", scene.path]
+            p.arguments = initial + ["--python-exit-code", "1",
                            "-P", script.path, "--", "--session", session,
                            "--run-dir", dir.path, "--world-dir", world.path,
                            "--server", serverURL, "--require-host"]
-            p.environment = env
+            var childEnv = env
+            if direct {
+                p.arguments = (p.arguments ?? []) + ["--source", source.path]
+                childEnv["BM_SPAWN"] = startXY.isEmpty ? nil : startXY
+            }
+            p.environment = childEnv
             p.standardOutput = logFile
             p.standardError = logFile
             p.terminationHandler = { [weak self] ended in

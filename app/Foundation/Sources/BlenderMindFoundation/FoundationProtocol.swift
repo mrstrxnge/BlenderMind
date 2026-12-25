@@ -18,6 +18,7 @@ struct FoundationState: Decodable {
     let error: String
     let activeRequest: Int?
     let heartbeat: Double
+    let importStatus: String?
 
     struct ActionResult: Decodable {
         let movedM: Double?
@@ -74,7 +75,8 @@ enum FoundationIPC {
 
     static func frameURL(_ state: FoundationState, directory: URL) -> URL? {
         guard let frame = state.frame, let tick = state.frameTick, tick >= 0,
-              frame == String(format: "frames/frame_%06lld.png", Int64(tick)) else { return nil }
+              frame.range(of: "^frames/(r[0-9]+_)?frame_[0-9]+[.]png$", options: .regularExpression) != nil,
+              frame.hasSuffix(String(format: "frame_%06lld.png", Int64(tick))) else { return nil }
         return directory.appendingPathComponent(frame)
     }
 }

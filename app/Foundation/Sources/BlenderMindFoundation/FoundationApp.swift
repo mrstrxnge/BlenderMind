@@ -52,6 +52,14 @@ struct FoundationView: View {
         VStack(alignment: .leading, spacing: 16) {
             header
             if !controller.running { configuration }
+            if let info = controller.state?.importStatus, !info.isEmpty {
+                Text(info).font(.caption).textSelection(.enabled)
+            }
+            if controller.worldPath.lowercased().hasSuffix(".blend") {
+                Button("In Blender bearbeiten") {
+                    NSWorkspace.shared.open(URL(fileURLWithPath: controller.worldPath))
+                }
+            }
             HStack(alignment: .top, spacing: 20) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
@@ -115,6 +123,12 @@ struct FoundationView: View {
             }
         }
         .padding(22)
+        .dropDestination(for: URL.self) { urls, _ in
+            guard !controller.running, let url = urls.first, url.isFileURL,
+                  url.pathExtension.lowercased() == "blend" else { return false }
+            controller.worldPath = url.path
+            return true
+        }
     }
 
     private var header: some View {
@@ -139,7 +153,19 @@ struct FoundationView: View {
         Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
             GridRow { Text("Projekt").foregroundStyle(.secondary); TextField("Repository", text: $controller.rootPath) }
             GridRow { Text("Blender").foregroundStyle(.secondary); TextField("Blender-Programm", text: $controller.blenderPath) }
-            GridRow { Text("Welt").foregroundStyle(.secondary); TextField("Kartenordner", text: $controller.worldPath) }
+            GridRow {
+                Text("Welt").foregroundStyle(.secondary)
+                HStack {
+                    TextField("Kartenordner oder .blend", text: $controller.worldPath)
+                    Button(".blend wählen") { controller.chooseBlend() }
+                }
+            }
+            if controller.worldPath.lowercased().hasSuffix(".blend") {
+                GridRow {
+                    Text("Start X,Y")
+                    TextField("Automatisch, z. B. 2.5,4", text: $controller.startXY)
+                }
+            }
             GridRow { Text("Modell").foregroundStyle(.secondary); TextField("http://127.0.0.1:8080", text: $controller.serverURL) }
         }
         .textFieldStyle(.roundedBorder)

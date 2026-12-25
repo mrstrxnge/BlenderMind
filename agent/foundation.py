@@ -45,10 +45,13 @@ class Controller:
         self.stopping = False
         self.request_id = 0
         self.require_host = require_host
+        self.source = None
+        self.revision = 0
 
     def publish(self):
         self.ipc.snapshot(
             phase=self.phase, auto=self.auto, tick=self.tick,
+            import_status=self.source.notice if self.source else "",
             world=self.scene.name, pose=list(self.scene.pose()),
             frame=self.frame, frame_tick=self.frame_tick, model=self.model_status,
             last_result=self.last_result, last_reply=self.last_reply,
@@ -117,7 +120,7 @@ class Controller:
     def render(self):
         self.phase = "rendering"
         self.publish()
-        relative = f"frames/frame_{self.tick:06d}.png"
+        relative = f"frames/frame_{self.tick:06d}.png" if not self.revision else f"frames/r{self.revision}_frame_{self.tick:06d}.png"
         self.scene.render(self.ipc.root / relative)
         self.frame, self.frame_tick = relative, self.tick
         self.ipc.event("frame", tick=self.tick, frame=relative, pose=list(self.scene.pose()))
@@ -188,6 +191,36 @@ class Controller:
             self.phase = "ready" if self.auto else "paused"
         self.publish()
 
+    def reload_saved(self):
+        try:
+            folder = self.source.poll()
+        except (OSError, RuntimeError) as e:
+            self.source.notice = str(e)
+            self.ipc.event("import_failed", error=str(e))
+            return
+        if not folder:
+            return
+        pose = self.scene.pose()
+        factory = lambda: BlenderScene(self.scene.resolution)
+        self.invalidate("world changed")
+        self.revision += 1
+        previous = self.last_result
+        try:
+            self.scene = self.source.open(folder, factory, pose)
+            self.last_result = None
+            self.render()
+        except Exception as e:
+            self.scene = self.source.open(self.source.active, factory, pose)
+            self.last_result = previous
+            self.source.notice = "Alte Karte wiederhergestellt: " + str(e)
+            self.ipc.event("reload_failed", error=str(e))
+        else:
+            self.source.active = folder
+            self.source.notice = f"Karte aktualisiert ({self.revision})"
+            self.ipc.event("reload", before=list(pose), after=list(self.scene.pose()))
+        self.publish()
+        self.commands()
+
     def run(self):
         self.publish()
         health_started = False
@@ -195,6 +228,10 @@ class Controller:
             self.commands()
             if self.stopping:
                 break
+            if self.source:
+                self.reload_saved()
+                if self.stopping:
+                    break
             self.collect()
             if self.frame_tick != self.tick:
                 self.render()
@@ -237,7 +274,7 @@ class BlenderScene:
         self.act, self.scene, self.observe = act, scene, observe
         self.world = worlddata.World()
         self.name = worlddata.NAME
-        self.state = act.CharState()
+        self.state = act.CharState(*worlddata.SPAWN)
         self.resolution = resolution
         world_path = Path(os.environ["BM_WORLD_DIR"]) / "world.blend"
         if Path(bpy.data.filepath).resolve() != world_path.resolve():
@@ -281,6 +318,7 @@ def main(argv=None):
     p.add_argument("--session", required=True)
     p.add_argument("--run-dir", required=True)
     p.add_argument("--world-dir", required=True)
+    p.add_argument("--source")
     p.add_argument("--server", default="http://127.0.0.1:8080")
     p.add_argument("--require-host", action="store_true", help="Stop if the native UI heartbeat disappears")
     p.add_argument("--timeout", type=float, default=15)
@@ -288,7 +326,7 @@ def main(argv=None):
     args = p.parse_args(argv)
     ipc = Mailbox(args.run_dir, args.session)
     os.environ["BM_WORLD_DIR"] = str(Path(args.world_dir).resolve())
-    controller = None
+    controller = source = None
     try:
         if not 0 < args.timeout <= 60 or any(not 64 <= n <= 1024 for n in args.resolution):
             raise ValueError("Invalid timeout or resolution")
@@ -296,8 +334,36 @@ def main(argv=None):
                      frame=None, frame_tick=None, model="unchecked", last_result=None,
                      last_reply="", error="", active_request=None, heartbeat=time.time())
         model = LocalModel(args.server, timeout=args.timeout)
-        scene = BlenderScene(tuple(args.resolution))
+        factory = lambda: BlenderScene(tuple(args.resolution))
+        if args.source:
+            from agent.blend_source import Source
+            source = Source(args.source, ipc)
+            if not source.stamp():
+                raise FileNotFoundError(args.source)
+            source.begin(source.stamp())
+            while True:
+                if args.require_host and time.time() - read_json(ipc.root / "host.json")["heartbeat"] > 20:
+                    raise RuntimeError("Host getrennt")
+                stop = False
+                for row in ipc.poll():
+                    accepted = row["kind"] == "stop"
+                    ipc.ack(row["sequence"], accepted, "" if accepted else "Import läuft")
+                    stop |= accepted
+                if stop:
+                    ipc.snapshot(phase="stopped", auto=False, tick=0, world="", pose=[0,0,0],
+                                 model="unchecked", last_reply="", error="", heartbeat=time.time())
+                    return 0
+                folder = source.poll()
+                if folder:
+                    break
+                time.sleep(.1)
+            scene = source.open(folder, factory)
+            source.active = folder
+            source.notice = "Live · Speichern in Blender lädt die Karte neu"
+        else:
+            scene = factory()
         controller = Controller(ipc, scene, model, require_host=args.require_host)
+        controller.source = source
         controller.run()
     except Exception as e:
         ipc.event("fatal", error=f"{type(e).__name__}: {e}"[:500])
@@ -313,6 +379,9 @@ def main(argv=None):
                          last_reply="", error=str(e)[:500], active_request=None, heartbeat=time.time())
         traceback.print_exc()
         return 1
+    finally:
+        if source:
+            source.close()
     return 0
 
 
