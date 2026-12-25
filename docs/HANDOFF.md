@@ -14,6 +14,11 @@
 - Erweiterung: Erst Mac und echtes Modell, dann Journal-Port, danach Wahrnehmung/Bedürfnisse/Motivation/Playback. Kein neues paralleles Gehirn. Details und Grenzen in FOUNDATION.md.
 
 
+## 25.12.2026 — v6.16 (Token-Freiheit) + Map_200x200 mit neuem Haus
+
+- **Token-Freiheit** (`agent/brain.py`, `mind.py`, `livecore.py`, `live.py`): decide max_tokens 700/1000, reflect 1400, memory_update 1200/1800; `chat_template_kwargs: {"enable_thinking": false}` überall (Qwen3.5-Reasoning schnitt JSON ab); Längenklemmen denken 2000 / sagen 2500 / notiz 1500 / merk 1000 / motiv 160, Selbstbild 600, Zusammenfassung 1200, Chatverlauf 1500; Prompts „FREI DENKEN & FÜHLEN“ (50–200 Wörter), Chat-Antworten bis ~200 Wörter, Reflexion/Memory ausführlich; Pläne: `zu_beobachter` nur nach Chat (≤3 Ticks), Beobachter-Zeile neutral. Tests 126 pure + 9 live OK. Commit a2f0035.
+- **Map_200x200 neu gebaut** aus `~/Desktop/Map_200x200.blend` (25.12. 11:36) → `source.blend`: neues Haus **`Circle`** (706 Verts / 1 296 Tris, 8 Materialien, Bbox x −13.7..1.1, y −21.7..−7.4, z 0..7.6) unverändert übernommen (kein Decimate/Low-Poly); `city.usdz` 75 KB / 1 298 Tris / alle 8 Materialien via GeomSubsets; Boden y −14.69 (Bounds −99..99 × −114..84), Spawn (−0.25, −0.25), 10 Blocker, `objekte.json` 2 (Circle, Map_200x200); Backup `/tmp/map200_backup/`.
+
 ## Aktueller Code: Kernvision, erste Bereinigung | 25.12.2026
 
 **Für die nächste KI:**
