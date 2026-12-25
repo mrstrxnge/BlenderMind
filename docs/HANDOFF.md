@@ -19,6 +19,12 @@
 - **Token-Freiheit** (`agent/brain.py`, `mind.py`, `livecore.py`, `live.py`): decide max_tokens 700/1000, reflect 1400, memory_update 1200/1800; `chat_template_kwargs: {"enable_thinking": false}` überall (Qwen3.5-Reasoning schnitt JSON ab); Längenklemmen denken 2000 / sagen 2500 / notiz 1500 / merk 1000 / motiv 160, Selbstbild 600, Zusammenfassung 1200, Chatverlauf 1500; Prompts „FREI DENKEN & FÜHLEN“ (50–200 Wörter), Chat-Antworten bis ~200 Wörter, Reflexion/Memory ausführlich; Pläne: `zu_beobachter` nur nach Chat (≤3 Ticks), Beobachter-Zeile neutral. Tests 126 pure + 9 live OK. Commit a2f0035.
 - **Map_200x200 neu gebaut** aus `~/Desktop/Map_200x200.blend` (25.12. 11:36) → `source.blend`: neues Haus **`Circle`** (706 Verts / 1 296 Tris, 8 Materialien, Bbox x −13.7..1.1, y −21.7..−7.4, z 0..7.6) unverändert übernommen (kein Decimate/Low-Poly); `city.usdz` 75 KB / 1 298 Tris / alle 8 Materialien via GeomSubsets; Boden y −14.69 (Bounds −99..99 × −114..84), Spawn (−0.25, −0.25), 10 Blocker, `objekte.json` 2 (Circle, Map_200x200); Backup `/tmp/map200_backup/`.
 
+## 25.12.2026 — v6.17: Map_200x200 neu gebaut (alles behalten) + alle Objekte fest (ALL_SOLID)
+
+- `~/Desktop/Map_200x200.blend` (12:54: Haus `House1`, Pferd, Lama, Katzenfisch, Reh, Hühnerstall, Windmühle, 3 Zelte, Tisch, 3 Bäume, Frauen-Figur) als `source.blend` übernommen und neu gebaut. 18 Mesh-Objekte im `city.usdz` (vorher fehlten 12, weil die Quelle `hide_render=True` hatte → Builder setzt Sichtbarkeit jetzt zurück), 17 Hindernisse, Spawn (−0.25, −0.25), `objekte.json` 16 Einträge, `world.blend` 13,9 MB, `city.usdz` 40,7 MB (Frauen-Mesh hat Multires → 1,35 Mio. Dreiecke).
+- **ALL_SOLID** (`world/build_flatmap.py`, Default an, `BM_ALL_SOLID=0` aus): Hindernis-Dreiecke werden in die XY-Ebene projiziert und in 0,5-m-Zellen gerastert (Kanten alle 10 cm + Innenfläche) → jedes Objekt blockiert seine Grundfläche lückenlos. 1 676 Zellen aus 42 k Quell-Dreiecken (evaluiert 1,17 Mio.), 125 Blocker-Rechtecke, 153 954 begehbare Zellen. Verifiziert: Haus nicht betretbar (quer 26 m Weg statt 22 m Luftlinie), Windmühle/Zelte/Bäume/Tiere blockiert; keine Lücke an dünnen Wänden.
+- Neubau: `bash tools/rebuild_map.sh "<pack>"` (~9 s). App-Bundle enthält den neuen Builder.
+
 ## Aktueller Code: Kernvision, erste Bereinigung | 25.12.2026
 
 **Für die nächste KI:**

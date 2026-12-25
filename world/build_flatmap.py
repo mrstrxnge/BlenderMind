@@ -77,6 +77,14 @@ ground = max(cands or meshes, key=area_xy)
 gb = obj_box(ground)
 X0, X1, Y0, Y1 = int(round(gb[0] + 1)), int(round(gb[1] - 1)), int(round(gb[2] + 1)), int(round(gb[3] - 1))
 obstacles = [o for o in meshes if o is not ground and o not in ground.children_recursive]
+# "Alles behalten": Render-/Sichtbarkeitsflags der Quelle nicht übernehmen (sonst fehlen Objekte im USDZ/POV)
+for _o in meshes:
+    try:
+        _o.hide_render = False
+        _o.hide_viewport = False
+        _o.hide_set(False)
+    except Exception:  # noqa: BLE001
+        pass
 log("GROUND", ground.name, "bounds", X0, X1, Y0, Y1, "ground_bbox", [round(v, 1) for v in gb], "obstacle_meshes", len(obstacles))
 
 # Himmel aufhellen, falls dunkel (0,05 wie im Quell-Blend)
@@ -86,6 +94,10 @@ if w and w.use_nodes:
     if bg and max(bg.inputs[0].default_value[:3]) < 0.2:
         bg.inputs[0].default_value = (0.55, 0.72, 0.95, 1.0)
         bg.inputs[1].default_value = 1.0
+
+# Jedes Objekt ist fest: blockiert, wo zwischen 0,08 m und 1,8 m über Grund Geometrie liegt (BM_ALL_SOLID=0 schaltet ab)
+ALL_SOLID = os.environ.get("BM_ALL_SOLID", "1") != "0"
+log("ALL_SOLID", ALL_SOLID)
 
 # Low-Poly-Look optional (BM_LOWPOLY=1): flache Flächen + Planar-Dissolve + Decimate
 LOWPOLY = os.environ.get("BM_LOWPOLY") == "1"
@@ -125,6 +137,74 @@ if _longest / STEP > 420:
 
 # ---------------------------------------------------------------- 2) Physik (ganze Karte, 0,5 m)
 gw, gh = int(round((X1 - X0) / STEP)), int(round((Y1 - Y0) / STEP))
+
+# --- ALL_SOLID: Festkörper-Raster aus Dreiecks-Projektion -------------------------------------
+# Jedes Hindernis blockiert seine Grundfläche: alle Dreiecke (jeder Höhe) werden in die XY-Ebene projiziert und in Rasterzellen gerastert (Kanten alle 0,1 m
+# abgetastet + Innenflächen über Zellmitten/Ecken). So gibt es keine Lücken an dünnen Wänden/Beinen.
+solid_cells = set()
+if ALL_SOLID:
+    _ts = time.time()
+    _inv = 1.0 / STEP
+
+    def _tri2d_mark(ax, ay, bx, by, cx, cy):
+        _minx = min(ax, bx, cx); _maxx = max(ax, bx, cx)
+        _miny = min(ay, by, cy); _maxy = max(ay, by, cy)
+        i0 = max(0, int((_minx - X0) * _inv)); i1 = min(gw - 1, int((_maxx - X0) * _inv))
+        j0 = max(0, int((_miny - Y0) * _inv)); j1 = min(gh - 1, int((_maxy - Y0) * _inv))
+        if i1 < i0 or j1 < j0:
+            return
+        d = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
+        if abs(d) > 1e-12:
+            # Innenfläche: Zellmitte oder eine der 4 Zellecken im Dreieck?
+            for j in range(j0, j1 + 1):
+                py = Y0 + (j + 0.5) * STEP
+                for i in range(i0, i1 + 1):
+                    px = X0 + (i + 0.5) * STEP
+                    pts = ((px, py), (px - 0.25 * STEP, py - 0.25 * STEP), (px + 0.25 * STEP, py - 0.25 * STEP),
+                           (px - 0.25 * STEP, py + 0.25 * STEP), (px + 0.25 * STEP, py + 0.25 * STEP))
+                    hit = False
+                    for qx, qy in pts:
+                        u = ((bx - ax) * (qy - ay) - (cx - ax) * (by - ay)) / d * -1.0
+                        u = ((bx - ax) * (qy - ay) - (qx - ax) * (by - ay)) / d
+                        v = ((qx - ax) * (cy - ay) - (cx - ax) * (qy - ay)) / d
+                        if u >= -1e-6 and v >= -1e-6 and u + v <= 1.0 + 1e-6:
+                            hit = True
+                            break
+                    if hit:
+                        solid_cells.add(j * gw + i)
+        # Kanten dicht abtasten (fängt dünne Wände und Dreiecke, deren Mitte keine Zelle trifft)
+        for (x0e, y0e, x1e, y1e) in ((ax, ay, bx, by), (bx, by, cx, cy), (cx, cy, ax, ay)):
+            _l = math.hypot(x1e - x0e, y1e - y0e)
+            _n = max(1, int(_l / 0.1) + 1)
+            for k in range(_n + 1):
+                t = k / _n
+                ex = x0e + (x1e - x0e) * t
+                ey = y0e + (y1e - y0e) * t
+                ii = int((ex - X0) * _inv)
+                jj = int((ey - Y0) * _inv)
+                if 0 <= ii < gw and 0 <= jj < gh:
+                    solid_cells.add(jj * gw + ii)
+
+    _dg2 = bpy.context.evaluated_depsgraph_get()
+    _ntri = 0
+    for _ob in obstacles:
+        try:
+            _ev = _ob.evaluated_get(_dg2)
+            _me = _ev.to_mesh()
+            _mw = _ob.matrix_world
+            _me.calc_loop_triangles()
+            for _t in _me.loop_triangles:
+                _v = [_mw @ _me.vertices[_t.vertices[k]].co for k in range(3)]
+                # ALLE Dreiecke (jede Höhe) → jedes Objekt blockiert seine volle Grundfläche (nichts zum Durchlaufen/Daruntergehen)
+                if max(p.z for p in _v) < 0.03:
+                    continue
+                _tri2d_mark(_v[0].x, _v[0].y, _v[1].x, _v[1].y, _v[2].x, _v[2].y)
+                _ntri += 1
+            _ev.to_mesh_clear()
+        except Exception as _e:  # noqa: BLE001
+            log("SOLID_FEHLER", _ob.name, str(_e)[:80])
+    log("SOLID", len(solid_cells), "Zellen aus", _ntri, "Dreiecken in", round(time.time() - _ts, 1), "s")
+
 hz = [[None] * gw for _ in range(gh)]
 walk_raw = [[False] * gw for _ in range(gh)]
 dg = bpy.context.evaluated_depsgraph_get()
@@ -156,6 +236,12 @@ for j in range(gh):
             walk_raw[j][i] = True
             continue
         base = tz if tz is not None else 0.0
+        if ALL_SOLID:
+            if (j * gw + i) in solid_cells:
+                continue
+            hz[j][i] = base
+            walk_raw[j][i] = True
+            continue
         dz = z - base
         if dz <= LOW_STEP:
             hz[j][i] = base          # flaches Hindernis am Boden (Stufe/Stein) → steigbar
