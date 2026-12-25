@@ -232,6 +232,79 @@ class LiveBlenderTests(unittest.TestCase):
         evts = read_lines(os.path.join(run_dir, "live_log.jsonl"))
         self.assertTrue(any(e.get("evt") == "handoff" for e in evts))
 
+    def test_phase1_telemetry_chat_gate_loop_audit_summary(self):
+        """Phase 1: Telemetriedateien, ChatGate-Protokoll, Herkunft, Run-Summary — ohne Verhaltensänderung."""
+        os.makedirs(self.mind_dir, exist_ok=True)
+        with open(os.path.join(self.mind_dir, "chat_in.jsonl"), "w", encoding="utf-8") as f:
+            f.write(json.dumps({"t": "2026-12-25T16:00:00", "text": "Hallo, wie geht es dir?"}, ensure_ascii=False) + "\n")
+        fake = os.path.join(self.tmp, "fake_p1.json")
+        with open(fake, "w", encoding="utf-8") as f:
+            json.dump({"actions": [act("warten", sagen="Hallo!"),
+                                   act("warten", sagen="Mir geht es gut, danke!", merk="Der Bach ist schön.")]}, f)
+        run_dir = os.path.join(self.tmp, "run_p1")
+        p = run_live(self.mind_dir, run_dir, fake, ["--test-ticks", "2"])
+        self.assertEqual(p.returncode, 0, p.stdout[-1500:] + p.stderr[-1500:])
+        # Policy-Snapshot
+        snap = read_json(os.path.join(run_dir, "policy_snapshot.json"))
+        self.assertEqual(snap["preset"], "baseline")
+        self.assertEqual(len(snap["sha256"]), 16)
+        self.assertTrue(snap["policy"]["context_audit"]["enabled"])
+        # Log-Einträge: Audit-Kurzform + ChatGate-Events
+        logs = read_lines(os.path.join(run_dir, "log.jsonl"))
+        self.assertEqual(len(logs), 2)
+        self.assertTrue(all(l.get("ctx_audit") for l in logs))
+        self.assertEqual(logs[0]["ctx_audit"]["total_chars"], len(logs[0]["state_text"]))
+        self.assertIn("chars/4", logs[0]["ctx_audit"]["token_estimate_method"])
+        # Kontext-Audit: 2 Zeilen, Schätzung gekennzeichnet
+        audits = read_lines(os.path.join(run_dir, "context_audit.jsonl"))
+        self.assertEqual(len(audits), 2)
+        for a in audits:
+            self.assertIn("chars/4", a["token_estimate_method"])
+            self.assertIn("memory", a["section_tokens_est"])
+            self.assertIsInstance(a["memory_ids_served"], list)
+        # Loop-Ereignisse: merk (Selbstaussage) + Reflexion wurden beobachtet, Klassifikation gültig
+        loops = read_lines(os.path.join(run_dir, "loop_events.jsonl"))
+        self.assertGreaterEqual(len(loops), 1)
+        allowed = {"opening_loop", "echo_loop", "theme_fixation", "legit_repeat", "normal"}
+        self.assertTrue(all(l["classification"] in allowed for l in loops))
+        # ChatGate: Versuch 1 („Hallo!“) verworfen, Versuch 2 veröffentlicht
+        gates = read_lines(os.path.join(run_dir, "chat_gate.jsonl"))
+        acts = [(g["action"], g["kind"]) for g in gates]
+        self.assertIn(("discard_retry", "generic"), acts)
+        pub = [g for g in gates if g["action"] == "published"]
+        self.assertEqual(len(pub), 1)
+        self.assertEqual(pub[0]["original"], "Mir geht es gut, danke!")
+        self.assertEqual(pub[0]["published"], "Mir geht es gut, danke!")
+        self.assertEqual(pub[0]["retries"], 1)
+        self.assertTrue(pub[0]["pending_prompt"].startswith("Hallo, wie geht es dir?"))
+        # Herkunftsmetadaten in memory.jsonl (neu geschrieben: legacy_inferred False)
+        mem = read_lines(os.path.join(self.mind_dir, "memory.jsonl"))
+        self.assertTrue(all(m.get("origin") in ("world", "action_result", "statement_other", "statement_self",
+                                                 "hypothesis", "reflection", "summary", "perception", "unknown")
+                            for m in mem))
+        self.assertTrue(all(m.get("legacy_inferred") is False for m in mem))
+        merk = next(m for m in mem if m["text"] == "Der Bach ist schön.")
+        self.assertEqual(merk["origin"], "hypothesis")
+        self.assertEqual(merk["epistemic_status"], "hypothesized")
+        self.assertEqual(merk["evidence_refs"], [])
+        beob = next(m for m in mem if m["text"].startswith("Beobachter:"))
+        self.assertEqual(beob["origin"], "statement_other")
+        self.assertTrue(beob["evidence_refs"])
+        wesen = next(m for m in mem if m["text"] == "Ich: Mir geht es gut, danke!")
+        self.assertEqual(wesen["origin"], "statement_self")
+        # Run-Summary am Ende
+        summ = read_json(os.path.join(run_dir, "run_summary.json"))
+        self.assertEqual(summ["ticks"]["total"], 2)
+        self.assertEqual(summ["ticks"]["chat_antworten"], 1)
+        self.assertEqual(summ["context_audit"]["n"], 2)
+        self.assertEqual(summ["chat_gate"]["published"], 1)
+        self.assertEqual(summ["chat_gate"]["discarded_attempts"], 1)
+        self.assertEqual(summ["chat_gate"]["kinds"].get("generic"), 1)
+        self.assertEqual(summ["loops"]["counts"]["observed"], len(loops))
+        self.assertEqual(summ["memory"]["inventory"]["origins"].get("hypothesis"), 1)
+        self.assertEqual(summ["policy"]["preset"], "baseline")
+        self.assertEqual(summ["policy"]["sha256"], snap["sha256"])
+
     def test_chat_message_reaches_state_and_answer(self):
         os.makedirs(self.mind_dir, exist_ok=True)
         with open(os.path.join(self.mind_dir, "chat_in.jsonl"), "w", encoding="utf-8") as f:

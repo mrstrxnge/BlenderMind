@@ -146,6 +146,8 @@ class ChatGate:
         self.force = False
         self.tries = 0
         self.last_answers = []
+        # Phase 1: Protokoll der Eingriffe (nur beobachten, Verhalten unverändert)
+        self.events = []
 
     def receive(self, texts, mind, tick):
         got = [t for t in (texts or []) if isinstance(t, str) and t.strip()]
@@ -153,10 +155,28 @@ class ChatGate:
             text = text.strip()[:2000]
             self.pending.append(text)
             mind.add_chat("beobachter", text)
-            mind.add_memory("gespraech", "Beobachter: " + text, tick)
+            mind.add_memory("gespraech", "Beobachter: " + text, tick, origin="statement_other",
+                            epistemic_status="unconfirmed",
+                            evidence_refs=[{"kind": "chat_message", "von": "beobachter", "tick": tick}])
         if got:
             self.force = True
             self.tries = 0
+
+    def drain_events(self):
+        """Gibt die seit dem letzten Aufruf protokollierten ChatGate-Ereignisse zurück."""
+        out = list(self.events)
+        self.events = []
+        return out
+
+    def _event(self, **kw):
+        ev = {"tick": kw.get("tick"), "original": kw.get("original", ""), "kind": kw.get("kind", ""),
+              "action": kw.get("action", ""), "try": kw.get("attempt", 0), "retries": kw.get("retries", 0),
+              "published": kw.get("published"), "pending_prompt": kw.get("pending_prompt", ""),
+              "tries_state": self.tries}
+        self.events.append(ev)
+        if len(self.events) > 200:
+            self.events = self.events[-200:]
+        return ev
 
     def state_lines(self):
         lines = [f"Beobachter sagt: „{t}“" for t in self.pending[:3]]
@@ -180,18 +200,36 @@ class ChatGate:
 
     def answer_with(self, sagen, tick, mind):
         """Wenn eine Nachricht offen ist und das Wesen spricht: ablegen und für beantwortet erklären.
-        Reine Grüße oder Wiederholungen der letzten Antworten gelten nicht als Antwort (bis 3 Versuche)."""
+        Reine Grüße oder Wiederholungen der letzten Antworten gelten nicht als Antwort (bis 3 Versuche).
+
+        Phase 1: jeder Eingriff wird protokolliert (Original, Typ, Aktion, Retries, veröffentlichte Antwort),
+        das Verhalten selbst bleibt exakt wie vorher."""
         sagen = (sagen or "").strip()
-        if not self.pending or not sagen:
+        if not self.pending:
+            return False
+        prompt_snip = str(self.pending[-1])[:160] if self.pending else ""
+        if not sagen:
+            self._event(tick=tick, original="", kind="empty", action="no_answer", attempt=self.tries + 1,
+                        retries=self.tries, published=None, pending_prompt=prompt_snip)
             return False
         norm = self._norm(sagen)
-        bad = norm in {self._norm(g) for g in self.GENERIC} or norm in self.last_answers[-3:]
+        generic = norm in {self._norm(g) for g in self.GENERIC}
+        repeat = norm in self.last_answers[-3:]
+        bad = generic or repeat
+        kind = "generic" if generic else ("exact_repeat" if repeat else "")
         if bad and self.tries < 3:
             self.tries += 1
+            self._event(tick=tick, original=sagen, kind=kind, action="discard_retry", attempt=self.tries,
+                        retries=self.tries, published=None, pending_prompt=prompt_snip)
             return False
         mind.add_chat("wesen", sagen)
-        mind.add_memory("gespraech", "Ich: " + sagen, tick)
+        mind.add_memory("gespraech", "Ich: " + sagen, tick, origin="statement_self",
+                        epistemic_status="unconfirmed",
+                        evidence_refs=[{"kind": "chat_message", "von": "wesen", "tick": tick}])
         self.last_answers.append(norm)
+        action = "published_after_max_tries" if bad else "published"
+        self._event(tick=tick, original=sagen, kind=kind, action=action, attempt=self.tries + 1,
+                    retries=self.tries, published=sagen, pending_prompt=prompt_snip)
         self.pending.clear()
         self.force = False
         self.tries = 0

@@ -4,6 +4,8 @@ import os
 import re
 import time
 
+from . import provenance as PV
+
 SEED_SAAT = ["neugierig", "vorsichtig", "gesellig"]
 SEED_SELBSTBILD = "Ich bin ein neugieriger kleiner Bewohner, der gern neue Ecken erkundet."
 LIMITS = {"mag": 6, "mag_nicht": 6, "interessen": 3, "vorhaben": 2, "eigenschaften": 5}
@@ -167,6 +169,18 @@ class MindStore:
                 e["id"] = self._next_id
             self._next_id = max(self._next_id, int(e["id"]) + 1)
 
+        # Herkunftsmetadaten (Phase 1): alte Einträge rückwärtskompatibel ergänzen (idempotent).
+        # Texte, `art`, `id` und Retrieval bleiben unverändert; nur fehlende Metadaten kommen dazu.
+        migrated = 0
+        for e in self.memory:
+            try:
+                if PV.ensure_metadata(e):
+                    migrated += 1
+            except Exception:  # noqa: BLE001
+                pass
+        if migrated:
+            self.save_memory()
+
         self.chat = []
         if os.path.exists(self.chat_path):
             with open(self.chat_path, encoding="utf-8") as f:
@@ -229,12 +243,19 @@ class MindStore:
         _atomic_write(self.memory_path, "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in self.memory))
 
     # --- Schreiben ---
-    def add_memory(self, art, text, tick, ort=None, wichtig=False, *, tags=None, source_tick=None):
+    def add_memory(self, art, text, tick, ort=None, wichtig=False, *, tags=None, source_tick=None,
+                   origin=None, epistemic_status=None, evidence_refs=None):
         text = str(text).strip()
         if not text:
             return None
+        if origin is None:
+            origin, auto_ep = PV.origin_for_new(art, text)
+            if epistemic_status is None:
+                epistemic_status = auto_ep
+        meta = PV.metadata(origin, epistemic_status, evidence_refs or [])
         entry = {"id": self._next_id, "t": _now_iso(), "tick": int(tick), "art": art, "text": text,
                  "ort": ort, "wichtig": bool(wichtig)}
+        entry.update(meta)
         if tags is not None:
             entry["tags"] = list(tags)
         if source_tick is not None:
@@ -327,8 +348,8 @@ class MindStore:
         mem = [m for m in self.memory if m.get("art") != "gespraech"]
         return mem[-n:] if n else []
 
-    def retrieve(self, kw=None, k=2):
-        """Letzte 3 Gedächtnis-Einträge + bis zu k ältere mit Stichwort-Treffer (chronologisch)."""
+    def memory_entries(self, kw=None, k=2):
+        """Wie retrieve(): Einträge (nicht formatierte Zeilen) für Kontext & Audit."""
         mem = [m for m in self.memory if m.get("art") != "gespraech"]
         recent = mem[-3:]
         older = mem[:-3]
@@ -344,6 +365,10 @@ class MindStore:
             scored.sort(key=lambda t: (t[0], t[1]))
             relevant = [m for _, _, m in scored[:k]]
         return relevant + list(recent)
+
+    def retrieve(self, kw=None, k=2):
+        """Letzte 3 Gedächtnis-Einträge + bis zu k ältere mit Stichwort-Treffer (chronologisch)."""
+        return self.memory_entries(kw, k)
 
     def format_memory_line(self, entry, tick):
         txt = str(entry.get("text", ""))[:220]

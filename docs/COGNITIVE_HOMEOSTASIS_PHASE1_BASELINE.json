@@ -1,0 +1,839 @@
+{
+  "generated_at": "2026-12-25T14:55:05",
+  "policy": {
+    "preset": "baseline",
+    "sha256": "59918ad69124e984"
+  },
+  "minds": [
+    {
+      "mind_dir": "mind",
+      "memory": {
+        "inventory": {
+          "n": 61,
+          "arts": {
+            "erkenntnis": 26,
+            "erlebnis": 8,
+            "exploration": 19,
+            "reflexion": 7,
+            "gespraech": 1
+          },
+          "origins": {
+            "hypothesis": 26,
+            "world": 8,
+            "action_result": 19,
+            "reflection": 7,
+            "statement_other": 1
+          },
+          "epistemic_status": {
+            "hypothesized": 26,
+            "unconfirmed": 35
+          },
+          "entries_with_legacy_inferred": 61
+        },
+        "duplicates": {
+          "entries": 61,
+          "pairs": 1830,
+          "exact_duplicate_pairs": 4,
+          "same_claim_pairs": 3,
+          "similar_but_meaning_conflict_pairs": 218,
+          "similar_other_pairs": 0,
+          "conflict_reasons": {
+            "numbers": 199,
+            "entities": 19,
+            "time_reference": 3
+          },
+          "entries_with_any_near_duplicate": 46,
+          "examples": [
+            {
+              "kind": "same_claim",
+              "jaccard": 1.0,
+              "a": "Angekommen bei x=5.25, y=-0.75.",
+              "b": "Angekommen bei x=0.75, y=-5.25."
+            },
+            {
+              "kind": "same_claim",
+              "jaccard": 0.733,
+              "a": "Mein Beobachter ist mein wichtigster Kontakt — ich werde immer zu ihm gehen, wen",
+              "b": "Mein Beobachter ist mein wichtigster Kontakt — ich werde immer zu ihm gehen, wen"
+            },
+            {
+              "kind": "same_claim",
+              "jaccard": 0.75,
+              "a": "Ich bin ein neugieriger, wachsam und geselliger Bewohner, der die Welt um mich h",
+              "b": "Ich bin ein neugieriger, wachsam und geselliger Bewohner, der die Welt um mich h"
+            }
+          ]
+        }
+      },
+      "self_statement_monitor": {
+        "stats": {
+          "observed": 33,
+          "chat": 0,
+          "self_statement": 33,
+          "opening_loop": 5,
+          "echo_loop": 6,
+          "theme_fixation": 21,
+          "legit_repeat": 0,
+          "normal": 1
+        },
+        "top_openers": [
+          {
+            "opener": "neugieriger wachsam geselliger",
+            "n": 8
+          },
+          {
+            "opener": "beobachter wichtigster kontakt",
+            "n": 5
+          },
+          {
+            "opener": "wichtigster plan beobachter",
+            "n": 5
+          },
+          {
+            "opener": "verlaesslicher neugieriger geselliger",
+            "n": 3
+          },
+          {
+            "opener": "habe gesehen beobachtet",
+            "n": 2
+          }
+        ]
+      },
+      "chat": {
+        "messages": 1,
+        "answers": 0,
+        "answers_classified": [],
+        "monitor": {
+          "stats": {
+            "observed": 0,
+            "chat": 0,
+            "self_statement": 0,
+            "opening_loop": 0,
+            "echo_loop": 0,
+            "theme_fixation": 0,
+            "legit_repeat": 0,
+            "normal": 0
+          },
+          "top_openers": []
+        }
+      }
+    },
+    {
+      "mind_dir": "mind_alt_20261225-140849",
+      "memory": {
+        "inventory": {
+          "n": 126,
+          "arts": {
+            "erkenntnis": 77,
+            "erlebnis": 10,
+            "exploration": 4,
+            "reflexion": 18,
+            "gespraech": 17
+          },
+          "origins": {
+            "hypothesis": 77,
+            "world": 10,
+            "action_result": 4,
+            "reflection": 18,
+            "statement_other": 11,
+            "statement_self": 6
+          },
+          "epistemic_status": {
+            "hypothesized": 77,
+            "unconfirmed": 49
+          },
+          "entries_with_legacy_inferred": 126
+        },
+        "duplicates": {
+          "entries": 126,
+          "pairs": 7875,
+          "exact_duplicate_pairs": 4,
+          "same_claim_pairs": 29,
+          "similar_but_meaning_conflict_pairs": 375,
+          "similar_other_pairs": 0,
+          "conflict_reasons": {
+            "numbers": 50,
+            "entities": 316,
+            "time_reference": 34,
+            "negation": 48
+          },
+          "entries_with_any_near_duplicate": 74,
+          "examples": [
+            {
+              "kind": "same_claim",
+              "jaccard": 0.875,
+              "a": "Die blaue Struktur links ist wie ein riesiger Stoffballon oder eine Blume. Ich w",
+              "b": "Die blaue Struktur ist wie ein riesiger Stoffballon oder eine Blume. Ich werde s"
+            },
+            {
+              "kind": "same_claim",
+              "jaccard": 0.783,
+              "a": "Ich bewundere die unvergesslichen Bilder, die ich im Dorf sehe, wie die braune K",
+              "b": "Ich bewundere die unvergesslichen Bilder, die ich im Dorf sehe, wie die braune K"
+            },
+            {
+              "kind": "same_claim",
+              "jaccard": 0.708,
+              "a": "Ich bewundere die unvergesslichen Bilder, die ich im Dorf sehe, wie die braune K",
+              "b": "Ich bewundere die unvergesslichen Bilder, die ich im Dorf sehe, wie die braune K"
+            },
+            {
+              "kind": "same_claim",
+              "jaccard": 0.9,
+              "a": "Ich bewundere die unvergesslichen Bilder, die ich im Dorf sehe, wie die braune K",
+              "b": "Ich bewundere die unvergesslichen Bilder, die ich im Dorf sehe, wie die braune K"
+            },
+            {
+              "kind": "same_claim",
+              "jaccard": 0.708,
+              "a": "Ich bewundere die unvergesslichen Bilder, die ich im Dorf sehe, wie die braune K",
+              "b": "Ich bewundere die unvergesslichen Bilder, die ich im Dorf sehe, wie die braune K"
+            },
+            {
+              "kind": "same_claim",
+              "jaccard": 0.9,
+              "a": "Ich bewundere die unvergesslichen Bilder, die ich im Dorf sehe, wie die braune K",
+              "b": "Ich bewundere die unvergesslichen Bilder, die ich im Dorf sehe, wie die braune K"
+            }
+          ]
+        }
+      },
+      "self_statement_monitor": {
+        "stats": {
+          "observed": 95,
+          "chat": 0,
+          "self_statement": 95,
+          "opening_loop": 12,
+          "echo_loop": 29,
+          "theme_fixation": 49,
+          "legit_repeat": 0,
+          "normal": 5
+        },
+        "top_openers": [
+          {
+            "opener": "weissen flecken charmant",
+            "n": 29
+          },
+          {
+            "opener": "bewundere unvergesslichen bilder",
+            "n": 6
+          },
+          {
+            "opener": "lila mueder neugieriger",
+            "n": 5
+          },
+          {
+            "opener": "windmuehle neues hauptinteresse",
+            "n": 4
+          },
+          {
+            "opener": "haus roten dach",
+            "n": 3
+          }
+        ]
+      },
+      "chat": {
+        "messages": 23,
+        "answers": 6,
+        "answers_classified": [
+          {
+            "answer_head": "Ja, ich bin da! Ich bin hier, ich bin nur ein bisschen müde, aber ich bin hier. Ich habe gerade eine neue Ecke entdeckt, die ich noch nie gesehen habe. Es ist e",
+            "classification": "normal",
+            "types": [],
+            "scores": {
+              "echo_jaccard": 0.0,
+              "echo_trigram": 0.0,
+              "prompt_jaccard": null
+            },
+            "theme_tokens": []
+          },
+          {
+            "answer_head": "Mein Name ist Lila. Ich bin ein müder, aber neugieriger kleiner Bewohner. Ich habe gerade eine neue Ecke entdeckt, aber ich möchte nicht, dass du denkst, ich bi",
+            "classification": "echo_loop",
+            "types": [
+              "echo_loop"
+            ],
+            "scores": {
+              "echo_jaccard": 0.512,
+              "echo_trigram": 0.803,
+              "prompt_jaccard": 0.174
+            },
+            "theme_tokens": []
+          },
+          {
+            "answer_head": "Meine Geschichte beginnt mit der charmanten Kuh mit ihren weißen Flecken. Sie schaut mir direkt in die Kamera und scheint mir zuzuzustimmen, dass ich hier bin, ",
+            "classification": "theme_fixation",
+            "types": [
+              "theme_fixation"
+            ],
+            "scores": {
+              "echo_jaccard": 0.189,
+              "echo_trigram": 0.605,
+              "prompt_jaccard": 0.205
+            },
+            "theme_tokens": [
+              "erzaehlen",
+              "flecken",
+              "geschichte",
+              "habe",
+              "haus"
+            ]
+          },
+          {
+            "answer_head": "Hey, ich bin da! Ich habe deinen Briefkasten gesehen. Ich bin müde, aber ich bin neugierig. Ich möchte die Geschichte der Kuh und des roten Hauses verstehen. Ic",
+            "classification": "theme_fixation",
+            "types": [
+              "theme_fixation"
+            ],
+            "scores": {
+              "echo_jaccard": 0.211,
+              "echo_trigram": 0.511,
+              "prompt_jaccard": 0.062
+            },
+            "theme_tokens": [
+              "geschichte",
+              "habe",
+              "roten",
+              "werde",
+              "gesehen"
+            ]
+          },
+          {
+            "answer_head": "Hi, Beobachter! Ich bin hier, und ich habe deinen Briefkasten gesehen. Ich bin müde, aber ich bin neugierig — ich möchte die Geschichte hinter ihm hören. Was is",
+            "classification": "theme_fixation",
+            "types": [
+              "theme_fixation"
+            ],
+            "scores": {
+              "echo_jaccard": 0.28,
+              "echo_trigram": 0.544,
+              "prompt_jaccard": 0.333
+            },
+            "theme_tokens": [
+              "geschichte",
+              "habe",
+              "gesehen",
+              "beobachter",
+              "briefkasten"
+            ]
+          },
+          {
+            "answer_head": "Ich komme, Beobachter! Ich habe deine Nachricht gelesen — 'nochmal test'. Ich bin müde, aber ich will nicht lange warten. Ich gehe zu dir, um dir meine Entdecku",
+            "classification": "theme_fixation",
+            "types": [
+              "theme_fixation"
+            ],
+            "scores": {
+              "echo_jaccard": 0.219,
+              "echo_trigram": 0.517,
+              "prompt_jaccard": 0.118
+            },
+            "theme_tokens": [
+              "geschichte",
+              "habe",
+              "roten",
+              "werde",
+              "beobachter"
+            ]
+          }
+        ],
+        "monitor": {
+          "stats": {
+            "observed": 6,
+            "chat": 6,
+            "self_statement": 0,
+            "opening_loop": 0,
+            "echo_loop": 1,
+            "theme_fixation": 4,
+            "legit_repeat": 0,
+            "normal": 1
+          },
+          "top_openers": [
+            {
+              "opener": "beobachter habe briefkasten",
+              "n": 1
+            },
+            {
+              "opener": "bisschen muede habe",
+              "n": 1
+            },
+            {
+              "opener": "geschichte beginnt charmanten",
+              "n": 1
+            },
+            {
+              "opener": "habe briefkasten gesehen",
+              "n": 1
+            },
+            {
+              "opener": "komme beobachter habe",
+              "n": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "mind_dir": "mind_vor_solid_1259",
+      "memory": {
+        "inventory": {
+          "n": 98,
+          "arts": {
+            "erlebnis": 1,
+            "erkenntnis": 36,
+            "exploration": 40,
+            "reflexion": 12,
+            "gespraech": 6,
+            "konsolidiert": 2,
+            "beziehung": 1
+          },
+          "origins": {
+            "world": 1,
+            "hypothesis": 36,
+            "action_result": 40,
+            "reflection": 12,
+            "statement_other": 3,
+            "statement_self": 3,
+            "summary": 3
+          },
+          "epistemic_status": {
+            "unconfirmed": 62,
+            "hypothesized": 36
+          },
+          "entries_with_legacy_inferred": 98
+        },
+        "duplicates": {
+          "entries": 98,
+          "pairs": 4753,
+          "exact_duplicate_pairs": 0,
+          "same_claim_pairs": 5,
+          "similar_but_meaning_conflict_pairs": 921,
+          "similar_other_pairs": 0,
+          "conflict_reasons": {
+            "numbers": 809,
+            "entities": 129,
+            "intent_vs_experience": 26,
+            "time_reference": 4,
+            "negation": 22
+          },
+          "entries_with_any_near_duplicate": 73,
+          "examples": [
+            {
+              "kind": "same_claim",
+              "jaccard": 1.0,
+              "a": "Der Himmel ist grau wie alter Stein, und der grüne Boden unter meinen Füßen fühl",
+              "b": "Der grüne Boden unter meinen Füßen fühlt sich fast wie ein Teppich an. Der Himme"
+            },
+            {
+              "kind": "same_claim",
+              "jaccard": 0.923,
+              "a": "Der grüne Boden unter meinen Füßen fühlt sich fast wie ein weicher Teppich an, u",
+              "b": "Der grüne Boden unter meinen Füßen fühlt sich fast wie ein Teppich an. Der Himme"
+            },
+            {
+              "kind": "same_claim",
+              "jaccard": 0.923,
+              "a": "Der grüne Boden unter meinen Füßen fühlt sich fast wie ein weicher Teppich an, u",
+              "b": "Der Himmel ist grau wie alter Stein, und der grüne Boden unter meinen Füßen fühl"
+            },
+            {
+              "kind": "same_claim",
+              "jaccard": 1.0,
+              "a": "Ich bin müde, aber die Neugier brennt noch in mir. Der grüne Boden unter meinen ",
+              "b": "Der grüne Boden unter meinen Füßen fühlt sich fast wie ein weicher Teppich an, u"
+            },
+            {
+              "kind": "same_claim",
+              "jaccard": 0.857,
+              "a": "Der grüne Boden unter meinen Füßen fühlt sich fast wie ein weicher Teppich an, u",
+              "b": "Der grüne Boden unter meinen Füßen fühlt sich fast wie ein weicher Teppich an, u"
+            }
+          ]
+        }
+      },
+      "self_statement_monitor": {
+        "stats": {
+          "observed": 51,
+          "chat": 0,
+          "self_statement": 51,
+          "opening_loop": 8,
+          "echo_loop": 19,
+          "theme_fixation": 22,
+          "legit_repeat": 0,
+          "normal": 2
+        },
+        "top_openers": [
+          {
+            "opener": "gruene boden fuessen",
+            "n": 25
+          },
+          {
+            "opener": "muede neugier brennt",
+            "n": 8
+          },
+          {
+            "opener": "neugierig vorsichtig gesellig",
+            "n": 3
+          },
+          {
+            "opener": "gelbe tafel dunklen",
+            "n": 2
+          },
+          {
+            "opener": "muede langeweile sanfter",
+            "n": 2
+          }
+        ]
+      },
+      "chat": {
+        "messages": 6,
+        "answers": 3,
+        "answers_classified": [
+          {
+            "answer_head": "Die gelbe Tafel ist ein Briefkasten? Das ist eine interessante Information. Ich habe sie noch nie als solchen gesehen, aber vielleicht ist das der Ort, an dem m",
+            "classification": "normal",
+            "types": [],
+            "scores": {
+              "echo_jaccard": 0.0,
+              "echo_trigram": 0.0,
+              "prompt_jaccard": null
+            },
+            "theme_tokens": []
+          },
+          {
+            "answer_head": "Du hast recht, ich muss nicht aufgeben. Ich bin einfach hier, und das ist gut. Ich will nicht zu viel tun, aber ich will auch nicht zu wenig tun. Ich will einfa",
+            "classification": "normal",
+            "types": [],
+            "scores": {
+              "echo_jaccard": 0.146,
+              "echo_trigram": 0.534,
+              "prompt_jaccard": 0.025
+            },
+            "theme_tokens": []
+          },
+          {
+            "answer_head": "Ich bin ein kleiner Bewohner, der müde ist, aber immer noch neugierig. Ich bin hier, um die Geheimnisse dieses Ortes zu entdecken, aber ich bin auch nur ein kle",
+            "classification": "theme_fixation",
+            "types": [
+              "theme_fixation"
+            ],
+            "scores": {
+              "echo_jaccard": 0.055,
+              "echo_trigram": 0.467,
+              "prompt_jaccard": 0.196
+            },
+            "theme_tokens": [
+              "einfach"
+            ]
+          }
+        ],
+        "monitor": {
+          "stats": {
+            "observed": 3,
+            "chat": 3,
+            "self_statement": 0,
+            "opening_loop": 0,
+            "echo_loop": 0,
+            "theme_fixation": 1,
+            "legit_repeat": 0,
+            "normal": 2
+          },
+          "top_openers": [
+            {
+              "opener": "gelbe tafel briefkasten",
+              "n": 1
+            },
+            {
+              "opener": "hast recht aufgeben",
+              "n": 1
+            },
+            {
+              "opener": "kleiner bewohner muede",
+              "n": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "mind_dir": "mind_vor_200x200_1129",
+      "memory": {
+        "inventory": {
+          "n": 18,
+          "arts": {
+            "erlebnis": 1,
+            "gespraech": 4,
+            "erkenntnis": 2,
+            "reflexion": 3,
+            "exploration": 3,
+            "konsolidiert": 3,
+            "beziehung": 2
+          },
+          "origins": {
+            "world": 1,
+            "statement_other": 2,
+            "hypothesis": 2,
+            "statement_self": 2,
+            "reflection": 3,
+            "action_result": 3,
+            "summary": 5
+          },
+          "epistemic_status": {
+            "unconfirmed": 16,
+            "hypothesized": 2
+          },
+          "entries_with_legacy_inferred": 18
+        },
+        "duplicates": {
+          "entries": 18,
+          "pairs": 153,
+          "exact_duplicate_pairs": 0,
+          "same_claim_pairs": 0,
+          "similar_but_meaning_conflict_pairs": 3,
+          "similar_other_pairs": 0,
+          "conflict_reasons": {
+            "numbers": 3
+          },
+          "entries_with_any_near_duplicate": 3,
+          "examples": []
+        }
+      },
+      "self_statement_monitor": {
+        "stats": {
+          "observed": 10,
+          "chat": 0,
+          "self_statement": 10,
+          "opening_loop": 0,
+          "echo_loop": 0,
+          "theme_fixation": 5,
+          "legit_repeat": 0,
+          "normal": 5
+        },
+        "top_openers": [
+          {
+            "opener": "beobachter gelaufen habe",
+            "n": 1
+          },
+          {
+            "opener": "beobachter orange habe",
+            "n": 1
+          },
+          {
+            "opener": "endlich ziel angekommen",
+            "n": 1
+          },
+          {
+            "opener": "erkundung fuehrte weiteren",
+            "n": 1
+          },
+          {
+            "opener": "habe hoelzerne bruecke",
+            "n": 1
+          }
+        ]
+      },
+      "chat": {
+        "messages": 4,
+        "answers": 1,
+        "answers_classified": [
+          {
+            "answer_head": "Gut, dann lauf ich zu dir auf der Wiese.",
+            "classification": "normal",
+            "types": [],
+            "scores": {
+              "echo_jaccard": 0.0,
+              "echo_trigram": 0.0,
+              "prompt_jaccard": null
+            },
+            "theme_tokens": []
+          }
+        ],
+        "monitor": {
+          "stats": {
+            "observed": 1,
+            "chat": 1,
+            "self_statement": 0,
+            "opening_loop": 0,
+            "echo_loop": 0,
+            "theme_fixation": 0,
+            "legit_repeat": 0,
+            "normal": 1
+          },
+          "top_openers": [
+            {
+              "opener": "lauf wiese",
+              "n": 1
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "runs": [
+    {
+      "run": "1798204129-leben",
+      "ticks": 115,
+      "model_ticks": 40,
+      "chat_antworten": 0,
+      "model_sagen_nonempty": 2,
+      "model_sagen_ohne_chat_antwort": 2,
+      "prompt_tokens_median_max": [
+        2391.5,
+        2576
+      ],
+      "out_tokens_median_max": [
+        343.0,
+        499
+      ],
+      "state_text_chars_median_max": [
+        2846.0,
+        3376
+      ],
+      "latency_s_median": 12.22,
+      "events": {
+        "start": 1,
+        "klassifiziert": 42,
+        "cadence": 816,
+        "tick": 115,
+        "queue": 21,
+        "autopilot": 54,
+        "reflexion": 7,
+        "handoff_fehler": 1,
+        "chat_in": 1
+      },
+      "telemetry_files": {
+        "context_audit": false,
+        "loop_events": false,
+        "chat_gate": false,
+        "run_summary": false,
+        "policy_snapshot": false
+      },
+      "errors": 0
+    },
+    {
+      "run": "1798203550-leben",
+      "ticks": 49,
+      "model_ticks": 24,
+      "chat_antworten": 2,
+      "model_sagen_nonempty": 2,
+      "model_sagen_ohne_chat_antwort": 0,
+      "prompt_tokens_median_max": [
+        2690.0,
+        2910
+      ],
+      "out_tokens_median_max": [
+        332.0,
+        482
+      ],
+      "state_text_chars_median_max": [
+        3905.0,
+        4494
+      ],
+      "latency_s_median": 13.22,
+      "events": {
+        "start": 1,
+        "klassifiziert": 26,
+        "cadence": 453,
+        "chat_in": 3,
+        "tick": 49,
+        "autopilot": 5,
+        "queue": 20,
+        "health_fail": 1,
+        "pause": 1,
+        "resume": 1,
+        "kommando": 1,
+        "kommando_status": 2,
+        "reflexion_fehler": 2,
+        "reflexion": 2
+      },
+      "telemetry_files": {
+        "context_audit": false,
+        "loop_events": false,
+        "chat_gate": false,
+        "run_summary": false,
+        "policy_snapshot": false
+      },
+      "errors": 12
+    },
+    {
+      "run": "1798202953-leben",
+      "ticks": 17,
+      "model_ticks": 2,
+      "chat_antworten": 1,
+      "model_sagen_nonempty": 2,
+      "model_sagen_ohne_chat_antwort": 1,
+      "prompt_tokens_median_max": [
+        2338.0,
+        2516
+      ],
+      "out_tokens_median_max": [
+        473.0,
+        547
+      ],
+      "state_text_chars_median_max": [
+        3351.0,
+        3991
+      ],
+      "latency_s_median": 11.66,
+      "events": {
+        "start": 1,
+        "klassifiziert": 6,
+        "cadence": 105,
+        "tick": 17,
+        "queue": 2,
+        "autopilot": 3,
+        "kommando": 12,
+        "kommando_status": 3,
+        "chat_in": 4,
+        "reflexion": 1,
+        "pause": 1
+      },
+      "telemetry_files": {
+        "context_audit": false,
+        "loop_events": false,
+        "chat_gate": false,
+        "run_summary": false,
+        "policy_snapshot": false
+      },
+      "errors": 0
+    },
+    {
+      "run": "1798201922-leben",
+      "ticks": 22,
+      "model_ticks": 8,
+      "chat_antworten": 3,
+      "model_sagen_nonempty": 6,
+      "model_sagen_ohne_chat_antwort": 3,
+      "prompt_tokens_median_max": [
+        2457.0,
+        2560
+      ],
+      "out_tokens_median_max": [
+        419.0,
+        665
+      ],
+      "state_text_chars_median_max": [
+        3782.5,
+        4087
+      ],
+      "latency_s_median": 10.76,
+      "events": {
+        "start": 1,
+        "klassifiziert": 11,
+        "cadence": 154,
+        "tick": 22,
+        "queue": 14,
+        "chat_in": 3,
+        "reflexion": 1
+      },
+      "telemetry_files": {
+        "context_audit": false,
+        "loop_events": false,
+        "chat_gate": false,
+        "run_summary": false,
+        "policy_snapshot": false
+      },
+      "errors": 0
+    }
+  ]
+}

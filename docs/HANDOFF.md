@@ -43,6 +43,14 @@ Lies zuerst docs/FOUNDATION.md. Im Foundation-Fenster eine .blend auswählen, st
 - `Engine.selectModel(id)`: im Header-Dropdown (sichtbar bei >1 Modell) wählbar; **im laufenden Betrieb** wird llama-server auf demselben Port mit dem neuen Modell neu gestartet (Blender/Mind laufen weiter, `switchingModel` unterdrückt Watchdog), sonst nur gespeichert. Schöne Labels für qwen35/qwen3vl/gemma4/lfm3vl/minicpm-v46.
 - Modelle (lokal vorhanden): Qwen3.5 0.8B/2B/4B, Qwen3-VL 2B/4B/8B, Gemma 4 E2B/E4B, LFM3-VL 2B, MiniCPM-V 4.6 (MTP-Dateien werden ignoriert).
 
+## 25.12.2026 — Cognitive Homeostasis Phase 1 (Beobachten/Messen, verhaltensneutral)
+
+- Neue pure Module: `agent/provenance.py` (origin/epistemic_status/evidence_refs/legacy_inferred, Code-gesetzt; Altprofil-Migration additiv+idempotent), `agent/similarity.py` (Jaccard/Trigramm + Guards Negation/Zeit/Absicht/Zahlen/Entitäten; im Zweifel False), `agent/loopmonitor.py` (passiv: opening_loop/echo_loop/theme_fixation/legit_repeat), `agent/contextaudit.py` (Kanalgrößen, `chars/4`-Schätzung gekennzeichnet, Redundanz, served ids), `agent/policy.py` (versionierte Policy + Presets + `policy_snapshot.json`), `agent/runsummary.py` (`run_summary.json`), `agent/cognitionreport.py` + `tools/cognition_report.py` (read-only Baseline).
+- `live.py`: `--policy/--preset`; schreibt `context_audit.jsonl`, `loop_events.jsonl`, `chat_gate.jsonl`, `run_summary.json`; Herkunft an Schreibstellen (`merk`→hypothesis/hypothesized; erlebnis/exploration confirmed mit Beleg; Chat statement_other/self mit chat_message-Beleg). **Zustandstext unverändert**, DELTA unverändert, keine Habituation/Dedupe/Retries/Sampling-Änderung.
+- `ChatGate` protokolliert jetzt Original/Typ/Aktion/Retries/veröffentlichte Antwort (`drain_events`), Filterlogik unverändert; leeres sagen → Log `empty/no_answer`.
+- Tests: 182 pure OK (31 neu `tests/test_phase1.py`), `test_live_blender` 10 OK (neu: Telemetrie end-to-end), `test_blender` 6 OK. Bericht + Baseline: `docs/COGNITIVE_HOMEOSTASIS_PHASE1.md`, `…_BASELINE.json`. Baseline Altprofil: 59 % Einträge mit Near-Duplicate, 95 Selbstaussagen → 12 opening/29 echo/49 theme; Runs median prompt 2 391–2 690 T, state 2 846–3 905 Z.
+- Phase 2 erst nach Freigabe (Dedupe write-time, `n`-Inversion, Chat nicht doppelt speichern, Gate-History persistieren, Alt-/Frischprofil-Experimente).
+
 ## Aktueller Code: Kernvision, erste Bereinigung | 25.12.2026
 
 **Für die nächste KI:**

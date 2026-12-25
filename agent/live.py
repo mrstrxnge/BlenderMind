@@ -29,7 +29,11 @@ from agent import act as A        # noqa: E402
 from agent import brain as B      # noqa: E402
 from agent import kommando as KM   # noqa: E402
 from agent import contextmem as CM  # noqa: E402
-from agent import livecore as LC  # noqa: E402
+from agent import contextaudit as CA  # noqa: E402
+from agent import loopmonitor as LM   # noqa: E402
+from agent import policy as POL       # noqa: E402
+from agent import runsummary as RS    # noqa: E402
+from agent import livecore as LC      # noqa: E402
 from agent import log as L        # noqa: E402
 from agent import mind as M       # noqa: E402
 from agent import observe as O    # noqa: E402
@@ -56,6 +60,9 @@ def parse_args(argv):
     p.add_argument("--mind-python", help="Python für optionalen separaten Kognitionsprozess")
     p.add_argument("--offline-rest", action="store_true")
     p.add_argument("--background", action="store_true", help="Autonomer Lauf ohne POV und Modell")
+    p.add_argument("--policy", default=None, help="Cognitive-Policy JSON (Phase 1: nur Telemetrie-Schalter wirksam)")
+    p.add_argument("--preset", default=None, choices=["baseline", "dedupe", "homeostasis", "active"],
+                   help="Policy-Preset (Standard: baseline)")
     return p.parse_args(argv)
 
 
@@ -244,6 +251,11 @@ def main(argv):
     args = parse_args(argv)
     run_dir = os.path.abspath(args.run_dir or os.path.join(ROOT, "runs", time.strftime("%Y%m%d-%H%M%S") + "-leben"))
     logger = L.EpisodeLogger(run_dir)
+    policy = POL.load_policy(path=args.policy, preset=args.preset)
+    try:
+        POL.write_snapshot(run_dir, policy)
+    except Exception:  # noqa: BLE001
+        pass
     live_path = os.path.join(run_dir, "live.json")
     control_path = os.path.join(run_dir, "CONTROL")
     live_log_path = os.path.join(run_dir, "live_log.jsonl")
@@ -259,6 +271,9 @@ def main(argv):
         live_log.flush()
 
     engine = scheduler = None
+    loop_log = gate_log = audit_log = None
+    loopmon = None
+    audits_by_tick = {}
     try:
         mind = M.MindStore(args.mind_dir)
         cm = CM.ContextMemory(mind)
@@ -284,6 +299,25 @@ def main(argv):
 
         playback = LC.Playback(state, world)
         gate = LC.ChatGate()
+        # Phase 1: passive Telemetrie (ändern weder Prompt noch Verhalten)
+        loopmon = LM.LoopMonitor(policy=policy, seed_chat=mind.chat)
+        loop_log = open(os.path.join(run_dir, "loop_events.jsonl"), "a", encoding="utf-8")
+        gate_log = open(os.path.join(run_dir, "chat_gate.jsonl"), "a", encoding="utf-8")
+        audit_log = open(os.path.join(run_dir, "context_audit.jsonl"), "a", encoding="utf-8")
+
+        def _append_jsonl(fh, rec):
+            if fh is not None:
+                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                fh.flush()
+
+        def _log_loop(rec):
+            try:
+                _append_jsonl(loop_log, rec)
+                if rec.get("is_loop"):
+                    evt({"evt": "loop_monitor", "tick": rec.get("tick"), "classification": rec.get("classification"),
+                         "stream": rec.get("stream"), "opener": rec.get("opener"), "types": rec.get("types")})
+            except Exception:  # noqa: BLE001
+                pass
         result_q = queue.Queue()
         refl_q = queue.Queue()
         mem_q = queue.Queue()
@@ -545,7 +579,9 @@ def main(argv):
                         cancelled = True
                     if _cmd is not None:
                         mind.add_chat("beobachter", _txt)
-                        mind.add_memory("gespraech", "Beobachter: " + _txt, tick)
+                        mind.add_memory("gespraech", "Beobachter: " + _txt, tick, origin="statement_other",
+                                        epistemic_status="unconfirmed",
+                                        evidence_refs=[{"kind": "chat_message", "von": "beobachter", "tick": tick}])
                         evt({"evt": "kommando", "typ": _cmd.get("typ"), "name": _cmd.get("name")})
                         _cmd_handle(_cmd, now, had_auto)
                     else:
@@ -636,13 +672,28 @@ def main(argv):
                 interacted = False
                 if new_cell:
                     cx, cy = sorted(new_cells)[0]
-                    mind.add_memory("erlebnis", f"Neue Ecke bei (x={int(cx + 0.5)}, y={int(cy + 0.5)}) entdeckt.", tick)
+                    mind.add_memory("erlebnis", f"Neue Ecke bei (x={int(cx + 0.5)}, y={int(cy + 0.5)}) entdeckt.", tick,
+                                    origin="world", epistemic_status="confirmed",
+                                    evidence_refs=[{"kind": "cell_entered", "tick": tick}])
                 if action["merk"].strip():
-                    mind.add_memory("erkenntnis", action["merk"], tick, wichtig=True)
+                    mind.add_memory("erkenntnis", action["merk"], tick, wichtig=True, origin="hypothesis",
+                                    epistemic_status="hypothesized", evidence_refs=[])
+                    if loopmon is not None:
+                        for _rec in loopmon.on_self_statement(tick, action["merk"], source="merk"):
+                            _log_loop(_rec)
 
                 boredom = M.update_boredom(boredom, waited=(akt == "warten"), new_objects=len(new_objs),
                                            new_cell=new_cell, interacted=interacted)
+                _pending_before = list(gate.pending)
                 chat_antwort = gate.answer_with(action["sagen"], tick, mind) if gate.pending else False
+                if chat_antwort and loopmon is not None:
+                    _prompt = _pending_before[-1] if _pending_before else ""
+                    for _rec in loopmon.on_chat(tick, _prompt, action["sagen"]):
+                        _log_loop(_rec)
+                gate_events_tick = gate.drain_events() if hasattr(gate, "drain_events") else []
+                for _ge in gate_events_tick:
+                    _ge["tick"] = _ge.get("tick") if _ge.get("tick") is not None else tick
+                    _append_jsonl(gate_log, _ge)
                 if chat_antwort:
                     last_chat_tick = tick
                 needs.step(0.0, akt=akt, new_cell=new_cell, new_objects=0,
@@ -674,7 +725,9 @@ def main(argv):
                          "neue_zelle": new_cell, "chat_antwort": chat_antwort,
                          "merk": action["merk"] or None, "llm_fehler": llm_fehler,
                          "quelle": item.get("source", "modell"), "beduerfnisse": needs.to_dict(),
-                         "stufe": item.get("stufe", "skip" if item.get("source") in ("queue", "autopilot", "kommando") else "quality")}
+                         "stufe": item.get("stufe", "skip" if item.get("source") in ("queue", "autopilot", "kommando") else "quality"),
+                         "chat_gate": gate_events_tick,
+                         "ctx_audit": CA.compact(audits_by_tick.pop(tick, None))}
                 if source in ("queue", "kommando", "autopilot"):
                     entry["render_ms"] = 0.0
                 entry.update(auto_log)
@@ -738,7 +791,11 @@ def main(argv):
                 if ritem.get("error"):
                     evt({"evt": "reflexion_fehler", "error": ritem["error"][:200]})
                 else:
-                    changes = mind.merge_reflection(ritem.get("result"), tick)
+                    _res_ref = ritem.get("result") or {}
+                    changes = mind.merge_reflection(_res_ref, tick)
+                    if loopmon is not None and isinstance(_res_ref.get("zusammenfassung"), str) and _res_ref["zusammenfassung"].strip():
+                        for _rec in loopmon.on_self_statement(tick, _res_ref["zusammenfassung"], source="reflexion"):
+                            _log_loop(_rec)
                     ticks_since_reflect = 0
                     recent_ticks = []
                     evt({"evt": "reflexion", "changes": sorted(changes.keys())})
@@ -886,7 +943,9 @@ def main(argv):
                         handoff_lines = cm.handoff_lines()
                         remarkable_lines = cm.remarkable_lines(kw=kw, limit=4)
                         chat_hist = cm.chat_history_lines(4)
-                        mem_lines = mind.memory_lines(tick_no, kw=kw, k=2)
+                        mem_entries = mind.memory_entries(kw=kw, k=2)
+                        mem_lines = [mind.format_memory_line(e, tick_no) for e in mem_entries]
+                        mem_ids = [e.get("id") for e in mem_entries]
                         # DELTA: unveränderte Kontextblöcke nicht jedes Mal neu schicken (Tokens sparen)
                         mem_sig = [re.sub(r"\[vor \d+ (Tick|Ticks)\]", "[vor N]", x) for x in mem_lines]
                         ctx_sig = json.dumps([self_lines, handoff_lines, remarkable_lines, chat_hist, mem_sig],
@@ -894,6 +953,7 @@ def main(argv):
                         if ctx_sig == last_ctx_sig and not gate.pending and not gate.force:
                             delta_line = "(Selbstbild, Handoff, Erinnerungen und Chatverlauf sind unverändert seit dem letzten Tick.)"
                             self_lines, handoff_lines, remarkable_lines, chat_hist, mem_lines = [], [], [], [], []
+                            mem_ids = []
                         else:
                             delta_line = ""
                             last_ctx_sig = ctx_sig
@@ -909,12 +969,18 @@ def main(argv):
                         heartbeat = P.heartbeat_factor(needs)
                         task_line = (f"Auftrag (vom Beobachter): {task['label']} — du bist unterwegs."
                                      if task else "")
+                        boredom_line = M.boredom_text(boredom)
+                        gate_lines = gate.state_lines()
+                        observer_line_txt = observer_line(state, obs)
+                        needs_line = P.needs_text(needs)
+                        offers_line = P.offers_line(needs, world)
+                        skills_line = P.skills_line(skills)
                         state_text = O.build_life_state_text(
-                            state, world, tick_no, self_lines, M.boredom_text(boredom),
-                            mem_lines, gate.state_lines(), last_result, recent, notebook, hint,
-                            observer_line(state, obs), handoff_lines, remarkable_lines, chat_hist,
-                            needs_line=P.needs_text(needs), offers_line=P.offers_line(needs, world),
-                            skills_line=P.skills_line(skills), delta_line=delta_line, task_line=task_line)
+                            state, world, tick_no, self_lines, boredom_line,
+                            mem_lines, gate_lines, last_result, recent, notebook, hint,
+                            observer_line_txt, handoff_lines, remarkable_lines, chat_hist,
+                            needs_line=needs_line, offers_line=offers_line,
+                            skills_line=skills_line, delta_line=delta_line, task_line=task_line)
                         last_tick_start = now
                         inflight = True
                         evt({"evt": "klassifiziert", "tick": tick_no, "stufe": stufe, "rut": rut["rut"], "heartbeat": heartbeat})
@@ -924,11 +990,43 @@ def main(argv):
                             if notices:
                                 state_text += "\nGemessene Kartenänderungen: "+repr(notices[:3])
                         episodes = engine.call("recall", query=" ".join(gate.pending), xy=[state.x,state.y])
+                        episode_lines = []
                         if episodes:
-                            state_text += "\nEreigniserinnerungen (Aussagen sind unbestätigt): "+repr([
-                                (m["tick"],m["origin"],m["text"][:90]) for m in episodes])
-                        state_text += ("\nSimulation: Stimmung %.2f, Aktivierung %.2f, Fokus %r."
-                                       % (summary["mood"], summary["arousal"], focus[:60]))
+                            episode_lines = ["Ereigniserinnerungen (Aussagen sind unbestätigt): "+repr([
+                                (m["tick"],m["origin"],m["text"][:90]) for m in episodes])]
+                            state_text += "\n" + episode_lines[0]
+                        sim_line = ("Simulation: Stimmung %.2f, Aktivierung %.2f, Fokus %r."
+                                    % (summary["mood"], summary["arousal"], focus[:60]))
+                        state_text += "\n" + sim_line
+                        # KONTEXT-AUDIT (Phase 1): nur messen — der Zustandstext oben bleibt unverändert
+                        if policy.get("context_audit", {}).get("enabled", True):
+                            try:
+                                _sections = {
+                                    "self": list(self_lines), "handoff": list(handoff_lines),
+                                    "remarkable": list(remarkable_lines), "memory": list(mem_lines),
+                                    "chat_history": list(chat_hist), "chat_current": list(gate_lines),
+                                    "needs": [x for x in (needs_line, offers_line, skills_line) if x],
+                                    "observer": [observer_line_txt] if observer_line_txt else [],
+                                    "task": [task_line] if task_line else [], "episodes": list(episode_lines),
+                                    "simulation": [sim_line], "delta": [delta_line] if delta_line else [],
+                                    "hint": [hint] if hint else [],
+                                    "notebook": [f"Notizbuch: {notebook}"] if notebook else [],
+                                    "recent": list(recent) + [f"Letzte Aktion: {last_result.get('message', '')}"],
+                                }
+                                _ca_cfg = policy.get("context_audit", {}) or {}
+                                _audit = CA.build_audit(
+                                    tick_no, _sections, total_chars=len(state_text),
+                                    budget_tokens_est=_ca_cfg.get("budget_tokens_est", 1400),
+                                    memory_ids=mem_ids,
+                                    remarkable_served=[re.sub(r"^Unverlierbar: ", "", str(x)) for x in remarkable_lines],
+                                    duplicate_threshold=float(_ca_cfg.get("duplicate_threshold", 0.65)))
+                                _append_jsonl(audit_log, _audit)
+                                audits_by_tick[tick_no] = _audit
+                                if len(audits_by_tick) > 20:
+                                    for _old in sorted(audits_by_tick)[:-10]:
+                                        audits_by_tick.pop(_old, None)
+                            except Exception as _e:  # noqa: BLE001
+                                evt({"evt": "context_audit_fehler", "error": f"{type(_e).__name__}: {_e}"[:160]})
                         scheduler.submit(100 if chat_open else 85, _decide_worker,
                                          brain, frame, state_text, result_q, stufe == "fast",
                                          args.intents and not chat_open, time.time()+55.)
@@ -980,6 +1078,15 @@ def main(argv):
                      "finished_at": iso_now()})
         logger.write_meta(meta)
         evt({"evt": "stop", "tick": tick})
+        try:
+            RS.write_run_summary(run_dir, mind=mind, policy=policy)
+        except Exception as e:  # noqa: BLE001
+            evt({"evt": "runsummary_fehler", "error": f"{type(e).__name__}: {e}"[:160]})
+        for _fh in (loop_log, gate_log, audit_log):
+            try:
+                _fh.close()
+            except Exception:  # noqa: BLE001
+                pass
         logger.close()
         live_log.close()
         print("LIVE_OK", json.dumps({k: meta[k] for k in ("ticks", "ticks_dieser_lauf", "dauer_s", "gestoppt")}))
@@ -1000,6 +1107,12 @@ def main(argv):
             pass
         return 1
     finally:
+        for _fh in (loop_log, gate_log, audit_log):
+            try:
+                if _fh:
+                    _fh.close()
+            except Exception:  # noqa: BLE001
+                pass
         if scheduler:
             scheduler.close()
         if engine:
