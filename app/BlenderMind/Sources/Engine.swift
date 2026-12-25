@@ -429,6 +429,7 @@ final class Engine: ObservableObject {
         let l = file.lowercased()
         let known: [(String, String)] = [
             ("qwen35-08b", "Qwen3.5 0.8B"), ("qwen35-2b", "Qwen3.5 2B"), ("qwen35-4b", "Qwen3.5 4B"),
+            ("qwen35-9b", "Qwen3.5 9B"),
             ("qwen3vl-2b", "Qwen3-VL 2B"), ("qwen3vl-4b", "Qwen3-VL 4B"), ("qwen3vl-8b", "Qwen3-VL 8B"),
             ("gemma4-e2b", "Gemma 4 E2B"), ("gemma4-e4b", "Gemma 4 E4B"),
             ("lfm3vl-2b", "LFM3-VL 2B"), ("minicpm-v46", "MiniCPM-V 4.6"),
