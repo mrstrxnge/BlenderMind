@@ -150,7 +150,7 @@ class ChatGate:
     def receive(self, texts, mind, tick):
         got = [t for t in (texts or []) if isinstance(t, str) and t.strip()]
         for text in got:
-            text = text.strip()[:500]
+            text = text.strip()[:2000]
             self.pending.append(text)
             mind.add_chat("beobachter", text)
             mind.add_memory("gespraech", "Beobachter: " + text, tick)
@@ -164,7 +164,7 @@ class ChatGate:
             last = self.pending[-1].replace("„", "").replace("“", "").replace("\n", " ")[:160]
             lines.append(
                 f"AUFGABE JETZT: Der Beobachter hat dir geschrieben: „{last}“. "
-                "Setze `sagen` = deine direkte, inhaltliche Antwort darauf (1–2 kurze Sätze, Deutsch). "
+                "Setze `sagen` = deine direkte, inhaltliche Antwort darauf (Deutsch, gern ausführlich bis ~200 Wörter; keine Gegenfrage nach dem Ort des Beobachters). "
                 "Kein Smalltalk wie „Hallo, wie geht es dir?“, wiederhole nicht, was du schon gesagt hast. "
                 "Will er, dass du zu ihm kommst? Dann wähle zusätzlich `aktion` = zu_beobachter (dauer_s 3).")
             if self.tries > 0:

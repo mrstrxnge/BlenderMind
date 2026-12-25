@@ -188,9 +188,8 @@ def observer_line(state, obs):
         where = "schräg hinter dir rechts" if right else "schräg hinter dir links"
     else:
         where = "hinter dir"
-    extra = ", plane weitere zu_beobachter-Züge, bis du da bist" if dist > 3.0 else ""
     return (f"Beobachter (zweiter Charakter, orange): {dist:.1f} m {where} ({rel:+.0f}° relativ zu deinem Blick). "
-            f"Mit `zu_beobachter` läufst du zielgerichtet zu ihm{extra}.")
+            "Mit `zu_beobachter` läufst du zu ihm — nur wenn er dich ruft oder du selbst zu ihm willst.")
 
 
 def build_reflection_input(mind, tick, boredom, recent_ticks):
@@ -341,6 +340,7 @@ def main(argv):
         cancelled = False
         skills = mind.skills_data()
         plan_queue = []
+        last_chat_tick = -99
         task = None          # Kommando-Aufgabe vom Beobachter (kommen/folgen/warten/geh_zu)
         pilot = AU.Pilot()
         pilot.completed.update(W.cell_of(*xy) for xy in engine.call("completed"))
@@ -536,7 +536,7 @@ def main(argv):
                     active_until = min(active_until, now)
                 free = []
                 for _raw_msg in new_msgs:
-                    _txt = str(_raw_msg).strip()[:500]
+                    _txt = str(_raw_msg).strip()[:2000]
                     if not _txt:
                         continue
                     pending_messages.append(["observer", _txt])
@@ -643,6 +643,8 @@ def main(argv):
                 boredom = M.update_boredom(boredom, waited=(akt == "warten"), new_objects=len(new_objs),
                                            new_cell=new_cell, interacted=interacted)
                 chat_antwort = gate.answer_with(action["sagen"], tick, mind) if gate.pending else False
+                if chat_antwort:
+                    last_chat_tick = tick
                 needs.step(0.0, akt=akt, new_cell=new_cell, new_objects=0,
                            sagte=bool(action["sagen"].strip()))
                 mind.save_needs(needs.v)
@@ -789,9 +791,16 @@ def main(argv):
                                 continue
                         if auto_item is None and task is None and plan_queue:
                             mv = plan_queue.pop(0)
-                            auto_item = {"action": dict(mv, denken="", sagen="", notiz="", merk="", plan=[]),
-                                         "warnings": [], "raw": "", "latency_s": 0.0, "prompt_tokens": 0,
-                                         "out_tokens": 0, "tok_per_s": 0.0, "state_text": "", "source": "queue"}
+                            # zu_beobachter nur ausführen, wenn gerade Chat war — sonst hängen Pläne sinnlos am Beobachter
+                            while mv.get("aktion") == "zu_beobachter" and tick - last_chat_tick > 3:
+                                if not plan_queue:
+                                    mv = None
+                                    break
+                                mv = plan_queue.pop(0)
+                            if mv is not None:
+                                auto_item = {"action": dict(mv, denken="", sagen="", notiz="", merk="", plan=[]),
+                                             "warnings": [], "raw": "", "latency_s": 0.0, "prompt_tokens": 0,
+                                             "out_tokens": 0, "tok_per_s": 0.0, "state_text": "", "source": "queue"}
                         if (auto_item is None and summary.get("question") and not cancelled
                                 and not args.no_autopilot and ticks_run and pilot.goal is None
                                 and not summary["sleep"] and needs.v["muedigkeit"] < .8 and pilot.still < 25):

@@ -34,10 +34,21 @@ class ValidateTests(unittest.TestCase):
         self.assertTrue(w)
 
     def test_validate_truncates_notiz(self):
-        a, _ = B.validate_action({"aktion": "warten", "notiz": "x" * 400, "denken": "y" * 900, "sagen": "z" * 900})
-        self.assertEqual(len(a["notiz"]), 300)
-        self.assertLessEqual(len(a["denken"]), 600)
-        self.assertLessEqual(len(a["sagen"]), 300)
+        a, _ = B.validate_action({"aktion": "warten", "notiz": "x" * 4000, "denken": "y" * 4000, "sagen": "z" * 4000})
+        self.assertEqual(len(a["notiz"]), 1500)
+        self.assertEqual(len(a["denken"]), 2000)
+        self.assertEqual(len(a["sagen"]), 2500)
+
+    def test_frei_denken_200_woerter_bleiben_ganz(self):
+        """Gedanken, Gefühle und Chat-Antworten bis ~200 Wörter werden NICHT abgeschnitten."""
+        denken = " ".join(["Ich sehe das Wasserrad im Bach und fühle mich ruhig und neugierig."] * 18)  # ~234 Wörter
+        sagen = " ".join(["Das Haus dort drüben gefällt mir sehr, die Sonne wärmt die Wand."] * 16)     # ~192 Wörter
+        a, _ = B.validate_action({"aktion": "warten", "denken": denken, "sagen": sagen})
+        self.assertEqual(a["denken"], denken)
+        self.assertEqual(a["sagen"], sagen)
+        self.assertGreater(len(a["denken"].split()), 200)
+        self.assertIn("200", B.LIFE_SYSTEM_PROMPT)
+        self.assertIn("200", B.REFLECTION_PROMPT)
 
     def test_validate_drehen_zero_becomes_180(self):
         a, w = B.validate_action({"aktion": "drehen", "richtung_grad": 0})
@@ -52,8 +63,8 @@ class ValidateTests(unittest.TestCase):
     def test_validate_merk_default_and_truncation(self):
         a, _ = B.validate_action({"aktion": "warten"})
         self.assertEqual(a["merk"], "")
-        a, _ = B.validate_action({"aktion": "warten", "merk": "x" * 400})
-        self.assertEqual(len(a["merk"]), 200)
+        a, _ = B.validate_action({"aktion": "warten", "merk": "x" * 4000})
+        self.assertEqual(len(a["merk"]), 1000)
         a, _ = B.validate_action({"aktion": "warten", "merk": "Der Baum ist schön."})
         self.assertEqual(a["merk"], "Der Baum ist schön.")
 

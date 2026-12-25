@@ -135,7 +135,7 @@ class MindStore:
                         if isinstance(loaded.get(k), list):
                             d[k] = _norm_list(loaded[k])
                     if isinstance(loaded.get("selbstbild"), str):
-                        d["selbstbild"] = loaded["selbstbild"][:200]
+                        d["selbstbild"] = loaded["selbstbild"][:600]
                     if not d["saat"]:
                         d["saat"] = list(SEED_SAAT)
                     for k in ("beduerfnisse", "faehigkeiten", "exploration"):
@@ -320,7 +320,7 @@ class MindStore:
             except Exception:  # noqa: BLE001
                 continue
             if isinstance(obj, dict) and isinstance(obj.get("text"), str) and obj["text"].strip():
-                out.append(obj["text"].strip()[:500])
+                out.append(obj["text"].strip()[:1500])
         return out
 
     def recent_memory(self, n=3):
@@ -346,7 +346,7 @@ class MindStore:
         return relevant + list(recent)
 
     def format_memory_line(self, entry, tick):
-        txt = str(entry.get("text", ""))[:110]
+        txt = str(entry.get("text", ""))[:220]
         try:
             age = int(tick) - int(entry.get("tick", tick))
         except Exception:  # noqa: BLE001
@@ -372,7 +372,7 @@ class MindStore:
         vorh = ", ".join(d["vorhaben"][:1]) or "—"
         lines = []
         if d.get("selbstbild"):
-            lines.append("Selbstbild: " + d["selbstbild"][:200])
+            lines.append("Selbstbild: " + d["selbstbild"][:600])
         lines.append(f"Du bist: {eig} · magst: {mag} · magst nicht: {magn}")
         lines.append(f"Interessen: {inter} · Vorhaben: {vorh}")
         return lines
@@ -417,14 +417,14 @@ class MindStore:
 
         sb = res.get("selbstbild")
         if isinstance(sb, str) and sb.strip():
-            sb = sb.strip()[:200]
+            sb = sb.strip()[:600]
             if sb != d["selbstbild"]:
                 d["selbstbild"] = sb
                 changes["selbstbild"] = sb
 
         zus = res.get("zusammenfassung")
         if isinstance(zus, str) and zus.strip():
-            zus = zus.strip()[:400]
+            zus = zus.strip()[:1200]
             self.add_memory("reflexion", zus, tick, wichtig=True)
             changes["zusammenfassung"] = zus
 

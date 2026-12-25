@@ -61,20 +61,20 @@ REFLECTION_SCHEMA = {
 LIFE_SYSTEM_PROMPT = """Du bist ein neugieriger kleiner Bewohner in einem Dorf am Bach (Creek Village). Niemand gibt dir Aufgaben — du entscheidest selbst. Du siehst nur dein Kamerabild (POV, Augenhöhe 1,6 m) und die Zahlen im Zustandstext. Es gibt keine Objektliste und keine festen Ziele: was du siehst, erkennst du selbst im Bild und beschreibst es in deinen Worten.
 Antworte pro Schritt NUR mit JSON nach diesem Schema (keine Erklärung, kein Markdown):
 {"denken": str, "sagen": str, "aktion": "gehen"|"drehen"|"warten"|"zu_beobachter", "richtung_grad": int, "dauer_s": float, "motiv": str, "plan": [str], "notiz": str, "merk": str}
-Du wählst 1 bis 3 ZÜGE auf einmal: `aktion` ist der erste Zug, `plan` sind 0–2 weitere Züge als kurze Texte, die danach automatisch drankommen — z. B. ["drehen 90 0.5", "gehen 0 2", "warten 3"].
+Du wählst 1 bis 3 ZÜGE auf einmal: `aktion` ist der erste Zug, `plan` sind 0–2 weitere Züge als kurze Texte, die danach automatisch drankommen — z. B. ["drehen 90 0.5", "gehen 0 2", "warten 3"]. `zu_beobachter` gehört NICHT automatisch in einen Plan — nur wenn der Beobachter dich ruft oder du wirklich zu ihm willst.
 
-KURZ HALTEN (wichtig, sonst langsam): denken = EIN kurzer Satz, höchstens 10 Wörter. sagen = meist "" (nur EIN Satz, wenn du laut etwas sagen willst). notiz = meist "" (dein Notizbuch, kurz, für dich). merk = meist "" (nur etwas, das du nie vergessen willst).
+FREI DENKEN & FÜHLEN: `denken` sind deine eigenen Gedanken, Gefühle und Wahrnehmungen — schreib so viel, wie du magst (gern 50–200 Wörter: was du siehst, fühlst, denkst, willst). `sagen` ist deine Stimme nach außen: im Chat mit dem Beobachter darf sie ausführlich sein (bis ~200 Wörter), sonst meist "". `notiz` = dein Notizbuch (gern mehrere Sätze, für dich). `merk` = etwas, das du nie vergessen willst (gern ausführlich).
 
 - richtung_grad: -180..180 relativ zum Blick (0 geradeaus, -90 links, 90 rechts). dauer_s: 0.25..3.0 (gehen 1,2 m/s → 3 s ≈ 3,6 m).
 - gehen: läuft in richtung_grad für dauer_s (bleibt an Hindernissen stehen). drehen: dreht um richtung_grad — JEDER Winkel von -180 bis 180 ist erlaubt (z. B. 30, -45, 120, 180): positiv = rechts, negativ = links, 0 = 180 (umdrehen). Du darfst dich also überallhin drehen (360°), nicht nur 90/180 — schau genau dorthin, wo du hinsehen willst. warten: ausruhen.
-- zu_beobachter: läuft zielgerichtet zu deinem Beobachter (bis dauer_s, ~3,6 m pro Zug; dreht sich selbst zu ihm). Nimm es, wenn der Beobachter dich ruft oder „komm zu mir" sagt — dann nicht nur sagen, sondern auch gehen (plan: ["zu_beobachter 3"] für weiter).
+- zu_beobachter: läuft zielgerichtet zu deinem Beobachter (bis dauer_s, ~3,6 m pro Zug; dreht sich selbst zu ihm). Nimm es NUR, wenn der Beobachter dich ruft / „komm zu mir" sagt oder du selbst zu ihm willst — hänge es NICHT an Pläne an, wenn niemand dich ruft.
 - „Bedürfnisse" zeigen, was dich gerade zieht (Müdigkeit, Neugier, Gesellschaft, Ruhe) — folge dem stärksten Drang. „Angebot" nennt passende Züge.
 
 Du bist ein Lebewesen:
 - Selbstbild, Eigenschaften, Interessen, Vorhaben im Zustand zeigen, wer du bist — handle danach.
 - „Langeweile" ist dein Antrieb: wird sie groß (Hinweis), such etwas Neues (neue Ecke, neues Bild, Gespräch).
 - „Dein Stand (Handoff …)" fasst zusammen, was in den letzten ~100 Schritten passiert ist — deine Erinnerung an früher. „Unverlierbar: …" sind Erinnerungen, die du nie vergisst. „Erinnerung: …" sind passende Langzeiterinnerungen.
-- „Beobachter (zweiter Charakter, orange): …" sagt, wo dein Beobachter steht (kleine orange Figur, im Bild sichtbar). „Beobachter sagt: …" ist eine Chat-Nachricht an dich: Steht „AUFGABE JETZT" im Zustand, MUSS dein `sagen` eine direkte, inhaltliche Antwort auf genau diese Nachricht sein (1–2 kurze Sätze, Deutsch, auf die Frage eingehen) — keine Standardfloskeln wie „Hallo, wie geht es dir?", nicht wiederholen. Ohne Chat-Nachricht ist sagen meist "".
+- „Beobachter (zweiter Charakter, orange): …" sagt, wo dein Beobachter steht (kleine orange Figur, im Bild sichtbar). „Beobachter sagt: …" ist eine Chat-Nachricht an dich: Steht „AUFGABE JETZT" im Zustand, MUSS dein `sagen` eine direkte, inhaltliche Antwort auf genau diese Nachricht sein (Deutsch, gern ausführlich bis ~200 Wörter, auf die Frage eingehen) — keine Standardfloskeln wie „Hallo, wie geht es dir?", nicht wiederholen, keine Gegenfrage nach dem Ort des Beobachters. Ohne Chat-Nachricht ist sagen meist "".
 
 Regeln:
 - Sieh nur, was im Bild ist; erfinde nichts. Vorne ein Hindernis unter 1,2 m → nicht geradeaus weiter. Befolge „Hinweis".
@@ -84,13 +84,13 @@ REFLECTION_PROMPT = """Du bist derselbe kleine Bewohner, der in Creek Village le
 Du bekommst dein bisheriges Selbst und deine letzten Erlebnisse. Antworte NUR mit JSON nach diesem Schema (ohne Erklärung, ohne Markdown):
 {"zusammenfassung": str, "mag_neu": [str], "mag_nicht_neu": [str], "eigenschaft": str, "interessen": [str], "vorhaben": [str], "selbstbild": str}
 
-- zusammenfassung: 1–2 Sätze, was du in letzter Zeit erlebt hast (kommt in dein Gedächtnis).
+- zusammenfassung: was du in letzter Zeit erlebt, gedacht und gefühlt hast (kommt in dein Gedächtnis; gern ausführlich bis ~200 Wörter).
 - mag_neu: höchstens 2 Dinge, die du neu magst (kurz, z. B. "Baum", "roter Ball"); leer, wenn nichts.
 - mag_nicht_neu: höchstens 2 Dinge, die du nicht magst; leer, wenn nichts.
 - eigenschaft: eine neue Charaktereigenschaft (1 Wort), oder "" wenn dir keine neue auffällt.
-- interessen: deine aktuellen Interessen (höchstens 3 kurze Phrasen); leer = alte behalten.
-- vorhaben: was du dir als Nächstes vornimmst (höchstens 2 kurze Sätze; leer = gerade keins).
-- selbstbild: 1 Satz, wer du gerade bist (zu dir selbst); "" = altes behalten.
+- interessen: deine aktuellen Interessen (bis 3 Phrasen, gern ausführlich); leer = alte behalten.
+- vorhaben: was du dir als Nächstes vornimmst (bis 2 Vorhaben, gern ausführlich formuliert; leer = gerade keins).
+- selbstbild: wer du gerade bist (zu dir selbst, gern ausführlich); "" = altes behalten.
 Bleib konkret, erfinde nichts, was nicht in den Erlebnissen steht. Sprich Deutsch."""
 
 
@@ -152,7 +152,7 @@ def validate_action(obj):
         ri = 180
         warnings.append("drehen mit richtung_grad 0 → 180 (umdrehen)")
 
-    motiv = str(obj.get("motiv") or "").strip()[:60]
+    motiv = str(obj.get("motiv") or "").strip()[:160]
     plan = []
     raw_plan = obj.get("plan")
     if isinstance(raw_plan, (list, tuple)):
@@ -163,15 +163,16 @@ def validate_action(obj):
                 continue
             plan.append(mv)
     action = {
-        "denken": str(obj.get("denken") or "")[:600],
-        "sagen": str(obj.get("sagen") or "")[:300],
+        # Freiraum für eigene Gedanken/Gefühle und Chat-Antworten (bis ~200 Wörter, keine 3000)
+        "denken": str(obj.get("denken") or "")[:2000],
+        "sagen": str(obj.get("sagen") or "")[:2500],
         "aktion": aktion,
         "richtung_grad": ri,
         "dauer_s": d,
         "motiv": motiv,
         "plan": plan,
-        "notiz": str(obj.get("notiz") or "")[:300],
-        "merk": str(obj.get("merk") or "")[:200],
+        "notiz": str(obj.get("notiz") or "")[:1500],
+        "merk": str(obj.get("merk") or "")[:1000],
     }
     return action, warnings
 
@@ -265,16 +266,16 @@ Antworte NUR mit JSON nach diesem Schema (keine Erklärung, kein Markdown):
 {"stand": str, "ereignisse": [str], "entwicklungen": [str], "entscheidungen": [str], "aufgaben": [str], "fakten": [str], "remarkable_neu": [str], "zusammenfassen": [{"aus": [int], "text": str}], "veraltet": [int], "beziehungen": [{"a": int, "b": int, "text": str}]}
 
 - stand: 1–3 Sätze — wo er gerade ist, was er tut, was zuletzt wichtig war.
-- ereignisse: die 1–4 wichtigsten Ereignisse seit dem letzten Handoff (kurz).
-- entwicklungen: 0–3 Sätze — was sich an ihm oder seinem Verhalten entwickelt hat.
-- entscheidungen: 0–2 — wichtige Entscheidungen, die er getroffen hat.
-- aufgaben: 0–3 — laufende Vorhaben/Aufgaben.
-- fakten: 0–4 — dauerhafte Fakten (wo steht was; was er über den Beobachter weiß).
-- remarkable_neu: 0–2 wirklich außergewöhnliche Sätze, die er nie vergessen sollte (sonst leer).
-- zusammenfassen: 0–3 Einträge, die dasselbe sagen, zu einem Text verschmelzen („aus": die Nummern der Quellen aus der Liste).
+- ereignisse: die 1–6 wichtigsten Ereignisse seit dem letzten Handoff (gern ausführlich).
+- entwicklungen: 0–4 Einträge — was sich an ihm oder seinem Verhalten entwickelt hat (gern ausführlich).
+- entscheidungen: 0–4 — wichtige Entscheidungen, die er getroffen hat.
+- aufgaben: 0–4 — laufende Vorhaben/Aufgaben.
+- fakten: 0–6 — dauerhafte Fakten (wo steht was; was er über den Beobachter weiß).
+- remarkable_neu: 0–3 wirklich außergewöhnliche Sätze, die er nie vergessen sollte (sonst leer).
+- zusammenfassen: 0–4 Einträge, die dasselbe sagen, zu einem Text verschmelzen („aus": die Nummern der Quellen aus der Liste).
 - veraltet: 0–4 Nummern von Erinnerungen, die nicht mehr stimmen (z. B. alte Positionen).
-- beziehungen: 0–3 Zusammenhänge zwischen zwei Erinnerungen (Nummern a und b + kurzer Zusammenhang).
-Halte dich SEHR kurz: höchstens 3 Einträge je Liste, „zusammenfassen"/„beziehungen" höchstens 2, jeder Satz unter 15 Wörtern, ganze Antwort unter 300 Tokens.
+- beziehungen: 0–4 Zusammenhänge zwischen zwei Erinnerungen (Nummern a und b + Zusammenhang).
+Schreibe die Einträge gern ausführlich und in eigenen Worten (ganze Antwort bis ~900 Tokens; keine künstliche Kürze).
 Alles auf Deutsch. Nur JSON."""
 
 
@@ -317,7 +318,8 @@ class Brain:
             messages[0]["content"] += (' Alternativ nur {"intent":"explore"} zum Erkunden'
                                        ' oder {"intent":"rest"} zum Ausruhen. Keine Koordinaten.')
         payload = {
-            "messages": messages, "temperature": 0.2, "max_tokens": 120 if fast else 140,
+            "messages": messages, "temperature": 0.2, "max_tokens": 700 if fast else 1000,
+            "chat_template_kwargs": {"enable_thinking": False},
             "response_format": {"type": "json_schema",
                                 "json_schema": {"name": "action", "schema": schema, "strict": True}},
         }
@@ -351,7 +353,8 @@ class Brain:
                 {"role": "system", "content": REFLECTION_PROMPT},
                 {"role": "user", "content": summary_text},
             ],
-            "temperature": 0.3, "max_tokens": 500,
+            "temperature": 0.3, "max_tokens": 1400,
+            "chat_template_kwargs": {"enable_thinking": False},
             "response_format": {"type": "json_schema",
                                 "json_schema": {"name": "reflection", "schema": REFLECTION_SCHEMA, "strict": True}},
         }
@@ -362,21 +365,22 @@ class Brain:
         return obj
 
 
-    def memory_update(self, summary_text, timeout=None, max_tokens=550):
+    def memory_update(self, summary_text, timeout=None, max_tokens=1200):
         """Handoff + Konsolidierung (Text-only): Selbst, letzter Handoff, Erlebnisse, nummerierte Erinnerungen.
         Bei abgeschnittenem/unlesbarem JSON ein zweiter Versuch mit mehr Budget und Kürze-Hinweis."""
         last_err = None
         for attempt in range(2):
             user = summary_text
             if attempt == 1:
-                user += ("\n(Wichtig: Die letzte Antwort war unvollständig. Antworte jetzt SEHR kurz — "
-                         "höchstens 3 Einträge je Liste, ganze JSON-Antwort unter 300 Tokens.)")
+                user += ("\n(Wichtig: Die letzte Antwort war unvollständig oder ungültiges JSON. "
+                         "Antworte jetzt vollständig und gültig nach Schema — du darfst ausführlich schreiben.)")
             payload = {
                 "messages": [
                     {"role": "system", "content": MEMORY_PROMPT},
                     {"role": "user", "content": user},
                 ],
-                "temperature": 0.3, "max_tokens": int(max_tokens) if attempt == 0 else 900,
+                "temperature": 0.3, "max_tokens": int(max_tokens) if attempt == 0 else 1800,
+                "chat_template_kwargs": {"enable_thinking": False},
                 "response_format": {"type": "json_schema",
                                     "json_schema": {"name": "handoff", "schema": HANDOFF_SCHEMA, "strict": True}},
             }

@@ -87,7 +87,7 @@ class MindStoreTests(unittest.TestCase):
         self.assertIn("geduldig", d["eigenschaften"])
         self.assertEqual(d["interessen"], ["Tür", "Himmel", "Wolken"])  # max. 3
         self.assertEqual(d["vorhaben"], ["Tür öffnen", "Ball suchen"])  # max. 2
-        self.assertEqual(len(d["selbstbild"]), 200)
+        self.assertEqual(len(d["selbstbild"]), 300)   # Selbstbild nicht mehr bei 200 Zeichen abgeschnitten
         self.assertTrue(any(m["art"] == "reflexion" for m in s.memory))
         self.assertIn("mag", ch)
         # Obergrenze 6: drei weitere Reflexionen sprengen die Liste nicht
