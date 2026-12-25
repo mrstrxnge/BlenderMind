@@ -275,7 +275,9 @@ class MindStore:
         label = "Angekommen" if arrived else "Ziel aufgegeben"
         self.add_memory("exploration", f"{label} bei x={x:.2f}, y={y:.2f}.", tick,
                         ort=[x, y], tags=["ort", "ankunft" if arrived else "blockade"],
-                        source_tick=tick)
+                        source_tick=tick, origin="action_result", epistemic_status="confirmed",
+                        evidence_refs=[{"kind": "exploration_" + status, "tick": int(tick),
+                                        "xy": [round(float(x), 2), round(float(y), 2)]}])
 
     def confirmed_exploration(self):
         for e in self.memory:
