@@ -1,5 +1,10 @@
 # Handoff — BlenderMind (Stand 25.12.2026)
 
+## Verbindlicher Richtungswechsel | 25.12.2026
+
+[VISION_I_Z.md](VISION_I_Z.md) ist jetzt die reduzierte Kernvision A–Z mit acht Kernsystemen. Y ist ausdrücklich ausgeschlossen; keine Mehragentenentwicklung. W als separater Prozess und X als alternative Lebensverläufe sind keine Ausbauziele. Z bleibt Einzelagenten-Abnahme. Vorhandene Hilfsfunktionen und Nutzerdaten nicht blind löschen. Alle folgenden Abschnitte dokumentieren historischen Implementierungsstand; frühere Ausbauaufträge sind durch die neue Vision ersetzt. Diese Änderung betrifft nur Dokumentation, keine Laufzeittests.
+
+
 Alle Angaben waren beim Schreiben wahr; vor dem Handeln Git-Status/Dateien prüfen.
 
 
