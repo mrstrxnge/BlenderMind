@@ -1,5 +1,9 @@
 """Echtzeit-Kern für den Lebensmodus (pur, ohne bpy): Playback, Tick-Fälligkeit, ChatGate."""
+import hashlib
+import json
 import math
+import os
+import time
 
 from . import act as A
 from . import worlddata as W
@@ -141,23 +145,61 @@ class ChatGate:
                "hallo, wie geht es dir?", "hallo wie geht es dir?", "wie geht es dir?",
                "hallo! wie geht es dir?", "hallo, wie geht's?", "hallo wie geht's?"}
 
-    def __init__(self):
+    def __init__(self, history_path=None, model="", cross_session_filter=False):
         self.pending = []
         self.force = False
         self.tries = 0
-        self.last_answers = []
+        self.last_answers = []          # Filter-Gedächtnis: standardmäßig NUR diese Sitzung
         # Phase 1: Protokoll der Eingriffe (nur beobachten, Verhalten unverändert)
         self.events = []
+        # Phase 2D: persistente Historie (Profilzugehörig) — Diagnose/Vergleichbarkeit;
+        # veränderte Filterwirkung über Sitzungsgrenzen nur wenn cross_session_filter=True
+        self.history_path = history_path
+        self.model = str(model or "")
+        self.session_id = time.strftime("%Y%m%d-%H%M%S")
+        self.cross_session_filter = bool(cross_session_filter)
+        self.prev_session_answers = []  # normalisierte Antworten aus früheren Sitzungen (nur Diagnose)
+        if self.history_path and os.path.exists(self.history_path):
+            try:
+                with open(self.history_path, encoding="utf-8") as f:
+                    for line in f:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            obj = json.loads(line)
+                        except Exception:  # noqa: BLE001
+                            continue
+                        if isinstance(obj, dict) and isinstance(obj.get("text"), str):
+                            self.prev_session_answers.append(self._norm(obj["text"]))
+            except Exception:  # noqa: BLE001
+                pass
+        self.prev_session_answers = self.prev_session_answers[-50:]
+        if self.cross_session_filter and self.prev_session_answers:
+            self.last_answers = list(self.prev_session_answers[-3:])
+
+    def _append_history(self, tick, sagen, norm):
+        if not self.history_path:
+            return
+        rec = {"t": round(time.time(), 2), "tick": int(tick) if tick is not None else None,
+               "session": self.session_id, "model": self.model, "text": str(sagen)[:240],
+               "norm_sha1": hashlib.sha1(norm.encode("utf-8")).hexdigest()[:12]}
+        try:
+            os.makedirs(os.path.dirname(os.path.abspath(self.history_path)), exist_ok=True)
+            with open(self.history_path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                f.flush()
+        except Exception:  # noqa: BLE001
+            pass
 
     def receive(self, texts, mind, tick):
         got = [t for t in (texts or []) if isinstance(t, str) and t.strip()]
         for text in got:
             text = text.strip()[:2000]
             self.pending.append(text)
+            # Chat-Entkopplung (Phase 2D): rohes Gespräch NUR im Chatarchiv (chat.jsonl),
+            # keine automatische Gedächtnis-Schreibung für Beobachter-/Selbstaussagen
             mind.add_chat("beobachter", text)
-            mind.add_memory("gespraech", "Beobachter: " + text, tick, origin="statement_other",
-                            epistemic_status="unconfirmed",
-                            evidence_refs=[{"kind": "chat_message", "von": "beobachter", "tick": tick}])
         if got:
             self.force = True
             self.tries = 0
@@ -222,10 +264,8 @@ class ChatGate:
             self._event(tick=tick, original=sagen, kind=kind, action="discard_retry", attempt=self.tries,
                         retries=self.tries, published=None, pending_prompt=prompt_snip)
             return False
-        mind.add_chat("wesen", sagen)
-        mind.add_memory("gespraech", "Ich: " + sagen, tick, origin="statement_self",
-                        epistemic_status="unconfirmed",
-                        evidence_refs=[{"kind": "chat_message", "von": "wesen", "tick": tick}])
+        mind.add_chat("wesen", sagen)          # nur Chatarchiv (eine Quelle für das Gespräch)
+        self._append_history(tick, sagen, norm)
         self.last_answers.append(norm)
         action = "published_after_max_tries" if bad else "published"
         self._event(tick=tick, original=sagen, kind=kind, action=action, attempt=self.tries + 1,

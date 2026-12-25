@@ -300,7 +300,9 @@ def main(argv):
             brain = B.Brain(args.server, args.model_label, timeout=25)
 
         playback = LC.Playback(state, world)
-        gate = LC.ChatGate()
+        gate = LC.ChatGate(history_path=os.path.join(mind.dir, "chat_gate_history.jsonl"),
+                           model=args.model_label,
+                           cross_session_filter=bool((policy.get("chat_gate") or {}).get("cross_session_filter", False)))
         # Phase 1: passive Telemetrie (ändern weder Prompt noch Verhalten)
         loopmon = LM.LoopMonitor(policy=policy, seed_chat=mind.chat)
         loop_log = open(os.path.join(run_dir, "loop_events.jsonl"), "a", encoding="utf-8")
@@ -588,10 +590,7 @@ def main(argv):
                     if _cmd:
                         cancelled = True
                     if _cmd is not None:
-                        mind.add_chat("beobachter", _txt)
-                        mind.add_memory("gespraech", "Beobachter: " + _txt, tick, origin="statement_other",
-                                        epistemic_status="unconfirmed",
-                                        evidence_refs=[{"kind": "chat_message", "von": "beobachter", "tick": tick}])
+                        mind.add_chat("beobachter", _txt)   # nur Chatarchiv (Phase 2D: entkoppelt vom Gedächtnis)
                         evt({"evt": "kommando", "typ": _cmd.get("typ"), "name": _cmd.get("name")})
                         _cmd_handle(_cmd, now, had_auto)
                     else:

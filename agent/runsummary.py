@@ -144,6 +144,7 @@ def _error_classes(logs):
 def gate_summary(events):
     ev = [e for e in (events or []) if isinstance(e, dict)]
     acts, kinds, tries = {}, {}, []
+    published_texts = []
     for e in ev:
         a = e.get("action", "?")
         acts[a] = acts.get(a, 0) + 1
@@ -152,11 +153,21 @@ def gate_summary(events):
             kinds[k] = kinds.get(k, 0) + 1
         if a in ("published", "published_after_max_tries") and isinstance(e.get("retries"), int):
             tries.append(e["retries"])
+        if a in ("published", "published_after_max_tries") and isinstance(e.get("published"), str):
+            published_texts.append(e["published"])
+    # grobe Themenvielfalt: verschiedene Content-Tokens über alle veröffentlichten Antworten
+    theme_tokens = set()
+    try:
+        for t in published_texts:
+            theme_tokens.update(SIM.content_tokens(t))
+    except Exception:  # noqa: BLE001
+        pass
     return {"events": len(ev), "by_action": acts, "kinds": kinds,
             "published": acts.get("published", 0), "published_after_max_tries": acts.get("published_after_max_tries", 0),
             "discarded_attempts": acts.get("discard_retry", 0), "no_answer_ticks": acts.get("no_answer", 0),
             "retries_on_published": _stats(tries),
-            "responses_replaced_by_gate": acts.get("discard_retry", 0)}
+            "responses_replaced_by_gate": acts.get("discard_retry", 0),
+            "published_theme_tokens_unique": len(theme_tokens)}
 
 
 def build_run_summary(run_dir, mind=None, policy=None):
@@ -217,7 +228,18 @@ def build_run_summary(run_dir, mind=None, policy=None):
             inv["superseded_entries"] = sum(1 for e in mind.memory if e.get("superseded_by"))
             summary["memory"] = {"inventory": inv, "duplicates": duplicate_analysis(mind.memory)}
             mp_path = os.path.join(rd, "memory_mentions.jsonl")
+            if not os.path.exists(mp_path):
+                mp_path = os.path.join(mind.dir, "memory_mentions.jsonl")
             summary["memory"]["mentions_archived"] = len(read_jsonl(mp_path)) if os.path.exists(mp_path) else 0
+            if isinstance(getattr(mind, "self_data", None), dict):
+                sd = mind.self_data
+                summary["memory"]["self_preferences"] = {
+                    "mag": len(sd.get("mag") or []), "mag_nicht": len(sd.get("mag_nicht") or []),
+                    "interessen": len(sd.get("interessen") or []), "vorhaben": len(sd.get("vorhaben") or []),
+                    "eigenschaften": len(sd.get("eigenschaften") or []),
+                    "selbstbild_chars": len(sd.get("selbstbild") or "")}
+            arch_path = os.path.join(mind.dir, "memory_archiv.jsonl")
+            summary["memory"]["archive_lines"] = len(read_jsonl(arch_path)) if os.path.exists(arch_path) else 0
         except Exception as e:  # noqa: BLE001
             summary["memory"] = {"error": str(e)[:120]}
     return summary

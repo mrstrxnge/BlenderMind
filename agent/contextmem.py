@@ -185,18 +185,27 @@ class ContextMemory:
         norm = _norm(text)
         for e in self.remarkable:
             if _norm(e.get("text", "")) == norm:
+                # Wiederholung zählt nur als Erwähnung — KEINE Aufwertung/kein Bestandsschutz durch n
                 e["n"] = int(e.get("n", 1)) + 1
+                e["mention_count"] = int(e.get("mention_count", 1)) + 1
                 e["zuletzt"] = int(tick)
                 return e
-        e = {"tick": int(tick), "text": text, "grund": str(grund)[:60], "n": 1}
+        e = {"tick": int(tick), "text": text, "grund": str(grund)[:60], "n": 1, "mention_count": 1}
         self.remarkable.append(e)
+        popped = False
         if len(self.remarkable) > MAX_REMARKABLE:
-            # älteste mit niedrigstem n fallen lassen (nie die neuesten)
-            idx = min(range(len(self.remarkable) - 2), key=lambda i: (self.remarkable[i].get("n", 1), self.remarkable[i]["tick"]))
+            # Eviction nach Alter (nie die neuesten) — Wiederholungszahl n spielt keine Rolle mehr
+            idx = min(range(len(self.remarkable) - 2), key=lambda i: self.remarkable[i]["tick"])
             self.remarkable.pop(idx)
-        with open(self.remarkable_path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(e, ensure_ascii=False) + "\n")
-            f.flush()
+            popped = True
+        if popped:
+            # Datei konsistent halten (sonst würden evictete Einträge beim nächsten Laden wieder auftauchen)
+            _atomic_write(self.remarkable_path,
+                          "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in self.remarkable))
+        else:
+            with open(self.remarkable_path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(e, ensure_ascii=False) + "\n")
+                f.flush()
         return e
 
     def remarkable_lines(self, kw=None, limit=4):
@@ -228,7 +237,9 @@ class ContextMemory:
 
     # ------------------------------------------------------------- Konsolidierung (deterministisch)
     def consolidate(self, tick, archive_after=ARCHIVE_AFTER_TICKS):
-        """Duplikate verschmelzen, alte unintuitive Erinnerungen archivieren, Datei neu schreiben."""
+        """Exakte Duplikate als Erwähnung zählen (OHNE Aufwertung), alte unbestätigte Einträge archivieren.
+        Bestätigte Ereignisse (confirmed + evidence_refs), Exploration, wichtige und superseded Einträge
+        werden weder zusammengeführt noch archiviert."""
         mem = self.mind.memory
         vorher = len(mem)
         merged = {}
@@ -236,17 +247,19 @@ class ContextMemory:
         dupes = 0
         for m in mem:
             key = _norm(m.get("text", ""))
-            if not key or m.get("art") == "exploration":
+            confirmed = m.get("epistemic_status") == "confirmed" and bool(m.get("evidence_refs"))
+            if (not key or m.get("art") == "exploration" or m.get("superseded_by") or confirmed):
                 out.append(m)
                 continue
             if key in merged:
                 tgt = merged[key]
-                tgt["n"] = int(tgt.get("n", 1)) + 1
+                # Wiederholung ist neutral: nur Erwähnungs-Zähler/Zeitstempel, kein n-Turbo, kein Bestandsschutz
+                tgt["mention_count"] = int(tgt.get("mention_count", 1)) + 1
+                tgt["last_mentioned"] = max(int(tgt.get("last_mentioned", tgt.get("tick", 0))), int(m.get("tick", 0)))
                 tgt["zuletzt"] = max(int(tgt.get("zuletzt", tgt.get("tick", 0))), int(m.get("tick", 0)))
                 dupes += 1
                 continue
             e = dict(m)
-            e.setdefault("n", 1)
             merged[key] = e
             out.append(e)
 
@@ -254,9 +267,10 @@ class ContextMemory:
         for e in out:
             t = int(e.get("tick", tick))
             age = int(tick) - t
-            last = int(e.get("zuletzt", t))
+            last = int(e.get("zuletzt", e.get("last_mentioned", t)))
+            confirmed = e.get("epistemic_status") == "confirmed" and bool(e.get("evidence_refs"))
             if (age > archive_after and e.get("art") in ("erlebnis", "erkenntnis", "reflexion")
-                    and not e.get("wichtig") and int(e.get("n", 1)) <= 1 and tick - last > archive_after // 2):
+                    and not e.get("wichtig") and not confirmed and tick - last > archive_after // 2):
                 arch.append(e)
             else:
                 fresh.append(e)
@@ -271,7 +285,12 @@ class ContextMemory:
 
     # ------------------------------------------------------------- Konsolidierung (LLM-Vorschläge)
     def apply_llm_consolidation(self, res, tick, id_map):
-        """res: zusammenfassen/veraltet/beziehungen mit Nummern aus dem Prompt; id_map: Nummer→memory-id."""
+        """res: zusammenfassen/veraltet/beziehungen mit Nummern aus dem Prompt; id_map: Nummer→memory-id.
+
+        Verlustfrei: Quellen bleiben als Originale in memory.jsonl erhalten und werden nur logisch
+        superseded (superseded_by = neue ID / "stale"). Bestätigte Ereignisse (confirmed + Belege)
+        werden NIE durch LLM-Zusammenfassungen ersetzt. Zusammenfassungen sind origin=summary/unconfirmed
+        und zählen nie als Bestätigung. Keine Zyklen (werden validiert)."""
         if not isinstance(res, dict):
             return {"merged": 0, "stale": 0, "relations": 0}
         mind = self.mind
@@ -287,9 +306,12 @@ class ContextMemory:
                     out.append(id_map[k])
             return out
 
+        def is_confirmed(e):
+            return e.get("epistemic_status") == "confirmed" and bool(e.get("evidence_refs"))
+
         by_id = {e.get("id"): e for e in mind.memory
                  if e.get("id") is not None and e.get("art") != "exploration"}
-        remove_ids = set()
+        superseded_ids = set()
         merged = 0
         stale = 0
         relations = 0
@@ -298,21 +320,31 @@ class ContextMemory:
             if not isinstance(item, dict):
                 continue
             txt = " ".join(str(item.get("text") or "").split())[:240]
-            src = [i for i in ids_of(item.get("aus")) if i in by_id]
+            src = [i for i in ids_of(item.get("aus"))
+                   if i in by_id and not by_id[i].get("superseded_by") and not is_confirmed(by_id[i])
+                   and i not in superseded_ids]
             if len(txt) < 4 or not src:
                 continue
             src_texts = [str(by_id[i].get("text", ""))[:80] for i in src[:3]]
-            e = mind.add_memory("konsolidiert", txt, tick, wichtig=True)
+            e = mind.add_memory("konsolidiert", txt, tick, wichtig=True, origin="summary",
+                                epistemic_status="unconfirmed", evidence_refs=[])
             e["aus_id"] = src
             e["quellen"] = src_texts
             for i in src:
-                remove_ids.add(i)
+                by_id[i]["superseded_by"] = e["id"]
+                by_id[i]["superseded_at"] = int(tick)
+                by_id[i]["superseded_reason"] = "konsolidiert"
+                superseded_ids.add(i)
             merged += 1
 
         for n in res.get("veraltet") or []:
             for i in ids_of([n]):
-                if i in by_id and i not in remove_ids:
-                    remove_ids.add(i)
+                e = by_id.get(i)
+                if e is not None and not e.get("superseded_by") and not is_confirmed(e) and i not in superseded_ids:
+                    e["superseded_by"] = "stale"
+                    e["superseded_at"] = int(tick)
+                    e["superseded_reason"] = "veraltet_llm"
+                    superseded_ids.add(i)
                     stale += 1
 
         for rel in res.get("beziehungen") or []:
@@ -327,21 +359,13 @@ class ContextMemory:
             mind.add_memory("beziehung", f"{txt} (»{ta}« ↔ »{tb}«)", tick)
             relations += 1
 
-        if remove_ids:
-            keep = []
-            arch_lines = []
-            for e in mind.memory:
-                if e.get("id") in remove_ids:
-                    arch_lines.append(e)
-                else:
-                    keep.append(e)
-            if arch_lines:
-                with open(self.archive_path, "a", encoding="utf-8") as f:
-                    for e in arch_lines:
-                        e2 = dict(e)
-                        e2["archiv_grund"] = "konsolidiert"
-                        f.write(json.dumps(e2, ensure_ascii=False) + "\n")
-            mind.memory = keep
+        if superseded_ids:
+            # Zyklen-Schutz: repariert/entfernt ungültige Verweise (Originale bleiben erhalten)
+            try:
+                from . import memorypolicy as _MP
+                _MP.repair_supersession(mind.memory)
+            except Exception:  # noqa: BLE001
+                pass
             mind.save_memory()
         return {"merged": merged, "stale": stale, "relations": relations}
 
@@ -369,7 +393,7 @@ def build_memory_input(mind, cm, tick, since_handoff, boredom, max_items=25, pos
         lines.append("Unverlierbare Erinnerungen (bisher):")
         for e in cm.remarkable[-8:]:
             lines.append(f"- {e.get('text', '')[:160]}")
-    items = mind.memory[-max_items:]
+    items = [e for e in mind.memory if not e.get("superseded_by")][-max_items:]   # nur aktive Repräsentationen
     id_map = []
     lines.append("Erinnerungen (nummeriert, aus dem Langzeitgedächtnis):")
     for i, e in enumerate(items):

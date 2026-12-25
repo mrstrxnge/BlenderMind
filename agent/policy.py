@@ -26,7 +26,7 @@ DEFAULTS = {
     "dedupe": {"enabled": False, "max_compare": 120, "similar_show": 0.65},
     "habituation": {"enabled": False, "factor": 0.65, "floor": 0.25, "cooldown_ticks": 20,
                     "recovery_half_life_ticks": 150, "identity_protection": "persistence_only"},
-    "chat_gate": {"filter": True, "max_tries": 3, "log_events": True},
+    "chat_gate": {"filter": True, "max_tries": 3, "log_events": True, "cross_session_filter": False},
     "active_intervention": {"enabled": False, "max_retries": 0},
     "reality_grounding": {"contradiction_monitor": False},
     "sampling": {"overrides": {}},

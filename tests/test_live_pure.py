@@ -102,15 +102,15 @@ class ChatGateTests(unittest.TestCase):
         self.assertEqual(lines[0], "Beobachter sagt: „Hallo, wie geht es dir?“")
         self.assertTrue(any("AUFGABE JETZT" in l for l in lines))
         self.assertEqual(self.mind.chat[-1]["von"], "beobachter")
-        self.assertEqual(self.mind.memory[-1]["art"], "gespraech")
+        # Phase 2D: Chat ist vom Gedächtnis entkoppelt (rohes Gespräch nur in chat.jsonl)
+        self.assertEqual([m for m in self.mind.memory if m["art"] == "gespraech"], [])
         ok = self.gate.answer_with("Mir geht es gut, danke!", tick=4, mind=self.mind)
         self.assertTrue(ok)
         self.assertEqual(self.gate.pending, [])
         self.assertFalse(self.gate.force)
         self.assertEqual(self.gate.state_lines(), [])
         self.assertEqual(self.mind.chat[-1], {"t": self.mind.chat[-1]["t"], "von": "wesen", "text": "Mir geht es gut, danke!"})
-        self.assertEqual(self.mind.memory[-1]["art"], "gespraech")
-        self.assertIn("Mir geht es gut, danke!", self.mind.memory[-1]["text"])
+        self.assertEqual([m for m in self.mind.memory if m["art"] == "gespraech"], [])
 
     def test_chat_gate_no_sagen_keeps_pending(self):
         self.gate.receive(["Bist du da?"], self.mind, tick=1)

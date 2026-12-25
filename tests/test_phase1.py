@@ -425,10 +425,9 @@ class ChatGateLoggingTests(unittest.TestCase):
         self.assertEqual(ev[-1]["published"], "Die Windmühle dreht sich langsam.")
         self.assertEqual(ev[-1]["retries"], 1)   # 1 Retry (die Floskel davor) war nötig
         self.assertEqual(g.drain_events(), [])
-        # Gesprächseinträge tragen Herkunft & Beleg
-        chat_mem = [e for e in self.mind.memory if e["art"] == "gespraech"]
-        self.assertTrue(any(e["origin"] == "statement_other" and e["evidence_refs"] for e in chat_mem))
-        self.assertTrue(any(e["origin"] == "statement_self" and e["evidence_refs"] for e in chat_mem))
+        # Phase 2D: Chat entkoppelt vom Gedächtnis — rohes Gespräch nur in chat.jsonl
+        self.assertEqual([e for e in self.mind.memory if e["art"] == "gespraech"], [])
+        self.assertEqual([c["text"] for c in self.mind.chat], ["hallo", "Die Windmühle dreht sich langsam."])
 
     def test_exact_repeat_then_publish_after_max_tries(self):
         g = LC.ChatGate()

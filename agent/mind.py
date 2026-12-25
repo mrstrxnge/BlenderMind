@@ -186,6 +186,12 @@ class MindStore:
                     migrated += 1
             except Exception:  # noqa: BLE001
                 pass
+        # Crash-Konsistenz: superseded_by aus aus_id wiederherstellen / Zyklen entfernen (idempotent)
+        try:
+            if MP.repair_supersession(self.memory):
+                migrated += 1
+        except Exception:  # noqa: BLE001
+            pass
         if migrated:
             self.save_memory()
 
@@ -397,6 +403,9 @@ class MindStore:
         if not text:
             return None
         entry = {"t": _now_iso(), "von": von, "text": text}
+        ctx = self._runtime_ctx
+        if ctx.get("model") is not None:
+            entry["created_by_model"] = str(ctx["model"])[:80]
         self.chat.append(entry)
         with open(self.chat_path, "a", encoding="utf-8") as f:
             f.write(json.dumps(entry, ensure_ascii=False) + "\n")
@@ -437,7 +446,8 @@ class MindStore:
 
     def memory_entries(self, kw=None, k=2):
         """Wie retrieve(): Einträge (nicht formatierte Zeilen) für Kontext & Audit."""
-        mem = [m for m in self.memory if m.get("art") != "gespraech"]
+        # nur aktive Repräsentationen (superseded Quellen bleiben im Archiv/Bestand, aber nicht im Kontext)
+        mem = [m for m in self.memory if m.get("art") != "gespraech" and not m.get("superseded_by")]
         recent = mem[-3:]
         older = mem[:-3]
         relevant = []

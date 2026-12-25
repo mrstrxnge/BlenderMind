@@ -287,11 +287,10 @@ class LiveBlenderTests(unittest.TestCase):
         self.assertEqual(merk["origin"], "hypothesis")
         self.assertEqual(merk["epistemic_status"], "hypothesized")
         self.assertEqual(merk["evidence_refs"], [])
-        beob = next(m for m in mem if m["text"].startswith("Beobachter:"))
-        self.assertEqual(beob["origin"], "statement_other")
-        self.assertTrue(beob["evidence_refs"])
-        wesen = next(m for m in mem if m["text"] == "Ich: Mir geht es gut, danke!")
-        self.assertEqual(wesen["origin"], "statement_self")
+        # Chat liegt nur im Chatarchiv (Phase 2D), mit Modell-Metadatum aus dem Runtime-Kontext
+        chat = read_lines(os.path.join(self.mind_dir, "chat.jsonl"))
+        self.assertIn("Mir geht es gut, danke!", [c["text"] for c in chat if c["von"] == "wesen"])
+        self.assertEqual([m for m in mem if m["art"] == "gespraech"], [])
         # Run-Summary am Ende
         summ = read_json(os.path.join(run_dir, "run_summary.json"))
         self.assertEqual(summ["ticks"]["total"], 2)
@@ -325,7 +324,8 @@ class LiveBlenderTests(unittest.TestCase):
         self.assertIn("Chatverlauf (zuletzt): Beobachter: Hallo, wie geht es dir? · Ich: Mir geht es gut, danke!",
                       logs[1]["state_text"])                           # Verlauf im nächsten Kontext
         mem = read_lines(os.path.join(self.mind_dir, "memory.jsonl"))
-        self.assertGreaterEqual(sum(1 for m in mem if m["art"] == "gespraech"), 2)
+        # Phase 2D: Chat entkoppelt — keine gespraech-Einträge mehr im Gedächtnis (rohes Gespräch in chat.jsonl)
+        self.assertEqual(sum(1 for m in mem if m["art"] == "gespraech"), 0)
         self.assertFalse(os.path.exists(os.path.join(self.mind_dir, "chat_in.jsonl.tmp")))
 
     def test_observer_visible_in_state(self):

@@ -108,14 +108,19 @@ class ContextMemoryTests(unittest.TestCase):
         self.mind.add_memory("erkenntnis", "Der Tisch ist groß.", 13, wichtig=True)
         stats = self.cm.consolidate(500)
         self.assertEqual(stats["vorher"], 5)
-        self.assertEqual(stats["duplikate"], 1)           # ein Duplikat verschmolzen
-        self.assertEqual(stats["archiviert"], 1)          # "Alte Beobachtung" (unwichtig, alt)
+        self.assertEqual(stats["duplikate"], 1)           # ein exaktes Duplikat → Erwähnung (mention_count)
+        # Phase 2D: Wiederholung schützt NICHT vor Archivierung; "Alte Beobachtung" UND der alte
+        # Duplikat-Eintrag (Tick 10, zuletzt erwähnt 30 — Alter zählt ab Ursprung) wandern ins Archiv
+        self.assertEqual(stats["archiviert"], 2)
         texts = [e["text"] for e in self.mind.memory]
-        self.assertEqual(texts.count("Neue Ecke entdeckt."), 1)
-        dup = next(e for e in self.mind.memory if e["text"] == "Neue Ecke entdeckt.")
-        self.assertEqual(dup["n"], 2)
-        self.assertEqual(dup["zuletzt"], 30)
+        self.assertEqual(texts.count("Neue Ecke entdeckt."), 0)
+        arch = [json.loads(l) for l in open(os.path.join(self.mind.dir, "memory_archiv.jsonl"), encoding="utf-8") if l.strip()]
+        dup_arch = [e for e in arch if e["text"] == "Neue Ecke entdeckt."]
+        self.assertEqual(len(dup_arch), 1)
+        self.assertEqual(dup_arch[0]["mention_count"], 2)   # Erwähnung gezählt, aber kein Bestandsschutz
+        self.assertEqual(dup_arch[0]["last_mentioned"], 30)
         self.assertNotIn("Alte Beobachtung am Anfang.", texts)
+        self.assertIn("Frische Beobachtung.", texts)
         self.assertIn("Der Tisch ist groß.", texts)        # wichtig → bleibt
         self.assertTrue(os.path.exists(os.path.join(self.mind.dir, "memory_archiv.jsonl")))
         # Datei neu geschrieben: reload liefert gleiche Anzahl
@@ -139,13 +144,28 @@ class ContextMemoryTests(unittest.TestCase):
         self.assertEqual(stats["stale"], 1)
         self.assertEqual(stats["relations"], 1)
         ids = [x.get("id") for x in self.mind.memory]
-        self.assertNotIn(a["id"], ids)
-        self.assertNotIn(b["id"], ids)
-        self.assertNotIn(c["id"], ids)
+        # Phase 2D: lossless — Originale bleiben erhalten und werden nur logisch superseded
+        self.assertIn(a["id"], ids)
+        self.assertIn(b["id"], ids)
+        self.assertIn(c["id"], ids)
         kons = [x for x in self.mind.memory if x["art"] == "konsolidiert"]
         self.assertEqual(len(kons), 1)
         self.assertEqual(kons[0]["text"], "Ich habe den Tisch gesehen.")
         self.assertEqual(kons[0]["aus_id"], [a["id"], b["id"]])
+        self.assertEqual(kons[0]["origin"], "summary")
+        self.assertEqual(kons[0]["epistemic_status"], "unconfirmed")
+        a2 = next(x for x in self.mind.memory if x["id"] == a["id"])
+        b2 = next(x for x in self.mind.memory if x["id"] == b["id"])
+        c2 = next(x for x in self.mind.memory if x["id"] == c["id"])
+        self.assertEqual(a2["superseded_by"], kons[0]["id"])
+        self.assertEqual(b2["superseded_by"], kons[0]["id"])
+        self.assertEqual(c2["superseded_by"], "stale")
+        self.assertEqual(a2["text"], "Ich habe den Tisch gesehen.")   # Originaltext unverändert
+        # nicht mehr im aktiven Kontext (memory_entries), aber im Bestand
+        active_ids = [x["id"] for x in self.mind.memory_entries(k=0)]
+        self.assertNotIn(a["id"], active_ids)
+        self.assertNotIn(b["id"], active_ids)
+        self.assertNotIn(c["id"], active_ids)
         bez = [x for x in self.mind.memory if x["art"] == "beziehung"]
         self.assertEqual(len(bez), 1)
         self.assertIn("Der Beobachter ist freundlich und winkt.", bez[0]["text"])

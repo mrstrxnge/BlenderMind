@@ -179,3 +179,61 @@ def decide(new_entry, existing, *, policy=None, max_compare=120):
         if out["reason"] != "protected_event":
             out["cluster_id"] = e.get("cluster_id") or _cluster_id(e, new_entry)
     return out
+
+
+def repair_supersession(entries):
+    """Stellt superseded_by-Verknüpfungen aus aus_id wieder her (Crash-Konsistenz, idempotent) und
+    entfernt ungültige/zyklische Verweise. Rückgabe: Anzahl geänderter Einträge.
+
+    Reihenfolge: Eine Konsolidierung wird zuerst als Eintrag mit aus_id angehängt, danach werden die
+    Quellen superseded. Bricht der Prozess dazwischen ab, stellt dieser Repair beim nächsten Laden
+    die Verknüpfung wieder her."""
+    if not isinstance(entries, list):
+        return 0
+    by_id = {e.get("id"): e for e in entries if isinstance(e, dict) and e.get("id") is not None}
+    changed = 0
+
+    def _confirmed(e):
+        return e.get("epistemic_status") == "confirmed" and bool(e.get("evidence_refs"))
+
+    # 1) Quellen aus Zusammenfassungen nachtragen
+    for e in entries:
+        if not isinstance(e, dict):
+            continue
+        for sid in e.get("aus_id") or []:
+            src = by_id.get(sid)
+            if src is None or src is e or src.get("superseded_by") or _confirmed(src):
+                continue
+            src["superseded_by"] = e.get("id")
+            src.setdefault("superseded_reason", "konsolidiert")
+            changed += 1
+
+    # 2) Zyklen / Selbstbezüge / unauflösbare Ketten entfernen (Quelle wird wieder aktiv)
+    for e in entries:
+        if not isinstance(e, dict) or not e.get("superseded_by"):
+            continue
+        seen = set()
+        cur = e
+        bad = False
+        while isinstance(cur, dict) and cur.get("superseded_by"):
+            nxt = cur.get("superseded_by")
+            key = id(cur)
+            if key in seen:
+                bad = True
+                break
+            seen.add(key)
+            if nxt in ("stale", None):
+                break
+            if nxt not in by_id:
+                bad = True
+                break
+            cur = by_id[nxt]
+            if len(seen) > len(entries) + 2:
+                bad = True
+                break
+        if bad:
+            e.pop("superseded_by", None)
+            e.pop("superseded_at", None)
+            e.pop("superseded_reason", None)
+            changed += 1
+    return changed
