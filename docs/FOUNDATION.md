@@ -119,3 +119,13 @@ Erster Test: Protokoll, Sitzungstrennung, Modell-HTTP, falsche Antworten, Pause/
 - Motivation liefert mögliche Ziele. Der bestehende Pfadcontroller prüft sie. Kein LLM-Wegpunktloop. Chat und Stop bleiben über der freien Autonomie.
 - Playback bekommt nur bereits geprüfte Wege und zeigt diese an. Soll physische Unterbrechung möglich sein, muss der Controller vom atomaren Aktionsmodell auf bestätigte Teilschritte umgestellt werden. Nicht den bereits veröffentlichten Endpunkt rückwirkend umdeuten.
 - SceneKit und Blender-Live-Ansicht konsumieren später die gleiche getypte Pose; kein zweites Simulationsmodell in Swift.
+
+## 6. Mac-Abnahme (25.12.2026, dieser Rechner)
+
+- SwiftPM-Build mit vollem Xcode (`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift build --package-path app/Foundation`) grün.
+- `tools/run_foundation_mac.sh --fixture --mock` mit Blender 5.3.1 und Mock-Server: UI gestartet, **Starten** (paused/ready, POV-Bild), **Einzelschritt** (Tick 1, Pose 0.00, 0.30 · 0°, neues Bild), **Senden** („Testantwort: …“), **Automatik** (Tick 22, Pose 0.00, 2.03, Kollision stoppt), **Pause** (paused, Tick 27), **Stop** („Sauber beendet. Sitzung gespeichert.“) — alles bestätigt.
+- Echtes 4B-Modell (qwen35-4b Q4 + mmproj, llama-server, Fixture-Welt, Controller per CLI): **zwei Befunde, in `foundation_model.py` behoben** —
+  1. ohne `chat_template_kwargs: {"enable_thinking": false}` schrieb Qwen3.5 erst `reasoning_content`; bei `max_tokens 220` war das JSON abgeschnitten (JSONDecodeError) → Flag gesetzt;
+  2. das Modell lieferte `duration_s: 0` (bei `wait`), was die strenge Validierung (min 0.25) ablehnte → Zahlenwerte werden jetzt in den erlaubten Bereich gezogen, Validierung bleibt sonst streng.
+- Danach: Start paused/ready/Frame, Einzelschritt → `wait` → `{"moved_m": 0.0, "message": "gewartet."}`, Chat → Antwort in 2,2 s („Ich sehe nur graue Flächen und einen kleinen dunklen Eckstein. Nichts Besonderes.“), Stop sauber.
+- Offen: Abnahme auf der Originalkarte (Creek/Katze) über die Foundation-App, UI-Feinheiten, Anschluss von Journal/Perception/Motivation.

@@ -71,6 +71,8 @@ class LocalModel:
                 {"type": "text", "text": text},
                 {"type": "image_url", "image_url": {"url": "data:image/png;base64," + image}},
             ]}], "temperature": .2, "max_tokens": 220,
+            # Qwen3.5 denkt sonst (reasoning_content) und das JSON wird bei 220 Tokens abgeschnitten
+            "chat_template_kwargs": {"enable_thinking": False},
             "response_format": {"type": "json_schema",
                                 "json_schema": {"name": "foundation_action", "schema": SCHEMA, "strict": True}}}
         req = urllib.request.Request(self.base + "/v1/chat/completions",
@@ -81,7 +83,14 @@ class LocalModel:
         if len(raw) > 1024 * 1024:
             raise ValueError("Model response too large")
         content = json.loads(raw)["choices"][0]["message"]["content"]
-        return validate_proposal(json.loads(content), chat=bool(chat))
+        proposal = json.loads(content)
+        # 4B-Modelle treffen Grenzen nicht immer exakt (z. B. duration_s 0 bei wait): in den erlaubten Bereich ziehen
+        if isinstance(proposal, dict):
+            for key, low, high in (("direction_deg", -180, 180), ("duration_s", .25, 3)):
+                v = proposal.get(key)
+                if type(v) in (int, float) and math.isfinite(v):
+                    proposal[key] = min(high, max(low, v))
+        return validate_proposal(proposal, chat=bool(chat))
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):

@@ -8,3 +8,6 @@ DerivedData/
 **/__pycache__/
 *.blend1
 *.mp4
+
+# SwiftPM-Buildartefakte der Foundation-Entwicklungs-App
+app/Foundation/.build/
