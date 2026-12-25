@@ -5,7 +5,7 @@ import json
 import math
 from pathlib import Path
 import time
-from . import act, autonomy, cognition, journal, perception, pino, worlddata as W
+from . import act, autonomy, cognition, journal, perception, pino, motivation, worlddata as W
 
 
 def run(path, ticks, count, dt):
@@ -34,7 +34,19 @@ def run(path, ticks, count, dt):
             weights = dict(n.v, ruhe=scores["rest"])
             if goal:
                 weights["neugier"] = scores["explore"]+.02*goal[2]
-            move = p.select(weights,lambda:goal,0)
+            if n.v["muedigkeit"] >= .85 or (s["sleep"] and n.v["muedigkeit"] > .45):
+                p.cancel()
+                move = autonomy.action()
+            else:
+                move = p.select(weights,lambda:goal,0)
+            if move is None and n.v["muedigkeit"] < .75:
+                p.excluded = {cell:end for cell,end in p.excluded.items() if end > tick}
+                places = motivation.remembered_places(s,tick,(a.x,a.y,a.yaw))
+                other = motivation.revisit(grid,(a.x,a.y),places,W.cell_of,p.excluded)
+                if other and motivation.revisit_score(s,n.v,other[2]) >= max(.45,scores["rest"]-.1*min(p.repeats,3)):
+                    p.goal,p.goal_kind = other[:2],"revisit"
+                    move = autonomy.action(p.goal)
+                    move["motiv"] = "vertrauten Ort erneut besuchen"
             if not move:
                 move = (dict(aktion="drehen",richtung_grad=60,dauer_s=1.) if tick % 5 == 0
                         else dict(aktion="warten",dauer_s=3.))
@@ -52,8 +64,11 @@ def run(path, ticks, count, dt):
                     messages.append([str(j), "Ich war in Region "+r])
             db.append(dict(type="step",tick=tick,dt=dt,pose=pose,action=move["aktion"],
                            source="lab",status=auto.get("auto_result"),target=auto.get("auto_goal_xy"),
-                           needs=n.to_dict(),seen=seen,missing=missing,messages=messages,new=new))
+                           intent=auto.get("auto_intent"),needs=n.to_dict(),seen=seen,missing=missing,messages=messages,new=new))
             metrics[auto.get("auto_result","idle")] += 1
+            metrics.setdefault("revisited",0)
+            if auto.get("auto_intent") == "revisit" and auto.get("auto_result") == "arrived":
+                metrics["revisited"] += 1
             metrics["collisions"] += int(result.get("collided",False))
     elapsed = time.monotonic()-started
     report = []
@@ -74,10 +89,14 @@ def main():
     parser.add_argument("--until",type=int,default=2**63-1)
     parser.add_argument("--world",default=W.NAME)
     parser.add_argument("--biography",action="store_true")
+    parser.add_argument("--fork",type=Path,help="New SQLite file containing one stream up to --until")
     args = parser.parse_args()
     if args.replay is not None:
         db = journal.Journal.reader(args.database,args.world,args.replay)
-        if args.biography:
+        if args.fork:
+            state = db.fork(args.fork,args.until)
+            print(json.dumps(dict(events=state["events"],seconds=state["seconds"]),indent=2))
+        elif args.biography:
             print("\n".join(db.biography(args.until)))
         else:
             print(json.dumps(db.replay(args.until),ensure_ascii=False,indent=2))

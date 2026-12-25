@@ -23,7 +23,7 @@ ROOT = os.path.dirname(HERE)
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from agent import decision, perception, executive, planning
+from agent import decision, perception, executive, planning, motivation
 from agent import autonomy as AU  # noqa: E402
 from agent import act as A        # noqa: E402
 from agent import brain as B      # noqa: E402
@@ -614,7 +614,7 @@ def main(argv):
                                         model_goal=intent == "explore" and akt == "geh_zu")
                 if source == "modell" and akt == "warten" and (intent or item.get("intent_input")):
                     pilot.rest_until = active_until
-                if auto_log.get("auto_result") in ("arrived", "aborted"):
+                if auto_log.get("auto_result") in ("arrived", "aborted") and auto_log.get("auto_intent") == "explore":
                     xy = (state.x, state.y) if res.get("arrived") else auto_log["auto_goal_xy"]
                     mind.record_exploration(auto_log["auto_result"], tick, *xy)
                 msg = res["message"]
@@ -690,7 +690,7 @@ def main(argv):
                     known[key]["missing"] = True
                 event = dict(type="step", tick=tick, dt=elapsed, pose=pose, action=akt,
                              source=source, status=auto_log.get("auto_result"),
-                             target=auto_log.get("auto_goal_xy"), check=check, needs=needs.to_dict(),
+                             target=auto_log.get("auto_goal_xy"), intent=auto_log.get("auto_intent"), check=check, needs=needs.to_dict(),
                              seen=seen, missing=missing, messages=list(pending_messages),
                              cancel=cancelled, new=new_cell, raw=raw, scores=scores)
                 summary = engine.call("sense", event=event)
@@ -794,15 +794,16 @@ def main(argv):
                                          "out_tokens": 0, "tok_per_s": 0.0, "state_text": "", "source": "queue"}
                         if (auto_item is None and summary.get("question") and not cancelled
                                 and not args.no_autopilot and ticks_run and pilot.goal is None
-                                and needs.v["muedigkeit"] < .8 and pilot.still < 25):
+                                and not summary["sleep"] and needs.v["muedigkeit"] < .8 and pilot.still < 25):
                             move, check = planning.next_action(summary["question"],
                                 (state.x,state.y,state.yaw),W.nav_grid(),W.cell_of,pilot.excluded)
                             auto_item = dict(action=move,check=check,warnings=[],raw="",latency_s=0.,
                                              prompt_tokens=0,out_tokens=0,tok_per_s=0.,
                                              state_text="",source="investigation")
                         if auto_item is None:
-                            if (args.no_autopilot or not ticks_run or boredom >= 70
-                                    or last_new_objs or pilot.still >= 25):
+                            forced_rest = needs.v["muedigkeit"] >= .85 or (summary["sleep"] and needs.v["muedigkeit"] > .45)
+                            if (args.no_autopilot or not ticks_run or (not forced_rest and
+                                    (boredom >= 70 or last_new_objs or pilot.still >= 25))):
                                 pilot.cancel()
                             else:
                                 goal = candidate() if pilot.goal is None else None
@@ -810,13 +811,27 @@ def main(argv):
                                 weights = dict(needs.v, ruhe=scores["rest"])
                                 if goal:
                                     weights["neugier"] = scores["explore"]+.02*goal[2]
-                                move = pilot.select(weights, lambda: goal, mind.explore_bonus)
-                                if pilot.goal is None or goal:
+                                if forced_rest:
+                                    pilot.cancel()
+                                    move = AU.action()
+                                    scores = {"rest": max(.85, needs.v["muedigkeit"])}
+                                else:
+                                    move = pilot.select(weights, lambda: goal, mind.explore_bonus)
+                                if not forced_rest and (pilot.goal is None or goal):
                                     scores["rest"] -= .1*min(pilot.repeats,3)
                                     if goal:
                                         scores["explore"] += mind.explore_bonus
-                                else:
+                                elif not forced_rest:
                                     scores = {}
+                                if move is None and needs.v["muedigkeit"] < .75:
+                                    places = engine.call("places", tick=tick, pose=[state.x,state.y,state.yaw])
+                                    other = motivation.revisit(W.nav_grid(), (state.x,state.y), places, W.cell_of, pilot.excluded)
+                                    if other:
+                                        scores["revisit"] = engine.call("revisit_score", needs=needs.v, length=other[2])
+                                        if scores["revisit"] >= max(.45,scores["rest"]):
+                                            pilot.goal, pilot.goal_kind = other[:2], "revisit"
+                                            move = AU.action(pilot.goal)
+                                            move["motiv"] = "vertrauten Ort erneut besuchen"
                                 if move:
                                     auto_item = dict(action=move, warnings=[], raw="", latency_s=0.0,
                                                      prompt_tokens=0, out_tokens=0, tok_per_s=0.0,
@@ -899,6 +914,10 @@ def main(argv):
                             notices = [(known[k]["name"][:40],kind) for k,kind in summary["changes"] if kind!="noticed"]
                             if notices:
                                 state_text += "\nGemessene Kartenänderungen: "+repr(notices[:3])
+                        episodes = engine.call("recall", query=" ".join(gate.pending), xy=[state.x,state.y])
+                        if episodes:
+                            state_text += "\nEreigniserinnerungen (Aussagen sind unbestätigt): "+repr([
+                                (m["tick"],m["origin"],m["text"][:90]) for m in episodes])
                         state_text += ("\nSimulation: Stimmung %.2f, Aktivierung %.2f, Fokus %r."
                                        % (summary["mood"], summary["arousal"], focus[:60]))
                         scheduler.submit(100 if chat_open else 85, _decide_worker,

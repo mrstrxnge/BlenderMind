@@ -1,9 +1,23 @@
-# Handoff — BlenderMind (Stand 24.12.2026, abends)
+# Handoff — BlenderMind (Stand 25.12.2026)
 
 Alle Angaben waren beim Schreiben wahr; vor dem Handeln Git-Status/Dateien prüfen.
 
 
-## Aktuell | Ausbau nach v6.13 | 24.12.2026
+## Aktuell | Vision I–Z | 25.12.2026
+
+**Lies zuerst [VISION_I_Z.md](VISION_I_Z.md).** Das ist der verbindliche, in kleine Schritte aufgeteilte Ausbauplan für I–Z. Er enthält Ist-Stand, Zielvertrag und Tests für jeden Buchstaben. Der Abschnitt unten vom 24.12. ist Historie. Basis für diesen Ausbau ist v6.15 (062e471). Dessen Wasser-, Karten- und Exportänderungen wurden nicht überschrieben.
+
+Neu im Code:
+- agent/episodic.py: quellengebundener, zeitlich abklingender Abrufindex (bis 256 Episoden); Modelltext allein wird keine Erinnerung.
+- agent/motivation.py: begrenzter, routengeprüfter Wiederbesuch bekannter Regionen; Pilot zählt Wiederbesuche getrennt, Inspector zeigt revisit. Kein neuer Erkundungsbonus dafür.
+- Wahrnehmung priorisiert Blickkegel vor Kandidatenlimit, kann Abwesenheit am alten Ort feststellen ohne neue unsichtbare Position zu verraten.
+- Freie Ruhe mit Hysterese; mentale Ermüdung baut sich im Schlaf ab.
+- SQLite Snapshots nach Reducer-Version; bei alter Version Replay aus Ereignissen. Fork kopiert einen Stream einschließlich Original-IDs und Zeitstempeln bis zur ID in neue DB; kein physisches Weitersimulieren daraus. Fehler bei append setzt abgeleiteten Zustand zurück.
+- 132 Python-Tests grün (bisherige 125 + 7 neue in tests/test_vision.py). Befehle: `python3 -m unittest tests.test_vision tests.test_cognition tests.test_autonomy tests.test_pino tests.test_pure tests.test_brain tests.test_mind tests.test_live_pure tests.test_nav tests.test_nav_grid tests.test_context`.
+- Headless-Labor mit lokal vorhandener Creek-Karte und zwei Agenten je 1000 Ticks. 124/124 Zielankünfte, darunter 22/17 Wiederbesuche; 355/386 besuchte Zellen; 0/0 von der Karte gemeldete Kollisionen; 819/816 Ersatzaktionen, 12.548 ms/Schritt im Mittel. Benchmarkziel <10 ms noch nicht erreicht. Labor-Fork bis DB-ID 100: 50 Ereignisse eines Agenten, 150 simulierte Sekunden; Biografie lesbar. Keine echte v6.15-Szene, keine reale Modellinferenz, kein Mac-/Swift-Build. Das lokale Objektfixture war älter als das letzte Remote-Exportpaket.
+- Nicht fertig: versionierter Eventvertrag, vollständige Zielverwaltung, semantische Claims, echte Rig-/Mac-Abnahme, Prozess-Recovery, physische Branches, Mehragenten-Kollision und Renderer. Reihenfolge in VISION_I_Z.md beachten.
+
+## Archiv | Ausbau nach v6.13 | 24.12.2026
 
 **Zuerst [LIFE.md](LIFE.md) lesen.** Basis b93a6f3. Implementierung 5366438 und 1513bf6. I–Z teilweise umgesetzt. Alte Anweisungen unten sind Historie.
 

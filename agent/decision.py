@@ -3,6 +3,7 @@ import json
 import subprocess
 import sys
 from .cognition import forecast
+from . import episodic, motivation
 from .journal import Journal
 
 
@@ -12,6 +13,12 @@ class Mind:
 
     def call(self, kind, **data):
         s = self.log.state
+        if kind == "recall":
+            return episodic.recall(s,data.get("query",""),data.get("xy"))
+        if kind == "places":
+            return motivation.remembered_places(s,data["tick"],data["pose"])
+        if kind == "revisit_score":
+            return motivation.revisit_score(s,data["needs"],data["length"])
         if kind == "completed":
             return s.get("completed",[])
         if kind == "restore":

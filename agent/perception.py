@@ -9,9 +9,11 @@ class Eyes:
         self.bins = defaultdict(list)
         self.colliders = colliders
         self.ids = set()
+        self.positions = {}
         for o in objects:
             key = o.get("uuid") or f"legacy:{o['name']}:{o['x']}:{o['y']}:{o.get('h')}"
             self.ids.add(key)
+            self.positions[key] = (o["x"],o["y"])
             self.bins[self.bin(o)].append((key, o))
 
     @staticmethod
@@ -43,13 +45,15 @@ class Eyes:
             for v in range(j-1, j+2):
                 for key, o in self.bins[u,v]:
                     d = math.hypot(o["x"]-x, o["y"]-y)
-                    if d <= 12 and o.get("r", 0) <= 12:
+                    if .1 < d <= 12 and abs((math.degrees(math.atan2(o["x"]-x,o["y"]-y))-yaw+180)%360-180) <= 60 and o.get("r", 0) <= 12:
                         seen.append((d, key, o))
         out = {}
         for _, key, o in sorted(seen, key=lambda a: a[:2])[:80]:
             confidence = visible(o)
             if confidence is not None:
                 out[key] = dict(o, confidence=round(confidence, 3))
-        missing = [k for k, o in known.items() if k not in self.ids and (not o.get("missing") or o.get("checking"))
+        missing = [k for k, o in known.items() if k not in out
+                   and (k not in self.ids or math.dist(self.positions[k],(o["x"],o["y"])) > max(.1,o.get("r",0)))
+                   and (not o.get("missing") or o.get("checking"))
                    and visible(o, True) is not None]
         return out, missing

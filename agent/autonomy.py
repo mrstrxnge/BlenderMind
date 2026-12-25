@@ -58,6 +58,7 @@ class Pilot:
 
     def cancel(self):
         self.goal = None
+        self.goal_kind = "explore"
         self.failures = self.moves = 0
         self.rest_until = 0.0
 
@@ -85,6 +86,7 @@ class Pilot:
         else:
             self.still += 1
         goal = self.goal
+        kind = self.goal_kind
         if goal is None:
             self.repeats += 1
             self.rest_until = end
@@ -93,7 +95,10 @@ class Pilot:
             self.repeats = 0
             self.moves += 1
             if result.get("arrived"):
-                self.completed.add(cell_of(*goal))
+                if kind == "revisit":
+                    self.excluded[cell_of(*goal)] = tick + 40
+                else:
+                    self.completed.add(cell_of(*goal))
                 status = "arrived"
                 self.cancel()
             else:
@@ -104,7 +109,7 @@ class Pilot:
                     self.excluded[cell_of(*goal)] = tick + 10
                     self.cancel()
                     status = "aborted"
-        return dict(auto_intent="rest" if goal is None else "explore",
+        return dict(auto_intent="rest" if goal is None else kind,
                     auto_goal_xy=goal, auto_result=status)
 
 

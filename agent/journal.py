@@ -5,6 +5,8 @@ import time
 from pathlib import Path
 from .cognition import initial, reduce_event
 
+REDUCER_VERSION = 2
+
 
 class Journal:
     @classmethod
@@ -14,17 +16,20 @@ class Journal:
         obj.db = sqlite3.connect(Path(path).resolve().as_uri()+"?mode=ro",uri=True)
         return obj
 
-    def __init__(self, path, world, agent="local"):
+    def __init__(self, path, world, agent="local", *, backup_legacy=True):
         self.key = json.dumps([world, agent])
         self.db = sqlite3.connect(path)
         self.db.executescript("""
         CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, stream TEXT, tick INTEGER,
             payload TEXT, stamp REAL, UNIQUE(stream,tick));
-        CREATE TABLE IF NOT EXISTS snapshots(id INTEGER PRIMARY KEY, stream TEXT, state TEXT);
+        CREATE TABLE IF NOT EXISTS snapshots(id INTEGER PRIMARY KEY, stream TEXT, state TEXT, version INTEGER DEFAULT 1);
         CREATE INDEX IF NOT EXISTS snap_idx ON snapshots(stream,id);
         CREATE TABLE IF NOT EXISTS legacy(name TEXT PRIMARY KEY, data BLOB);
         """)
-        if str(path) != ":memory:" and agent == "local":
+        if "version" not in {row[1] for row in self.db.execute("PRAGMA table_info(snapshots)")}:
+            self.db.execute("ALTER TABLE snapshots ADD COLUMN version INTEGER DEFAULT 1")
+        if (backup_legacy and str(path) != ":memory:" and agent == "local"
+                and not self.db.execute("SELECT 1 FROM sqlite_master WHERE name='origin'").fetchone()):
             with self.db:
                 for name in ("self.json","world.json","memory.jsonl","chat.jsonl"):
                     p = Path(path).parent/name
@@ -33,8 +38,11 @@ class Journal:
         self.state = self.replay()
 
     def replay(self, until=2**63-1):
-        row = self.db.execute("SELECT id,state FROM snapshots WHERE stream=? AND id<=? ORDER BY id DESC LIMIT 1",
-                              (self.key,until)).fetchone()
+        columns = {row[1] for row in self.db.execute("PRAGMA table_info(snapshots)")}
+        row = None
+        if "version" in columns:
+            row = self.db.execute("SELECT id,state FROM snapshots WHERE stream=? AND id<=? AND version=? ORDER BY id DESC LIMIT 1",
+                                  (self.key,until,REDUCER_VERSION)).fetchone()
         start, s = (row[0],json.loads(row[1])) if row else (0,initial())
         for data, in self.db.execute("SELECT payload FROM events WHERE stream=? AND id>? AND id<=? ORDER BY id",
                                      (self.key,start,until)):
@@ -42,15 +50,19 @@ class Journal:
         return s
 
     def append(self, event):
-        with self.db:
-            row = self.db.execute("INSERT OR IGNORE INTO events(stream,tick,payload,stamp) VALUES(?,?,?,?)",
-                                  (self.key,event.get("tick"),json.dumps(event,allow_nan=False),time.time()))
-            if row.rowcount == 0:
-                return False
-            reduce_event(self.state,event)
-            if self.state["events"] % 100 == 0:
-                self.db.execute("INSERT INTO snapshots VALUES(?,?,?)",
-                                (row.lastrowid,self.key,json.dumps(self.state)))
+        try:
+            with self.db:
+                row = self.db.execute("INSERT OR IGNORE INTO events(stream,tick,payload,stamp) VALUES(?,?,?,?)",
+                                      (self.key,event.get("tick"),json.dumps(event,allow_nan=False),time.time()))
+                if row.rowcount == 0:
+                    return False
+                reduce_event(self.state,event)
+                if self.state["events"] % 100 == 0:
+                    self.db.execute("INSERT INTO snapshots(id,stream,state,version) VALUES(?,?,?,?)",
+                                    (row.lastrowid,self.key,json.dumps(self.state),REDUCER_VERSION))
+        except Exception:
+            self.state = self.replay()
+            raise
         return True
 
     def offline(self, now):
@@ -59,6 +71,26 @@ class Journal:
         if seconds:
             self.append(dict(type="offline", dt=seconds))
         return seconds
+
+    def fork(self, destination, until):
+        """Create a separate journal with only this stream and its evidence through until."""
+        destination = Path(destination)
+        with destination.open("xb"):
+            pass
+        world, agent = json.loads(self.key)
+        target = Journal(destination,world,agent,backup_legacy=False)
+        try:
+            with target.db:
+                target.db.execute("CREATE TABLE IF NOT EXISTS origin(stream TEXT, event_id INTEGER)")
+                last = self.db.execute("SELECT max(id) FROM events WHERE stream=? AND id<=?",
+                                       (self.key,until)).fetchone()[0]
+                target.db.execute("INSERT INTO origin VALUES(?,?)",(self.key,last or 0))
+                target.db.executemany("INSERT INTO events(id,stream,tick,payload,stamp) VALUES(?,?,?,?,?)",
+                    self.db.execute("SELECT id,stream,tick,payload,stamp FROM events WHERE stream=? AND id<=? ORDER BY id",
+                                    (self.key,until)))
+            return target.replay()
+        finally:
+            target.db.close()
 
     def biography(self, until=2**63-1):
         day = None

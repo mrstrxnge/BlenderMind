@@ -1,6 +1,7 @@
 """Deterministic reducer. All knowledge comes from recorded observations."""
 import math
 from collections import Counter
+from . import episodic
 
 
 def clamp(x, low=0):
@@ -13,7 +14,7 @@ def region(x, y):
 
 def initial():
     return dict(seconds=0, completed=[], mood=0., arousal=.3, control=.5, mental=0., fatigue=0.,
-                regions={}, objects={}, beliefs=[], interests={}, habits={}, history=[],
+                regions={}, objects={}, beliefs=[], interests={}, habits={}, history=[], episodes=[],
                 confidence=.5, successes=0, attempts=0, goal=None, focus=None,
                 surprise=0., questions=[], changes=[], social={}, sleep=False, dreams=[],
                 curiosity=.5, persistence=.5, events=0, previous=None, boredom=0.)
@@ -41,6 +42,8 @@ def observe(s, tick, seen, missing):
         s["objects"][key] = dict(o, views=n+1, last=tick)
         changes.extend([key, kind] for kind in kinds)
     for key in missing:
+        if key in seen or key not in s["objects"]:
+            continue
         s["objects"][key]["missing"] = True
         changes.append([key, "absent"])
     for key, kind in changes:
@@ -63,6 +66,7 @@ def reduce_event(s, e):
         s[name] = base + (s[name]-base)*.5**(dt/half)
     s["mental"] *= .5**(dt/600)
     if e["type"] == "offline":
+        s["sleep"] = False
         s["fatigue"] = max(0, s["fatigue"] - .01*dt)
         s["goal"] = None
         return
@@ -107,7 +111,7 @@ def reduce_event(s, e):
     status = e.get("status")
     if status in ("arrived","aborted"):
         success = int(status == "arrived")
-        if success:
+        if success and e.get("intent") != "revisit":
             s.setdefault("completed",[]).append(e["target"])
         target = region(*e["target"])
         expected = s["habits"].get(target, .5)
@@ -128,18 +132,25 @@ def reduce_event(s, e):
         s["curiosity"] = clamp(s["curiosity"]+.001*(success-.5))
         s["goal"] = None
     elif e.get("target"):
-        s["goal"] = dict(target=e["target"], status="active", tick=tick)
+        previous = s.get("goal") or {}
+        same = previous.get("target") == e["target"] and previous.get("intent") == e.get("intent","explore")
+        s["goal"] = dict(target=e["target"], status="active", tick=tick,
+                         started=previous.get("started",tick) if same else tick,
+                         intent=e.get("intent","explore"))
     elif e["source"] == "kommando" or e.get("cancel"):
         s["goal"] = None
     elif s["goal"]:
         s["goal"]["status"] = "paused"
-    if s["goal"] and tick-s["goal"]["tick"] > 5:
+    if s["goal"] and tick-s["goal"].get("started",s["goal"]["tick"]) > 12:
         s["goal"] = None
     sleep = e["action"] == "warten" and s["fatigue"] > (.45 if s["sleep"] else .85)
     if sleep and not s["sleep"] and s["objects"]:
         s["dreams"] = (s["dreams"] + [dict(type="dream", tick=tick,
                           imagined=list(s["objects"])[-3:], verified=False)])[-8:]
     s["sleep"] = sleep
+    if sleep and e["action"] == "warten":
+        s["mental"] *= .5**(dt/60)
+    episodic.encode(s,e)
     history = (s["history"]+[e["action"]])[-12:]
     s["history"] = history
     freq = Counter(history)

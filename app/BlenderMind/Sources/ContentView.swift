@@ -200,7 +200,7 @@ struct ContentView: View {
                         row("Selbstvertrauen", String(format: "%.0f %%", life.confidence * 100))
                         row("Ereignisse", String(life.events))
                         ForEach(engine.decisionScores.keys.sorted(), id: \.self) { key in
-                            row(key == "rest" ? "Ruhe" : "Erkunden",
+                            row(key == "rest" ? "Ruhe" : (key == "revisit" ? "Wiederbesuch" : "Erkunden"),
                                 String(format: "%.2f", engine.decisionScores[key] ?? 0))
                         }
                     }
