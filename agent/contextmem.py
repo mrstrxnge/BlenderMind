@@ -248,7 +248,11 @@ class ContextMemory:
         for m in mem:
             key = _norm(m.get("text", ""))
             confirmed = m.get("epistemic_status") == "confirmed" and bool(m.get("evidence_refs"))
-            if (not key or m.get("art") == "exploration" or m.get("superseded_by") or confirmed):
+            if (not key or m.get("art") == "exploration" or confirmed):
+                out.append(m)
+                continue
+            if m.get("superseded_by"):
+                # logisch ersetzt: nicht als Merge-Ziel/Kandidat verwenden, bleibt aber (bis ggf. Archiv) erhalten
                 out.append(m)
                 continue
             if key in merged:
@@ -269,7 +273,16 @@ class ContextMemory:
             age = int(tick) - t
             last = int(e.get("zuletzt", e.get("last_mentioned", t)))
             confirmed = e.get("epistemic_status") == "confirmed" and bool(e.get("evidence_refs"))
-            if (age > archive_after and e.get("art") in ("erlebnis", "erkenntnis", "reflexion")
+            if e.get("superseded_by"):
+                # Superseded Originale dürfen nach einer Schonfrist physisch ins Archiv (IDs/Texte/Verweise bleiben),
+                # damit die Hauptdatei nicht unbegrenzt wächst.
+                base_t = e.get("superseded_at") if isinstance(e.get("superseded_at"), int) else t
+                if (tick - base_t > max(1, archive_after // 2) and e.get("art") in ("erlebnis", "erkenntnis", "reflexion")
+                        and not e.get("wichtig") and not confirmed):
+                    arch.append(e)
+                else:
+                    fresh.append(e)
+            elif (age > archive_after and e.get("art") in ("erlebnis", "erkenntnis", "reflexion")
                     and not e.get("wichtig") and not confirmed and tick - last > archive_after // 2):
                 arch.append(e)
             else:

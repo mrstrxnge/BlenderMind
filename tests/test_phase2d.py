@@ -101,6 +101,32 @@ class ConsolidationLosslessTests(unittest.TestCase):
         arch = [json.loads(l) for l in open(os.path.join(self.mind.dir, "memory_archiv.jsonl"), encoding="utf-8") if l.strip()]
         self.assertEqual(len([x for x in arch if x["text"] == "Der Bach ist schön."]), 1)
 
+    def test_superseded_originals_archived_after_grace_but_resolvable(self):
+        a = self.mind.add_memory("erkenntnis", "Die Windmühle ist ein Geheimnis.", 10)
+        b = self.mind.add_memory("erkenntnis", "Der Bach glitzert schön.", 11)
+        id_map = [a["id"], b["id"]]
+        self.cm.apply_llm_consolidation({"zusammenfassen": [{"aus": [1, 2], "text": "Windmühle Geheimnis, Bach schön."}],
+                                         "veraltet": [], "beziehungen": []}, 20, id_map)
+        kons = next(e for e in self.mind.memory if e["art"] == "konsolidiert")
+        self.assertEqual(next(e for e in self.mind.memory if e["id"] == a["id"])["superseded_by"], kons["id"])
+        # Schonfrist: noch nicht archiviert
+        self.cm.consolidate(20 + CM.ARCHIVE_AFTER_TICKS // 2 - 1)
+        self.assertIn(a["id"], [e["id"] for e in self.mind.memory])
+        # danach ins Archiv: Hauptdatei wächst nicht unbegrenzt, IDs/Original/Verweis bleiben auflösbar
+        stats = self.cm.consolidate(20 + CM.ARCHIVE_AFTER_TICKS // 2 + 5)
+        self.assertEqual(stats["archiviert"], 2)
+        self.assertNotIn(a["id"], [e["id"] for e in self.mind.memory])
+        arch = [json.loads(l) for l in open(os.path.join(self.mind.dir, "memory_archiv.jsonl"), encoding="utf-8") if l.strip()]
+        archived = {e["id"]: e for e in arch}
+        self.assertIn(a["id"], archived)
+        self.assertEqual(archived[a["id"]]["text"], a["text"])
+        self.assertEqual(archived[a["id"]]["superseded_by"], kons["id"])
+        self.assertEqual(kons["aus_id"], [a["id"], b["id"]])   # Verweis bleibt auflösbar über Archiv-ID
+        self.assertIn(kons["id"], [e["id"] for e in self.mind.memory])
+        # nach Neuladen: keine fälschliche Reaktivierung durch Repair
+        st2 = M.MindStore(self.mind.dir)
+        self.assertNotIn(a["id"], [e["id"] for e in st2.memory])
+
     def test_remarkable_eviction_ignores_repetition_count(self):
         self.cm.add_remarkable("Der allererste Regentag im Hof.", 1)
         for t in range(2, 8):
