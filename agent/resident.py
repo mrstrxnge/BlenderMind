@@ -25,6 +25,7 @@ class Resident:
         self.traits = dict(openness=.72, persistence=.55, sociability=.45,
                            patience=.6, playfulness=.65, independence=.7, risk=.4)
         self.history, self.timeline, self.interests, self.places = [], [], {}, []
+        self.place_stats = {}
         self.seconds = 0.
         self.successes = self.failures = 0
         self.chat = []
@@ -37,11 +38,15 @@ class Resident:
             if data.get("schema") != 1:
                 raise ValueError("Unbekannte Profilversion")
             for key in self.saved():
-                if key != "schema":
+                if key == "place_stats":
+                    self.place_stats = data.get(key, {})
+                elif key != "schema":
                     setattr(self, key, data[key])
             self.last_share = self.seconds
 
     def reset_world(self):
+        self.resume_place = None
+        self.returning = None
         self.target = None
         self.focus = None
         self.cooldown = {}
@@ -56,7 +61,7 @@ class Resident:
     def saved(self):
         return dict(schema=1, **{k:getattr(self,k) for k in (
             "values","traits","seconds","history","timeline","interests","places",
-            "successes","failures")})
+            "successes","failures","place_stats")})
 
     def close(self):
         if self.path:
@@ -121,9 +126,61 @@ class Resident:
             self.timeline = (self.timeline+[dict(at=self.seconds,energy=v["energy"],
                              joy=v["joy"],stress=v["stress"])])[-60:]
 
-    def cancel(self):
-        self.target = self.focus = None
+    def cancel(self, *, resting=False):
+        if not resting:
+            self.resume_place = None
+        self.target = self.focus = self.returning = None
         self.steps = 0
+
+    @staticmethod
+    def place_key(xy):
+        # Stable across reloads, independent of list order and grid resolution.
+        return ",".join(float(v).hex() for v in xy)
+
+    def record_visit(self, xy):
+        """Keep the original anchor on return to avoid accumulating arrival error."""
+        anchor = list(self.returning if self.returning is not None else xy)
+        key = self.place_key(anchor)
+        entry = self.place_stats.setdefault(key, dict(visits=0, value=.5))
+        entry["visits"] += 1
+        entry["last"] = self.seconds
+        # A small, bounded preference update from the outcome of the trip.
+        outcome = unit(.5 + .5 * (self.values["joy"] - self.values["stress"]))
+        entry["value"] += .1 * (outcome - entry["value"])
+        self.places = ([p for p in self.places if p != anchor] + [anchor])[-20:]
+        keep = {self.place_key(p) for p in self.places}
+        self.place_stats = {k:v for k,v in self.place_stats.items() if k in keep}
+
+    def choose_return(self, nav, xy, cell_of, resume=None):
+        """Only consider known anchors still walkable on the current grid."""
+        candidates = []
+        for point in self.places:
+            if resume is not None and tuple(point) != resume:
+                continue
+            distance = math.dist(xy, point)
+            if (distance <= (0 if resume else 2) or distance >= 12
+                    or cell_of(*point) in self.blocked):
+                continue
+            if not nav.ok(*nav.ij(*point)):
+                continue
+            stats = self.place_stats.get(self.place_key(point), {})
+            age = self.seconds - stats.get("last", -60.)
+            score = stats.get("value", .5) + .25 * unit(age / 60)
+            candidates.append((score - .025 * distance, tuple(point)))
+        best = None
+        for upper, point in sorted(candidates, reverse=True):
+            if best and upper <= best[0]:
+                break
+            route = nav.path(*xy, *point, max_nodes=2500)
+            if not route:
+                continue
+            length = sum(map(math.dist, route, route[1:]))
+            if length > 14:
+                continue
+            score = upper - .025 * max(0., length - math.dist(xy, point))
+            if best is None or score > best[0]:
+                best = (score, point)
+        return best[1] if best else None
 
     def step(self, scene):
         from . import worlddata as W
@@ -138,7 +195,9 @@ class Resident:
         self.resting = (v["energy"] < (.76 if self.resting else .22)
                         or v["stress"] > .84 or (v["drive"] < .12 and v["energy"] < .55))
         if self.resting:
-            self.cancel()
+            if self.returning is not None:
+                self.resume_place = self.returning
+            self.cancel(resting=True)
             self.goal = "Ausruhen"
             return self.commit(scene,dict(aktion="warten",dauer_s=2.),rest=True)
         if self.focus and self.focus not in by_id:
@@ -190,11 +249,19 @@ class Resident:
             nav = W.nav_grid()
             self.blocked = {k:t for k,t in self.blocked.items() if t>self.seconds}
             args = (nav,x,y,scene.world.visited_cells,W.cell_of,set(self.blocked))
-            goal = autonomy.pick_goal(*args) or autonomy.frontier(*args)
-            familiar = [p for p in self.places if 2<math.dist(p,(x,y))<12
-                        and W.cell_of(*p) not in self.blocked]
-            if familiar and (not goal or v["safety"]>.35+.35*traits["risk"] or v["boredom"]>.75):
-                self.target = familiar[0]
+            if self.resume_place is not None:
+                self.returning = self.choose_return(nav, (x, y), W.cell_of, self.resume_place)
+                self.resume_place = None
+            goal = None
+            prefer_return = v["safety"] > .35 + .35*traits["risk"] or v["boredom"] > .75
+            if prefer_return and not self.returning:
+                self.returning = self.choose_return(nav, (x, y), W.cell_of)
+            if not self.returning:
+                goal = autonomy.pick_goal(*args) or autonomy.frontier(*args)
+                if not goal and not prefer_return:
+                    self.returning = self.choose_return(nav, (x, y), W.cell_of)
+            if self.returning is not None:
+                self.target = self.returning
                 self.goal = "Vertrauten Ort besuchen"
             elif goal:
                 self.target = goal[:2]
@@ -210,13 +277,19 @@ class Resident:
         n = len(scene.world.visited_cells)
         result = scene.act.apply_action(scene.state,scene.world,action)
         dt = action["dauer_s"]
+        if self.target and not self.focus and result.get("arrived"):
+            # Navigation may snap blocked targets to another grid cell.
+            if (any(result.get(k) for k in ("collided", "blocked", "stuck"))
+                    or math.dist(scene.pose()[:2], self.target) > max(.45, W.nav_grid().step)):
+                result = dict(result, arrived=False, blocked=True,
+                              message="Ursprüngliches Ziel nicht erreicht.")
         self.advance(dt,result,len(scene.world.visited_cells)>n,rest)
         if self.target:
             self.steps += 1
             if result.get("arrived"):
                 if not self.focus:
                     self.note(self.goal+" · angekommen")
-                    self.places = (self.places+[list(scene.pose()[:2])])[-20:]
+                    self.record_visit(scene.pose()[:2])
                 else:
                     self.cooldown[self.focus] = self.seconds+1
                 self.cancel()
