@@ -58,284 +58,311 @@ struct GameView: NSViewRepresentable {
     func updateNSView(_ nsView: SCNView, context: Context) {}
 }
 
+private enum WorkspacePanel: String, CaseIterable {
+    case resident = "Bewohner", chat = "Gespräch", log = "Diagnose"
+    var symbol: String {
+        switch self {
+        case .resident: return "person.crop.circle"
+        case .chat: return "bubble.left.and.bubble.right"
+        case .log: return "waveform.path.ecg"
+        }
+    }
+}
+
 struct ContentView: View {
     @EnvironmentObject private var engine: Engine
-    @State private var showSelf = true
-    @State private var showChat = true
-    @State private var showLog = false
-    @State private var chatText = ""
+    @State private var panel: WorkspacePanel? = .resident
     @State private var confirmNew = false
+    @State private var chatText = ""
+    @State private var unread = 0
+    @FocusState private var typing: Bool
+    private let accent = Color(red: 0.65, green: 0.91, blue: 0.71)
+    private let ink = Color(red: 0.055, green: 0.079, blue: 0.085)
+    private var mapName: String {
+        engine.maps.first(where: { $0.id == engine.activeMapId })?.name ?? engine.activeMapId
+    }
 
     var body: some View {
-        ZStack {
-            GameView(controller: engine.game)
-                .ignoresSafeArea()
-
+        HStack(spacing: 0) {
+            rail
             VStack(spacing: 0) {
-                HStack(alignment: .top, spacing: 10) {
-                    if showSelf { selfPanel }
-                    Spacer()
-                    if showChat { chatPanel }
+                header
+                HStack(spacing: 0) {
+                    GameView(controller: engine.game)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .overlay(alignment: .bottomLeading) {
+                            if !engine.showMapMenu {
+                                Text("WASD   Bewegen     ·     Klick   Mausblick     ·     Esc   Cursor")
+                                    .font(.caption).padding(10).background(.black.opacity(0.55), in: Capsule())
+                                    .padding(16).allowsHitTesting(false)
+                            }
+                        }
+                        .overlay { if engine.showMapMenu { library } }
+                        .clipShape(RoundedRectangle(cornerRadius: 18))
+                    if let panel, !engine.showMapMenu {
+                        inspector(panel).frame(width: 318).padding(.leading, 16)
+                    }
                 }
-                .padding(10)
-
-                Spacer()
-
-                if showLog { logPanel }
-                bottomBar
-            }
-
-            if engine.showMapMenu { mapMenu }
+                HStack {
+                    Text(engine.status).lineLimit(1).help(engine.status)
+                    Spacer()
+                    Text("Schritt \(engine.tick)").monospacedDigit()
+                }.font(.caption).foregroundStyle(.secondary).padding(.vertical, 12)
+            }.padding(.horizontal, 18)
         }
-        .frame(minWidth: 980, minHeight: 640)
+        .background(ink).preferredColorScheme(.dark).tint(accent)
+        .onChange(of: engine.chat.count) { old, new in
+            if new > old, panel != .chat, engine.chat.last?.von == "wesen" { unread += 1 }
+        }
+        .onChange(of: engine.showMapMenu) { _, open in
+            if open { engine.game.exitLookMode() }
+        }
         .alert("Neu beginnen?", isPresented: $confirmNew) {
             Button("Abbrechen", role: .cancel) {}
             Button("Neu beginnen", role: .destructive) { engine.newLife() }
-        } message: {
-            Text("Das bisherige Leben (Erinnerungen, Persönlichkeit, Weltzustand) wird als mind_alt_… archiviert und ein frisches Saat-Profil startet.")
-        }
+        } message: { Text("Das bisherige Leben wird archiviert. Ein neues Profil wird angelegt.") }
     }
 
-    // MARK: - Karten-Startmenü
-
-    private var mapMenu: some View {
-        ZStack {
-            Color.black.opacity(0.55).ignoresSafeArea()
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Karte wählen").font(.title2.bold())
-                ForEach(engine.maps) { m in
-                    HStack(spacing: 8) {
-                        Button { engine.chooseMap(m.id) } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: m.isBuiltin ? "shippingbox" : "map")
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(m.name).font(.headline)
-                                    Text(m.isBuiltin ? "Mitgeliefert" : m.id).font(.caption).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                if m.id == engine.activeMapId {
-                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                                }
-                            }
-                            .padding(10)
-                            .frame(width: 430)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.08)))
-                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.18)))
-                        }
-                        .buttonStyle(.plain)
-                        if engine.hasLiveBlend(m.id) {
-                            Button { engine.openLiveView(m.id) } label: {
-                                Image(systemName: "play.circle.fill").font(.title2)
-                            }
-                            .buttonStyle(.plain)
-                            .help("Live-Ansicht in Blender öffnen (KI + Beobachter live, Originalgröße)")
-                        }
-                        if engine.hasSource(m.id) {
-                            Button { engine.editMap(m.id) } label: {
-                                Image(systemName: "pencil.circle.fill").font(.title2)
-                            }
-                            .buttonStyle(.plain)
-                            .help("source.blend in Blender bearbeiten")
-                        }
+    private var rail: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "cube.transparent.fill").font(.system(size: 26)).foregroundStyle(accent).padding(.bottom, 20)
+            railButton("map", "Karten", engine.showMapMenu) {
+                engine.game.exitLookMode()
+                engine.showMapMenu.toggle()
+            }
+            railButton("viewfinder", "Nur Welt", panel == nil && !engine.showMapMenu) {
+                engine.showMapMenu = false
+                panel = nil
+            }
+            ForEach(WorkspacePanel.allCases, id: \.self) { item in
+                railButton(item.symbol, item.rawValue, panel == item && !engine.showMapMenu) {
+                    engine.game.exitLookMode()
+                    let close = panel == item && !engine.showMapMenu
+                    engine.showMapMenu = false
+                    panel = close ? nil : item
+                    if item == .chat { unread = 0; typing = !close }
+                }.overlay(alignment: .topTrailing) {
+                    if item == .chat && unread > 0 {
+                        Text("\(unread)").font(.caption2.bold()).foregroundStyle(ink)
+                            .padding(4).background(accent, in: Circle()).allowsHitTesting(false)
                     }
                 }
-                Text("Eigene Karten: source.blend in Blender ändern + speichern → App baut automatisch neu und lädt die Szene sofort neu (Hot-Reload). Stift = bearbeiten, ▶ = Live-Ansicht in Blender (KI + Beobachter in Originalgröße bewegen sich live mit).")
-                    .font(.caption).foregroundStyle(.secondary).frame(width: 430, alignment: .leading)
-                Text("Klick auf die Karte startet das Leben (andere Karte = App startet neu).")
-                    .font(.caption2).foregroundStyle(.secondary)
             }
-            .padding(22)
-            .background(RoundedRectangle(cornerRadius: 16).fill(Color(nsColor: .windowBackgroundColor).opacity(0.97)))
-            .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.primary.opacity(0.15)))
+            Spacer()
+            railButton("arrow.counterclockwise", "Neues Leben", false) { confirmNew = true }
         }
+        .padding(.vertical, 22).frame(width: 72).background(.black.opacity(0.23))
     }
 
-    // MARK: - Selbst-Panel
+    private func railButton(_ icon: String, _ label: String, _ active: Bool,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 18, weight: .medium))
+                .frame(width: 44, height: 44)
+                .foregroundStyle(active ? ink : Color.white.opacity(0.74))
+                .background(active ? accent : Color.clear, in: RoundedRectangle(cornerRadius: 13))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).help(label).accessibilityLabel(Text(label))
+    }
 
-    private var selfPanel: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Bewusstsein").font(.headline)
-                Spacer()
-                Button { showSelf = false } label: {
-                    Image(systemName: "xmark.circle.fill")
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+    private var header: some View {
+        HStack(spacing: 16) {
+            Text("BlenderMind").font(.title2.bold())
+            Divider().frame(height: 18)
+            Text(mapName).lineLimit(1).foregroundStyle(.secondary)
+            Spacer()
+            Circle().fill(engine.running ? (engine.paused ? Color.orange : accent) : Color.gray).frame(width: 8,height: 8)
+            Text(engine.running ? (engine.paused ? "Pausiert" : "Live") : "Bereit").font(.callout)
+            if engine.models.count > 1 {
+                Picker("Modell",selection: $engine.modelId) {
+                    ForEach(engine.models) { model in Text(model.label).tag(model.id) }
+                }.labelsHidden().frame(width: 158).disabled(engine.running)
             }
-            HStack(alignment: .top, spacing: 10) {
-                Group {
-                    if let img = engine.povImage {
-                        Image(nsImage: img)
-                            .resizable()
-                            .aspectRatio(4.0 / 3.0, contentMode: .fit)
-                    } else {
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(Color.black.opacity(0.55))
-                            .aspectRatio(4.0 / 3.0, contentMode: .fit)
-                            .overlay(Text("POV").font(.caption2).foregroundStyle(.white.opacity(0.5)))
-                    }
-                }
-                .frame(width: 112)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Langeweile").font(.caption).foregroundStyle(.secondary)
-                    ProgressView(value: min(100, max(0, engine.boredom)), total: 100)
-                        .tint(engine.boredom >= 70 ? .orange : .green)
-                    Text("\(Int(engine.boredom.rounded()))/100").font(.caption.monospacedDigit())
-                    Text("Tick \(engine.tick)").font(.caption).foregroundStyle(.secondary)
-                    if engine.paused {
-                        Text("PAUSE").font(.caption.weight(.bold)).foregroundStyle(.orange)
-                    }
-                }
-            }
-            if let life = engine.reading {
-                DisclosureGroup("Mind Inspector") {
-                    VStack(alignment: .leading, spacing: 4) {
-                        row("Zustand", life.sleep ? "Schlaf" : "Wach")
-                        row("Fokus", life.focusName ?? "–")
-                        row("Stimmung", String(format: "%+.2f", life.mood))
-                        row("Aktivierung", String(format: "%.0f %%", life.arousal * 100))
-                        row("Selbstvertrauen", String(format: "%.0f %%", life.confidence * 100))
-                        row("Ereignisse", String(life.events))
-                        ForEach(engine.decisionScores.keys.sorted(), id: \.self) { key in
-                            row(key == "rest" ? "Ruhe" : (key == "revisit" ? "Wiederbesuch" : "Erkunden"),
-                                String(format: "%.2f", engine.decisionScores[key] ?? 0))
-                        }
-                    }
-                }
-            }
-            if let s = engine.selfData {
-                Text(s.selbstbild).font(.callout).italic().fixedSize(horizontal: false, vertical: true)
-                row("Eigenschaften", s.eigenschaften.isEmpty ? "—" : s.eigenschaften.joined(separator: ", "))
-                row("Mag", s.mag.isEmpty ? "—" : s.mag.joined(separator: ", "))
-                row("Mag nicht", s.mag_nicht.isEmpty ? "—" : s.mag_nicht.joined(separator: ", "))
-                row("Interessen", s.interessen.isEmpty ? "—" : s.interessen.joined(separator: ", "))
-                row("Vorhaben", s.vorhaben.isEmpty ? "—" : s.vorhaben.joined(separator: ", "))
+            if engine.running {
+                Button(engine.paused ? "Weiter" : "Pause") { engine.togglePause() }
+                Button("Stopp") { engine.stop() }
             } else {
-                Text("Noch kein Selbst — Start drücken.").font(.caption).foregroundStyle(.secondary)
+                Button("Starten") { engine.showMapMenu = false; engine.start() }
+                    .buttonStyle(.borderedProminent).foregroundStyle(ink)
             }
-        }
-        .padding(12)
-        .frame(width: 290, alignment: .leading)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
+        }.frame(height: 72)
     }
 
-    private func row(_ key: String, _ value: String) -> some View {
-        Text("\(Text(key + ": ").font(.caption.weight(.semibold)) + Text(value).font(.caption))")
-            .foregroundStyle(.primary)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    // MARK: - Chat-Panel
-
-    private var chatPanel: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Chat mit dem Wesen").font(.headline)
-                Spacer()
-                Button { showChat = false } label: {
-                    Image(systemName: "xmark.circle.fill")
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-            }
-            ScrollViewReader { proxy in
+    private var library: some View {
+        ZStack(alignment: .leading) {
+            LinearGradient(colors: [ink.opacity(0.99),ink.opacity(0.88),ink.opacity(0.15)],
+                           startPoint: .leading,endPoint: .trailing)
+            VStack(alignment: .leading,spacing: 18) {
+                Text("Welten").font(.system(size: 42,weight: .bold,design: .rounded))
+                Text("Wähle die Karte für deinen Bewohner.").foregroundStyle(.secondary)
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(Array(engine.chat.enumerated()), id: \.offset) { idx, m in
-                            bubble(m.von == "beobachter", m.text).id(idx)
+                    VStack(spacing: 10) {
+                        ForEach(engine.maps) { map in
+                            HStack(spacing: 12) {
+                                Button {
+                                    engine.chooseMap(map.id)
+                                } label: {
+                                    HStack(spacing: 14) {
+                                        Image(systemName: map.isBuiltin ? "mountain.2.fill" : "square.3.layers.3d")
+                                            .foregroundStyle(accent).font(.title2)
+                                        VStack(alignment: .leading, spacing: 5) {
+                                            Text(map.name).font(.headline)
+                                            Text(map.id == engine.activeMapId ? "Aktuelle Welt" :
+                                                 (map.isBuiltin ? "Mitgeliefert" : "Eigene Karte"))
+                                                .font(.caption).foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        Image(systemName: "arrow.right")
+                                    }.contentShape(Rectangle())
+                                }.buttonStyle(.plain)
+                                if engine.hasSource(map.id) {
+                                    Button { engine.editMap(map.id) } label: { Image(systemName: "pencil") }.help("In Blender bearbeiten")
+                                }
+                                if engine.hasLiveBlend(map.id) {
+                                    Button { engine.openLiveView(map.id) } label: { Image(systemName: "video") }.help("Blender-Liveansicht")
+                                }
+                            }.padding(18).background(.white.opacity(0.08),in: RoundedRectangle(cornerRadius: 16))
+                            .overlay(RoundedRectangle(cornerRadius: 16).stroke(map.id == engine.activeMapId ? accent.opacity(0.65) : Color.clear))
                         }
-                        ForEach(Array(engine.pendingChat.enumerated()), id: \.offset) { _, t in
-                            bubble(true, t)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    }.padding(1)
                 }
-                .onChange(of: engine.chat.count) { _, n in
-                    if n > 0 { proxy.scrollTo(n - 1, anchor: .bottom) }
+                Button("Kartenordner öffnen") {
+                    let dir = engine.supportDir.appendingPathComponent("maps")
+                    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    NSWorkspace.shared.open(dir)
                 }
-            }
-            .frame(maxHeight: 280)
-
-            HStack(spacing: 6) {
-                TextField("Schreib ihm etwas …", text: $chatText)
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit(sendChat)
-                Button("Senden", action: sendChat)
-                    .disabled(chatText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !engine.running)
-            }
+            }.frame(width: 410).padding(44)
         }
-        .padding(12)
-        .frame(width: 340)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
     }
 
-    private func bubble(_ mine: Bool, _ text: String) -> some View {
-        HStack {
-            if mine { Spacer(minLength: 30) }
-            Text(text)
-                .font(.callout)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .background(RoundedRectangle(cornerRadius: 10)
-                    .fill(mine ? Color.accentColor.opacity(0.32) : Color(nsColor: .controlBackgroundColor).opacity(0.9)))
-                .fixedSize(horizontal: false, vertical: true)
-            if !mine { Spacer(minLength: 30) }
+    private func inspector(_ selection: WorkspacePanel) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text(selection.rawValue).font(.title2.bold())
+                Spacer()
+                Button { panel = nil } label: { Image(systemName: "sidebar.right") }
+                    .buttonStyle(.plain).help("Seitenleiste schließen")
+            }
+            switch selection {
+            case .resident: profile
+            case .chat: conversation
+            case .log: diagnostics
+            }
+        }.padding(18).frame(maxHeight: .infinity,alignment: .topLeading)
+         .background(.white.opacity(0.048),in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private var profile: some View {
+        ScrollView {
+            VStack(alignment: .leading,spacing: 16) {
+                if let image = engine.povImage {
+                    Image(nsImage: image).resizable().scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .overlay(alignment: .bottomLeading) {
+                            Text("Sicht des Wesens").font(.caption).padding(6)
+                                .background(.black.opacity(0.6),in: Capsule()).padding(8)
+                        }
+                }
+                if let life = engine.reading {
+                    Label(life.sleep ? "Schläft" : "Wach",systemImage: life.sleep ? "moon.fill" : "sun.max.fill")
+                        .foregroundStyle(accent)
+                    if let focus = life.focusName { row("Im Blick",focus) }
+                    meter("Aktivierung",life.arousal)
+                    meter("Selbstvertrauen",life.confidence)
+                    meter("Mentale Belastung",life.mental)
+                    meter("Langeweile",engine.boredom/100)
+                    row("Stimmung",String(format: "%+.2f",life.mood))
+                } else {
+                    Text("Die Messwerte erscheinen nach dem ersten Schritt.").font(.callout).foregroundStyle(.secondary)
+                }
+                if let data = engine.selfData {
+                    Divider()
+                    Text("Persönlichkeit").font(.headline)
+                    if !data.selbstbild.isEmpty { Text(data.selbstbild).font(.callout) }
+                    row("Eigenschaften",data.eigenschaften.joined(separator: ", "))
+                    row("Interessen",data.interessen.joined(separator: ", "))
+                    row("Mag",data.mag.joined(separator: ", "))
+                    row("Mag nicht",data.mag_nicht.joined(separator: ", "))
+                    row("Vorhaben",data.vorhaben.joined(separator: ", "))
+                }
+            }.frame(maxWidth: .infinity,alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+    }
+
+    private func meter(_ name: String,_ number: Double) -> some View {
+        VStack(spacing: 5) {
+            HStack { Text(name); Spacer(); Text(number,format: .percent.precision(.fractionLength(0))).monospacedDigit() }
+            ProgressView(value: min(1,max(0,number))).tint(accent)
+        }.font(.callout)
+    }
+
+    private func row(_ name: String,_ value: String) -> some View {
+        VStack(alignment: .leading,spacing: 4) {
+            Text(name).font(.caption).foregroundStyle(.secondary)
+            Text(value.isEmpty ? "—" : value).font(.callout).textSelection(.enabled)
+        }
+    }
+
+    private var conversation: some View {
+        VStack(spacing: 12) {
+            ScrollViewReader { reader in
+                ScrollView {
+                    LazyVStack(alignment: .leading,spacing: 12) {
+                        ForEach(Array(engine.chat.enumerated()),id: \.offset) { _, m in
+                            if m.von == "system" {
+                                Text(m.text).font(.caption).foregroundStyle(.secondary)
+                            } else { bubble(m.von == "beobachter",m.text) }
+                        }
+                        ForEach(Array(engine.pendingChat.enumerated()),id: \.offset) { _, t in
+                            bubble(true,t).opacity(0.6)
+                        }
+                        Color.clear.frame(height: 1).id("end")
+                    }
+                }
+                .onAppear { reader.scrollTo("end",anchor: .bottom) }
+                .onChange(of: engine.chat.count + engine.pendingChat.count) { _,_ in reader.scrollTo("end",anchor: .bottom) }
+            }
+            HStack {
+                TextField("Nachricht",text: $chatText).textFieldStyle(.plain).focused($typing).onSubmit(sendChat)
+                Button(action: sendChat) { Image(systemName: "arrow.up.circle.fill").font(.title2) }
+                    .buttonStyle(.plain).foregroundStyle(accent)
+                    .disabled(!engine.running || chatText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }.padding(12).background(.black.opacity(0.2),in: RoundedRectangle(cornerRadius: 14))
+        }
+    }
+
+    private func bubble(_ mine: Bool,_ text: String) -> some View {
+        Text(text).font(.callout).textSelection(.enabled).padding(11)
+            .foregroundStyle(mine ? ink : Color.white)
+            .background(mine ? accent : Color.white.opacity(0.09),in: RoundedRectangle(cornerRadius: 14))
+            .frame(maxWidth: .infinity,alignment: mine ? .trailing : .leading)
     }
 
     private func sendChat() {
-        let text = chatText
+        guard engine.running, !chatText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        engine.sendChat(chatText)
         chatText = ""
-        engine.sendChat(text)
     }
 
-    // MARK: - Denk-Log
-
-    private var logPanel: some View {
-        ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    ForEach(Array(engine.rows.suffix(60).enumerated()), id: \.offset) { idx, r in
-                        logCard(r).id(idx)
-                    }
+    private var diagnostics: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading,spacing: 14) {
+                row("Anzeige und Modell",String(format: "%.0f FPS · %.1f s pro Entscheidung",engine.fps,engine.lastLatency))
+                if let life = engine.reading { row("Ereignisse",String(life.events)) }
+                ForEach(engine.decisionScores.keys.sorted(),id: \.self) { key in
+                    row(key,String(format:"%.2f",engine.decisionScores[key] ?? 0))
                 }
-                .padding(8)
-            }
-            .frame(height: 170)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
-            .padding(.horizontal, 10)
-            .padding(.bottom, 6)
-            .onChange(of: engine.rows.count) { _, n in
-                if n > 0 { proxy.scrollTo(min(n, 60) - 1, anchor: .bottom) }
-            }
+                ForEach(Array(engine.rows.suffix(60).reversed()),id: \.tick) { entry in
+                    Divider()
+                    Text("Schritt \(entry.tick) · \(actionLine(entry))").font(.headline)
+                    if let detail = entry.result.message { Text(detail).font(.callout) }
+                    if let text = entry.action.denken, !text.isEmpty { Text(text).font(.caption).foregroundStyle(.secondary) }
+                    if let text = entry.action.merk, !text.isEmpty { row("Notiz",text) }
+                    if let error = entry.error { Text(error).foregroundStyle(.orange) }
+                }
+            }.frame(maxWidth: .infinity,alignment: .leading)
         }
     }
-
-    private func logCard(_ row: LogRow) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Tick \(row.tick) · \(actionLine(row))")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-            if let d = row.action.denken, !d.isEmpty {
-                Text("💭 " + d).font(.caption).fixedSize(horizontal: false, vertical: true)
-            }
-            if let s = row.action.sagen, !s.isEmpty {
-                Text("🗣 " + s).font(.caption).italic().fixedSize(horizontal: false, vertical: true)
-            }
-            if let m = row.action.merk, !m.isEmpty {
-                Text("🖊 " + m).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            if let m = row.result.message, !m.isEmpty {
-                Text("→ " + m).font(.caption2).foregroundStyle(.secondary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
     private func actionLine(_ row: LogRow) -> String {
         var s = row.action.aktion ?? "?"
         if s == "gehen" || s == "drehen" {
@@ -344,63 +371,5 @@ struct ContentView: View {
         }
         if let z = row.action.ziel, !z.isEmpty { s += " · " + z }
         return s
-    }
-
-    // MARK: - Untere Leiste
-
-    private var bottomBar: some View {
-        HStack(spacing: 10) {
-            Label(engine.paused ? "Pausiert" : (engine.running ? "Aktiv" : "Bereit"),
-                  systemImage: engine.paused ? "pause.circle" : "circle.fill")
-                .font(.callout)
-                .foregroundStyle(engine.running && !engine.paused ? Color.mint : Color.secondary)
-
-            Spacer()
-
-            toggle("Diagnose", $showLog)
-            toggle("Selbst", $showSelf)
-            toggle("Chat", $showChat)
-
-            Button(engine.running ? "Stopp" : "Start") {
-                if engine.running { engine.stop() } else { engine.start() }
-            }
-            .keyboardShortcut(.return, modifiers: [])
-            .buttonStyle(.borderedProminent)
-
-            Button(engine.paused ? "Weiter" : "Pause") { engine.togglePause() }
-                .disabled(!engine.running)
-
-            Button("Neu beginnen") { confirmNew = true }
-
-            if engine.models.count > 1 {
-                Picker("Modell", selection: $engine.modelId) {
-                    ForEach(engine.models) { m in Text(m.label).tag(m.id) }
-                }
-                .frame(width: 170)
-                .disabled(engine.running)
-            }
-
-            VStack(alignment: .trailing, spacing: 0) {
-                Text(engine.status)
-                    .font(.caption)
-                    .lineLimit(1)
-                    .frame(maxWidth: 250, alignment: .trailing)
-                Text(String(format: "%.0f fps · %.1f s/Entscheidung", engine.fps, engine.lastLatency))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Text("WASD laufen · Maus umschauen · Esc Maus frei")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(.ultraThinMaterial)
-    }
-
-    private func toggle(_ title: String, _ flag: Binding<Bool>) -> some View {
-        Button(title) { flag.wrappedValue.toggle() }
-            .buttonStyle(.bordered)
-            .tint(flag.wrappedValue ? .accentColor : nil)
     }
 }

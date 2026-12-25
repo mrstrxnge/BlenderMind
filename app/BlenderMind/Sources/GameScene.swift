@@ -338,13 +338,6 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
         pressedKeys.removeAll()
     }
 
-    @objc private func appDidBecomeActive() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-            guard let self, let w = self.view?.window, w.isKeyWindow, !self.isTyping else { return }
-            self.enterLookMode()
-        }
-    }
-
     @objc private func appWillResignActive() { exitLookMode() }
 
     private func startMovement() {
@@ -388,8 +381,6 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
                 return nil
             }
         }
-        NotificationCenter.default.addObserver(self, selector: #selector(appDidBecomeActive),
-                                               name: NSApplication.didBecomeActiveNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(appWillResignActive),
                                                name: NSApplication.willResignActiveNotification, object: nil)
     }
