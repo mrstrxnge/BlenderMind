@@ -1,0 +1,121 @@
+# BlenderMind Foundation — eigenständiges Grundprogramm
+
+**Ziel:** ein einziges kontrolliertes Wesen. Native macOS-UI, echte Blender-Kamera und lokales multimodales LLM kommunizieren über klar abgegrenzte Schnittstellen. Erst diesen Kern abnehmen, dann A–Z schrittweise anschließen. Kein zweiter KI-Bewohner, keine Träume und keine zweite Physik.
+
+Die bisherige BlenderMind-App und agent/live.py bleiben erhalten. Foundation ist ein separater Entwicklungsmodus, **nicht** der bereits vollständige Lebensmodus. Nicht beide Modi gleichzeitig gegen dieselben Daten starten. Foundation benutzt absichtlich keinen bestehenden Mind-Ordner.
+
+## 1. Start auf dem Mac
+
+Voraussetzungen: macOS 14+, Swift/Xcode-Command-Line-Tools, Blender, Python 3 (für Testserver und Launcher). Im Repository-Stamm:
+
+```bash
+bash tools/run_foundation_mac.sh --fixture --mock
+```
+
+Dieser Befehl erzeugt eine **neue kleine Original-Testwelt** im temporären Ordner, startet einen ausdrücklich geskripteten HTTP-Testserver ohne LLM-Gewichte und öffnet die native SwiftUI-App. Er überschreibt keine Karte. Die App startet Blender erst über **Starten**. Dann:
+
+1. Status Blender: paused; LLM: ready; ein POV-Bild wird angezeigt.
+2. **Einzelschritt:** Das Wesen läuft im Testmodus 0,30 m nach vorne, sofern der Weg frei ist. Tick und POV wechseln.
+3. **Senden:** Eine Nachricht erhält die eindeutige Testantwort. Der Testserver erzeugt dabei keine echte KI-Antwort.
+4. **Automatik**, anschließend **Pause:** Nach bestätigter Pause wird keine ausstehende Modellantwort mehr ausgeführt.
+5. **Stop:** Der Blender-Prozess endet. Logs bleiben im Sitzungsordner. Beim Beenden des Launchers endet ausschließlich der von ihm gestartete Testserver.
+
+Mit bereits laufendem lokalem, multimodalem llama-server:
+
+```bash
+BM_FOUNDATION_SERVER=http://127.0.0.1:8080 \
+BM_FOUNDATION_WORLD="/Pfad/zum/Kartenpaket" \
+bash tools/run_foundation_mac.sh
+```
+
+Oder den passenden lokalen llama-server vom Launcher starten lassen:
+
+```bash
+BM_FOUNDATION_MODEL="/Pfad/modell.gguf" \
+BM_FOUNDATION_MMPROJ="/Pfad/mmproj.gguf" \
+BM_FOUNDATION_WORLD="/Pfad/zum/Kartenpaket" \
+bash tools/run_foundation_mac.sh --llama
+```
+
+Optional BM_FOUNDATION_LLAMA und BM_FOUNDATION_BLENDER auf die jeweiligen ausführbaren Dateien setzen. Standard: /opt/homebrew/bin/llama-server und /Applications/Blender.app/Contents/MacOS/Blender. Beide Dateien des gewählten Modells müssen vorhanden und zusammen kompatibel sein. Der Launcher lädt keine Modelle herunter. Der eigene Server wird nur bei --mock oder --llama gestartet; ein externer Server wird niemals beendet.
+
+Für eine isolierte echte Modellprobe --fixture ergänzen. Das Kartenpaket muss world.blend, city.json und eine gültige Spawn-Pose besitzen. char_camera muss ein Kameraobjekt unter char_root sein. Die native UI rendert nur das POV; die ältere SceneKit-First-Person-Ansicht wird noch nicht eingebunden. Die Foundation-App ist ein SwiftPM-Entwicklungsprogramm, noch kein signiertes App-Bundle oder DMG.
+
+## 2. Wer darf was?
+
+```text
+SwiftUI Host (App/Foundation)
+   | commands/<seq>.json + host.json
+   v
+Controller (agent/foundation.py, ein Thread, ein Besitzer)
+   |                   |
+   |                   +-- lokaler HTTP-Adapter (ein Worker)
+   |                         POV + letztes Ergebnis + Chat ->
+   |                         <- validierter Aktionsvorschlag
+   |
+   +-- BlenderScene: bestehende Kamera + act/worlddata-Kollision
+   |
+   +-- state.json, frames/*.png, acks/*.json, events.jsonl
+   v
+SwiftUI zeigt Ist-Zustand, POV und letzte Antwort
+```
+
+BlenderScene führt die bestehenden Aktionsfunktionen aus; nur der Controller ruft diese Schnittstelle auf. Das Modell hat keinen Zugriff auf bpy, Weltdateien oder UI-Steuerung. Der Host hat keinen direkten Schreibzugriff auf Pose/Welt. Nur der Controller verändert Pose und Tick. Der Modell-Worker ist asynchron; Blender-API wird ausschließlich im Blender-Hauptthread benutzt.
+
+## 3. Protokoll v1 (Dateien, keine zusätzlichen Abhängigkeiten)
+
+Ein **neuer UUID-Sitzungsordner** für jeden Start. runtime.lock ist absichtlich dauerhaft: niemals denselben Ordner erneut mit einem lebenden Controller benutzen. Die Host-UI schreibt atomar, der Controller schreibt atomare Snapshots. Die Originalszene wird nicht gespeichert oder verändert.
+
+| Datei | Writer | Inhalt |
+|---|---|---|
+| host.json | Host | version=1, session, heartbeat (Unix-Sekunden). Alle ca. 2 s erneuern. |
+| commands/000000000001.json | Host | version=1, session, sequence=1, kind, text. Fortlaufende Nummern, keine Lücken. |
+| acks/000000000001.json | Controller | version, session, sequence, accepted, reason. Bestätigt **Annahme**, nicht Ausführung. |
+| state.json | Controller | version, session, revision, last_sequence, phase, auto, tick, world, pose, frame, frame_tick, model, last_result, last_reply, error, active_request, heartbeat. |
+| frames/frame_000000.png | Blender-Hauptthread | Fertiges Kamerabild zum Tick im Namen; erst nach Renderende im Snapshot referenziert. |
+| events.jsonl | Controller | Unveränderliche, fortlaufend nummerierte Ereignisse. Aktionsergebnis enthält request_id, sequence, input_frame, before, after, proposal, result. |
+
+pose=[x,y,yaw] in Metern und Grad (0 = +Y). Tick zählt **ausgeführte** physische Aktionen, nicht Renderbilder oder Modellaufrufe. Der Snapshot ist eine Ansicht, keine zusätzliche Wahrheit. frame_tick kann vorübergehend kleiner als tick sein: nie das alte Bild mit der aktuellen Pose verwechseln.
+
+Befehle: run (Automatik an), pause (Automatik aus, ausstehende Vorschläge ungültig), step (ein Vorschlag im pausierten Zustand), chat (Menschentext, ersetzt alte Vorschläge), stop (höchste Priorität, beendet Sitzung). Maximal 500 Zeichen Chat. UI bestätigt Annahme separat von Ausführung. Keine Aktionsdateien aus dem LLM direkt ausführen.
+
+Modell: /health und /v1/chat/completions am ausgewählten lokalen HTTP-Endpunkt. Bild als PNG-Data-URL; kein Proxy und keine Redirects. Keine Cloud-Verbindung. JSON-Schema:
+
+```json
+{"action":"walk","direction_deg":0,"duration_s":0.5,"reply":""}
+```
+
+action = walk/turn/wait; direction_deg [-180,180]; duration_s [0.25,3]; reply ist Text. Chat verlangt eine nichtleere Antwort. Keine Koordinaten, kein Code, kein Plan. Ungültige Antwort oder Timeout: **keine Aktion**, Automatik aus, Fehler sichtbar; nächster Einzelschritt kann erneut versuchen. Nach Pause/Chat/Stop wird eine alte Antwort per Generation verworfen. Ein HTTP-Aufruf kann noch auslaufen; kein zweiter läuft gleichzeitig.
+
+## 4. Grenzen und Fehlerverhalten
+
+- Der Controller startet pausiert. In Automatik ist die Bewegung eine atomare Simulationsaktion; noch kein interpoliertes Playback. Die Aktionsdauer wird als Mindestabstand für automatische Modellentscheidungen genutzt, nicht als vollständiger Echtzeitvertrag. Erst in dieser Basis nutzt die Automatik einen Modellaufruf pro Aktion. Der spätere deterministische Autopilot muss diese Auswahl ersetzen, damit normale Wegpunkte keine LLM-Aufrufe erfordern.
+- Blender rendert synchron im Hauptthread. Befehle während eines Renders werden danach, vor einer weiteren Modellentscheidung, verarbeitet. Native UI fordert Stop an und terminiert Blender nach 10 s ohne Exit, danach SIGKILL ab 13 s. Laufende HTTP-Anfragen halten den Stop nicht auf; Blend-Dateien werden nicht gespeichert.
+- Native Host-Lease: mehr als 20 s ohne gültigen Herzschlag → Controller stoppt an der nächsten sicheren Grenze. Nach einem langen Mac-Ruhezustand kann der Controller bewusst stoppen. Ein blockierter Blender-Render kann nicht in Python unterbrochen werden.
+- Es gibt keine automatische Wiederaufnahme aus einer alten Sitzung. Vorhandene Pose/Events sind diagnostische Daten. Persistente Identität und Replay-Wiederanlauf kommen erst nach der Basisabnahme.
+- Die alte App, das SQLite-Mind, A–Z-Module und Kartenexporter bleiben unberührt. Keine Gegenstelle außer dem menschlichen Chat.
+
+## 5. Abnahme und nächster Schritt
+
+```bash
+python3 -m unittest tests.test_foundation -v
+python3 -m unittest tests.test_foundation_blender -v
+```
+
+Erster Test: Protokoll, Sitzungstrennung, Modell-HTTP, falsche Antworten, Pause/Chat/Stop, Lease. Zweiter Test: eigene Blender-Testkarte wirklich erzeugen, echte PNGs rendern, diese per HTTP an den Testserver schicken, physische Aktion prüfen, Chat, sauberes Ende. Testserver ist **kein echtes LLM**. Stand dieser Implementierung: 144 reine Python-Regressionstests bestanden (davon 8 Foundation-Tests), zusätzlicher echter Blender-4.3.2-Test bestanden, inklusive Stop während eines dritten verzögerten HTTP-Aufrufs ohne weitere Aktion (46,987 s Gesamtlaufzeit). Shell-Syntax geprüft. Für den Mac fehlt hier ein Swift-Toolchain-/AppKit-Build; die erste echte Abnahme muss dort erfolgen. Reales Modell, aktuelle Originalkarte, Original-Rig und DMG sind noch nicht abgenommen.
+
+**Nächste KI:**
+1. Auf dem Mac --fixture --mock starten. Swift-Buildfehler zuerst lösen; UI- und Stop-Abnahme protokollieren.
+2. --fixture --llama mit den vorhandenen multimodalen GGUF-Dateien. Prüfen, ob das Modell das Bild wirklich interpretiert und Chat antwortet. Keine Behauptung ohne Beleg.
+3. Originalkarte separat öffnen und testen; kein automatisches Umstellen des bestehenden Lebensmodus.
+4. Erst danach agent/journal.py über einen Adapter anschließen: jedes bestätigte action_result wird genau einmal als Erlebnis gespeichert. One writer; kein paralleles legacy live.py.
+5. Perception, Needs, Motivation, episodic, Autopilot und Playback aus der bestehenden Vision einzeln hinter Ports anschließen. Jede Erweiterung mit Regressionstest. UI bleibt Beobachter. Y bleibt ausgeschlossen.
+
+### Konkrete Anschlussregeln (nicht implementiert)
+
+- Journal-Adapter erhält nur action_result mit zugehöriger request_id und input_frame, die gültige Vorher-/Nachher-Pose und bestätigtes result. idempotenter Schlüssel: (session, event_id). Vorher die Zeiteinheiten und Welt-ID festlegen. Ein Modellvorschlag, discarded oder eine Vorschau ist kein Erlebnis.
+- Controller liest später bedarfsweise ein persistentes, versioniertes Resident-Snapshot. Bestehende Nutzerdaten niemals still migrieren; erst separate Kopie/Tests.
+- Perception läuft nach bestätigter Aktion am tatsächlichen Ort. Subjektives Wissen darf nicht aus der kompletten Karte kommen.
+- Motivation liefert mögliche Ziele. Der bestehende Pfadcontroller prüft sie. Kein LLM-Wegpunktloop. Chat und Stop bleiben über der freien Autonomie.
+- Playback bekommt nur bereits geprüfte Wege und zeigt diese an. Soll physische Unterbrechung möglich sein, muss der Controller vom atomaren Aktionsmodell auf bestätigte Teilschritte umgestellt werden. Nicht den bereits veröffentlichten Endpunkt rückwirkend umdeuten.
+- SceneKit und Blender-Live-Ansicht konsumieren später die gleiche getypte Pose; kein zweites Simulationsmodell in Swift.

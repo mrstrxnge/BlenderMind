@@ -1,5 +1,19 @@
 # Handoff — BlenderMind (Stand 25.12.2026)
 
+
+## Neuer Entwicklungszweig: Foundation | 25.12.2026
+
+**Erst die Grundlage abnehmen, dann A–Z.** Lies [FOUNDATION.md](FOUNDATION.md), danach VISION_I_Z.md. Es gibt jetzt ein getrennt startbares Grundprogramm:
+- `agent/foundation.py`: genau ein Controller. Nur er verändert CharState; vorhandenes act/worlddata/scene übernehmen Physik und POV.
+- `agent/foundation_protocol.py`: isolierte Sitzungen, versionierte atomare Befehle, ACKs, Snapshots, Ereignisse; keine Zugriffe auf alten Mind-Ordner.
+- `agent/foundation_model.py`: ein lokales Vision-LLM mit validiertem Vorschlag; kein Modellcode in Blender. Veraltete Antworten nach Pause, Chat oder Stop werden verworfen.
+- `app/Foundation`: separate native SwiftUI-Entwicklungs-App per SwiftPM. Start/Stop, POV, Chat, Schritt, Automatik und Status. Host-Herzschlag; Prozessabschaltung bei Stop.
+- `tools/run_foundation_mac.sh --fixture --mock`: kleinster reproduzierbarer Mac-Start ohne Modellgewichte. `--llama` nutzt vorhandene GGUF und mmproj; externer lokaler Server ebenfalls möglich.
+- Die alte App und agent/live.py bleiben verfügbar; Foundation ist **kein Austausch des bisherigen Lebensmodus**. Nicht beide Modi gegen dieselben Daten laufen lassen.
+- 144 Python-Regressionstests bestanden (136 bestehende + 8 neue Foundation-Tests). Ein zusätzlicher echter Blender-4.3.2-Integrationstest mit lokalem HTTP-Testserver bestanden: echtes PNG, physische Bewegung 0,30 m, Chat, Stop während drittem verzögertem HTTP-Aufruf ohne weitere Bewegung. Gesamtzeit ca. 47 s. Kein echtes LLM, kein Swift/macOS-Compiler in dieser Umgebung. Nicht behaupten, die neue App sei bereits auf macOS abgenommen.
+- Erweiterung: Erst Mac und echtes Modell, dann Journal-Port, danach Wahrnehmung/Bedürfnisse/Motivation/Playback. Kein neues paralleles Gehirn. Details und Grenzen in FOUNDATION.md.
+
+
 ## Aktueller Code: Kernvision, erste Bereinigung | 25.12.2026
 
 **Für die nächste KI:**

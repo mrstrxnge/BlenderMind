@@ -1,0 +1,321 @@
+"""BlenderMind Foundation: one controller, one local model, one UI session.
+
+Launch inside Blender (headless). The transport and controller can also be
+tested with a fake scene without importing bpy. No legacy mind files are touched.
+"""
+import argparse
+import math
+import os
+from pathlib import Path
+import queue
+import sys
+import threading
+import time
+import traceback
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from agent.foundation_model import LocalModel, validate_proposal
+from agent.foundation_protocol import Mailbox, read_json
+
+
+class Controller:
+    """All scene, action, IPC and state changes belong to this thread."""
+
+    def __init__(self, mailbox, scene, model, *, cadence=.5, require_host=False):
+        self.ipc, self.scene, self.model = mailbox, scene, model
+        self.cadence = max(.25, cadence)
+        self.tick = 0
+        self.generation = 0
+        self.auto = False
+        self.pending = None
+        self.job = None
+        self.results = queue.Queue()
+        self.frame = None
+        self.frame_tick = None
+        self.phase = "starting"
+        self.model_status = "unchecked"
+        self.last_result = None
+        self.last_reply = ""
+        self.last_error = ""
+        self.last_write = 0
+        self.next_due = 0
+        self.stopping = False
+        self.request_id = 0
+        self.require_host = require_host
+
+    def publish(self):
+        self.ipc.snapshot(
+            phase=self.phase, auto=self.auto, tick=self.tick,
+            world=self.scene.name, pose=list(self.scene.pose()),
+            frame=self.frame, frame_tick=self.frame_tick, model=self.model_status,
+            last_result=self.last_result, last_reply=self.last_reply,
+            error=self.last_error, active_request=self.job["id"] if self.job else None,
+            heartbeat=time.time())
+        self.last_write = time.monotonic()
+
+    def invalidate(self, reason):
+        self.generation += 1
+        if self.pending:
+            self.ipc.event("command_cancelled", sequence=self.pending[0], reason=reason)
+        self.pending = None
+
+    def commands(self):
+        if self.require_host:
+            try:
+                host = read_json(self.ipc.root / "host.json")
+                age = time.time() - float(host["heartbeat"])
+                alive = host["version"] == 1 and host["session"] == self.ipc.session and -5 <= age <= 20
+            except (OSError, KeyError, TypeError, ValueError):
+                alive = False
+            if not alive:
+                self.invalidate("host disconnected")
+                self.stopping = True
+                self.auto = False
+                self.ipc.event("host_disconnected")
+                return
+        rows = self.ipc.poll()
+        stop = next((row for row in rows if row["kind"] == "stop"), None)
+        if stop:
+            self.invalidate("stop")
+            self.auto = False
+            self.stopping = True
+            for row in rows:
+                accepted = row is stop
+                self.ipc.ack(row["sequence"], accepted, "" if accepted else "superseded by stop")
+            self.ipc.event("stop_requested", sequence=stop["sequence"])
+            return
+        for row in rows:
+            kind, seq = row["kind"], row["sequence"]
+            accepted, reason = True, ""
+            if kind == "pause":
+                self.auto = False
+                self.invalidate("pause")
+                self.phase = "paused"
+            elif kind == "run":
+                self.auto = True
+                self.last_error = ""
+            elif kind == "step":
+                if self.auto or self.pending or (self.job and self.job["kind"] != "health"):
+                    accepted, reason = False, "Pause automatic mode and wait for the active request"
+                else:
+                    self.pending = (seq, "")
+                    self.last_error = ""
+            elif kind == "chat":
+                # A new human message supersedes a prior in-flight model proposal.
+                self.invalidate("new chat")
+                self.pending = (seq, row["text"])
+                self.last_error = ""
+            self.ipc.ack(seq, accepted, reason)
+            self.ipc.event("command", sequence=seq, command=kind, accepted=accepted,
+                           text=row.get("text", ""), reason=reason)
+        if rows:
+            self.publish()
+
+    def render(self):
+        self.phase = "rendering"
+        self.publish()
+        relative = f"frames/frame_{self.tick:06d}.png"
+        self.scene.render(self.ipc.root / relative)
+        self.frame, self.frame_tick = relative, self.tick
+        self.ipc.event("frame", tick=self.tick, frame=relative, pose=list(self.scene.pose()))
+        self.phase = "ready"
+        self.publish()
+
+    def launch(self, kind, sequence=None, chat=""):
+        self.request_id += 1
+        job = dict(id=self.request_id, generation=self.generation, kind=kind,
+                   sequence=sequence, chat=chat, frame=self.frame, tick=self.tick)
+        self.job = job
+        frame = self.ipc.root / self.frame if self.frame else None
+        last_result = self.last_result
+        self.model_status = "checking" if kind == "health" else "thinking"
+        self.phase = "checking_model" if kind == "health" else "thinking"
+        self.ipc.event("request", request_id=job["id"], request_type=kind,
+                       sequence=sequence, tick=self.tick, frame=self.frame)
+        self.publish()
+
+        def work():
+            # Never access Blender, the controller or any files except this immutable frame.
+            try:
+                result = self.model.health() if kind == "health" else self.model.decide(frame, last_result, chat)
+                self.results.put((job, result, None))
+            except Exception as e:
+                self.results.put((job, None, f"{type(e).__name__}: {e}"[:300]))
+
+        threading.Thread(target=work, daemon=True, name="foundation-model").start()
+
+    def collect(self):
+        try:
+            job, result, error = self.results.get_nowait()
+        except queue.Empty:
+            return
+        self.job = None
+        self.model_status = "error" if error else "ready"
+        if job["generation"] != self.generation:
+            self.ipc.event("discarded", request_id=job["id"], reason="generation changed")
+            self.phase = "ready" if self.auto or self.pending else "paused"
+            self.publish()
+            return
+        if not error and job["kind"] == "action":
+            try:
+                result = validate_proposal(result, chat=bool(job["chat"]))
+            except (TypeError, ValueError) as e:
+                error = str(e)
+        if error:
+            self.auto = False
+            self.phase = "error"
+            self.model_status = "error"
+            self.last_error = error
+            self.ipc.event("model_error", request_id=job["id"], error=error)
+        elif job["kind"] == "health":
+            self.phase = "ready"
+            self.ipc.event("model_ready", request_id=job["id"])
+        else:
+            before = list(self.scene.pose())
+            actual = self.scene.apply(result)
+            self.tick += 1
+            self.last_result = actual
+            if result["reply"]:
+                self.last_reply = result["reply"]
+            self.last_error = ""
+            self.ipc.event("action_result", request_id=job["id"], sequence=job["sequence"],
+                           tick=self.tick, input_frame=job["frame"], before=before,
+                           after=list(self.scene.pose()), proposal=result, result=actual)
+            self.next_due = time.monotonic() + max(self.cadence, result["duration_s"])
+            self.phase = "ready" if self.auto else "paused"
+        self.publish()
+
+    def run(self):
+        self.publish()
+        health_started = False
+        while not self.stopping:
+            self.commands()
+            if self.stopping:
+                break
+            self.collect()
+            if self.frame_tick != self.tick:
+                self.render()
+                # Model dispatch never happens until commands received during render are read.
+                self.commands()
+                if self.stopping:
+                    break
+            if self.job is None:
+                if self.pending:
+                    seq, chat = self.pending
+                    self.pending = None
+                    health_started = True
+                    self.launch("action", seq, chat)
+                elif not health_started:
+                    health_started = True
+                    self.launch("health")
+                elif self.auto and time.monotonic() >= self.next_due:
+                    self.launch("action")
+                elif self.phase == "ready" and not self.auto:
+                    self.phase = "paused"
+                    self.publish()
+            if time.monotonic() - self.last_write >= 1:
+                self.publish()
+            time.sleep(.025)
+        if self.job:
+            self.ipc.event("discarded", request_id=self.job["id"], reason="stop")
+        self.phase = "stopped"
+        self.auto = False
+        self.job = None
+        self.ipc.event("stopped", tick=self.tick)
+        self.publish()
+
+
+class BlenderScene:
+    """Minimal adapter to the real world, camera and collision controller."""
+
+    def __init__(self, resolution):
+        import bpy
+        from agent import act, scene, worlddata, observe, geometry
+        self.act, self.scene, self.observe = act, scene, observe
+        self.world = worlddata.World()
+        self.name = worlddata.NAME
+        self.state = act.CharState()
+        self.resolution = resolution
+        world_path = Path(os.environ["BM_WORLD_DIR"]) / "world.blend"
+        if Path(bpy.data.filepath).resolve() != world_path.resolve():
+            raise ValueError("Opened Blender scene and selected physics map do not match")
+        root = bpy.data.objects.get("char_root")
+        camera = bpy.data.objects.get("char_camera")
+        ancestor = camera.parent if camera is not None else None
+        while ancestor is not None and ancestor != root:
+            ancestor = ancestor.parent
+        if root is None or camera is None or camera.type != "CAMERA" or ancestor != root:
+            raise ValueError("world.blend requires char_camera attached to char_root")
+        x, y, yaw = self.pose()
+        if (not all(math.isfinite(v) for v in (x,y,yaw))
+                or not worlddata.in_bounds(x,y,.35)
+                or geometry.circle_blocked(x,y,worlddata.CHAR_RADIUS,worlddata.all_colliders())):
+            raise ValueError("Map spawn is invalid or blocked")
+        scene.set_observer()  # No second autonomous resident.
+        scene.use_char_camera()
+        scene.setup_world_objects(self.state, self.world)
+
+    def pose(self):
+        return self.state.x, self.state.y, self.state.yaw
+
+    def render(self, path):
+        self.scene.setup_world_objects(self.state, self.world)
+        self.observe.render_pov(str(path), resolution=self.resolution, samples=4)
+
+    def apply(self, proposal):
+        action = {"aktion": {"walk": "gehen", "turn": "drehen", "wait": "warten"}[proposal["action"]],
+                  "richtung_grad": proposal["direction_deg"], "dauer_s": proposal["duration_s"]}
+        # Legacy turning interprets zero degrees as a U-turn; Foundation defines it as no-op.
+        if proposal["action"] == "turn" and proposal["direction_deg"] == 0:
+            action["aktion"] = "warten"
+        result = self.act.apply_action(self.state, self.world, action)
+        self.scene.setup_world_objects(self.state, self.world)
+        return result
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--session", required=True)
+    p.add_argument("--run-dir", required=True)
+    p.add_argument("--world-dir", required=True)
+    p.add_argument("--server", default="http://127.0.0.1:8080")
+    p.add_argument("--require-host", action="store_true", help="Stop if the native UI heartbeat disappears")
+    p.add_argument("--timeout", type=float, default=15)
+    p.add_argument("--resolution", nargs=2, type=int, default=(448, 336))
+    args = p.parse_args(argv)
+    ipc = Mailbox(args.run_dir, args.session)
+    os.environ["BM_WORLD_DIR"] = str(Path(args.world_dir).resolve())
+    controller = None
+    try:
+        if not 0 < args.timeout <= 60 or any(not 64 <= n <= 1024 for n in args.resolution):
+            raise ValueError("Invalid timeout or resolution")
+        ipc.snapshot(phase="starting", auto=False, tick=0, world="", pose=[0, 0, 0],
+                     frame=None, frame_tick=None, model="unchecked", last_result=None,
+                     last_reply="", error="", active_request=None, heartbeat=time.time())
+        model = LocalModel(args.server, timeout=args.timeout)
+        scene = BlenderScene(tuple(args.resolution))
+        controller = Controller(ipc, scene, model, require_host=args.require_host)
+        controller.run()
+    except Exception as e:
+        ipc.event("fatal", error=f"{type(e).__name__}: {e}"[:500])
+        if controller is not None:
+            controller.phase = "failed"
+            controller.auto = False
+            controller.last_error = str(e)[:500]
+            controller.job = None
+            controller.publish()
+        else:
+            ipc.snapshot(phase="failed", auto=False, tick=0, world="", pose=[0, 0, 0],
+                         frame=None, frame_tick=None, model="unknown", last_result=None,
+                         last_reply="", error=str(e)[:500], active_request=None, heartbeat=time.time())
+        traceback.print_exc()
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    arguments = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
+    sys.exit(main(arguments))

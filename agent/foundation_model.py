@@ -1,0 +1,89 @@
+"""A minimal local vision-model adapter; model proposals never execute directly."""
+import base64
+import ipaddress
+import json
+import math
+from pathlib import Path
+import urllib.parse
+import urllib.request
+
+SCHEMA = {
+    "type": "object",
+    "properties": {
+        "action": {"type": "string", "enum": ["walk", "turn", "wait"]},
+        "direction_deg": {"type": "number", "minimum": -180, "maximum": 180},
+        "duration_s": {"type": "number", "minimum": 0.25, "maximum": 3},
+        "reply": {"type": "string", "maxLength": 500},
+    },
+    "required": ["action", "direction_deg", "duration_s", "reply"],
+    "additionalProperties": False,
+}
+
+
+def validate_proposal(value, *, chat=False):
+    if not isinstance(value, dict) or set(value) != set(SCHEMA["required"]):
+        raise ValueError("Model did not return the required fields")
+    if value["action"] not in ("walk", "turn", "wait"):
+        raise ValueError("Unknown action")
+    for key, low, high in (("direction_deg", -180, 180), ("duration_s", .25, 3)):
+        v = value[key]
+        if type(v) not in (int, float) or not math.isfinite(v) or not low <= v <= high:
+            raise ValueError("Invalid model number: " + key)
+    if not isinstance(value["reply"], str) or len(value["reply"]) > 500:
+        raise ValueError("Invalid reply")
+    if chat and not value["reply"].strip():
+        raise ValueError("A chat response must contain text")
+    return value
+
+
+class LocalModel:
+    def __init__(self, base_url, timeout=15):
+        url = urllib.parse.urlsplit(base_url)
+        try:
+            local = url.hostname == "localhost" or ipaddress.ip_address(url.hostname).is_loopback
+        except ValueError:
+            local = False
+        if (url.scheme != "http" or not local or url.username or url.password
+                or url.path not in ("", "/") or url.query or url.fragment):
+            raise ValueError("Only a local HTTP model endpoint is supported")
+        self.base = base_url.rstrip("/")
+        self.timeout = timeout
+        # No proxy or redirects: POV/chat must stay on the selected local endpoint.
+        self.opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}), _NoRedirect())
+
+    def health(self):
+        with self.opener.open(self.base + "/health", timeout=self.timeout) as response:
+            if response.status != 200:
+                raise RuntimeError("Model health check failed")
+
+    def decide(self, frame, last_result, chat):
+        image = base64.b64encode(Path(frame).read_bytes()).decode("ascii")
+        system = ("Du bist ein einzelner Bewohner einer 3D-Welt. Verwende nur dieses Kamerabild "
+                  "und das letzte bestätigte Aktionsergebnis. Erfinde keine Weltfakten. "
+                  "walk: relative Richtung in Grad, turn: rechts positiv, wait: stehen. "
+                  "Aktionen sind Vorschläge. Der Controller entscheidet über Kollisionen. "
+                  "Antworte auf menschlichen Chat direkt auf Deutsch. Ohne Chat darf reply leer sein.")
+        text = json.dumps({"last_result": last_result, "human_message": chat}, ensure_ascii=False)
+        payload = {"messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": [
+                {"type": "text", "text": text},
+                {"type": "image_url", "image_url": {"url": "data:image/png;base64," + image}},
+            ]}], "temperature": .2, "max_tokens": 220,
+            "response_format": {"type": "json_schema",
+                                "json_schema": {"name": "foundation_action", "schema": SCHEMA, "strict": True}}}
+        req = urllib.request.Request(self.base + "/v1/chat/completions",
+                                     data=json.dumps(payload).encode(),
+                                     headers={"Content-Type": "application/json"})
+        with self.opener.open(req, timeout=self.timeout) as response:
+            raw = response.read(1024 * 1024 + 1)
+        if len(raw) > 1024 * 1024:
+            raise ValueError("Model response too large")
+        content = json.loads(raw)["choices"][0]["message"]["content"]
+        return validate_proposal(json.loads(content), chat=bool(chat))
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise RuntimeError("Model redirects are disabled")

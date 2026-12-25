@@ -1,5 +1,7 @@
 # BlenderMind
 
+**Neuer Entwicklungsmodus:** [Foundation](docs/FOUNDATION.md) verbindet eine kleine native macOS-App mit Blender und einem lokalen Vision-LLM. Start zum Testen: `bash tools/run_foundation_mac.sh --fixture --mock`. Der umfangreichere bestehende Lebensmodus unten bleibt verfügbar.
+
 Ein kleines Sprachmodell (**Qwen3.5 4B**, multimodal, lokal über llama.cpp) **lebt** als 1,75-m-Figur in einer 3D-Welt und entscheidet selbst: es sieht nur sein eigenes Kamerabild (POV), läuft mit relativen Zügen (`gehen`, `drehen`, `warten`), hat Bedürfnisse (Müdigkeit, Neugier, Gesellschaft, Ruhe), ein Langzeitgedächtnis mit Context-Handoffs und redet per Chat mit dir. **Nichts ist hartcodiert** — keine Objektlisten, keine Ziele, keine Hobbys, keine Bälle. Du bist der **Beobachter**: eine zweite Figur in First Person (WASD + Maus).
 
 Ausgeliefert als **macOS-App + DMG** (SwiftUI + SceneKit; Blender 5.3 + llama-server laufen als Kindprozesse und werden beim Beenden sauber mitgestoppt).
