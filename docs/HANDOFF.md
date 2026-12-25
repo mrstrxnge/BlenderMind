@@ -51,6 +51,11 @@ Lies zuerst docs/FOUNDATION.md. Im Foundation-Fenster eine .blend auswählen, st
 - Tests: 182 pure OK (31 neu `tests/test_phase1.py`), `test_live_blender` 10 OK (neu: Telemetrie end-to-end), `test_blender` 6 OK. Bericht + Baseline: `docs/COGNITIVE_HOMEOSTASIS_PHASE1.md`, `…_BASELINE.json`. Baseline Altprofil: 59 % Einträge mit Near-Duplicate, 95 Selbstaussagen → 12 opening/29 echo/49 theme; Runs median prompt 2 391–2 690 T, state 2 846–3 905 Z.
 - Phase 2 erst nach Freigabe (Dedupe write-time, `n`-Inversion, Chat nicht doppelt speichern, Gate-History persistieren, Alt-/Frischprofil-Experimente).
 
+## 25.12.2026 — Cognitive Homeostasis Phase 2A + 2B
+
+- **2A Inferenzdiagnostik:** `agent/brain.py` klassifiziert Fehler (`output_truncated|invalid_json|schema_violation|empty_response|reasoning_overflow|context_overflow|transport_error|timeout|unknown`), `BrainError.diag` + `llm_diag` je Antwort (finish_reason, max_tokens, usage, content head/tail, reasoning chars). Befund Run 1798203550: 11× invalid_json (`{"denken": "…` abgeschnitten) + 1× HTTP 503, dazu 2× Reflexion abgeschnitten im selben Zeitfenster; frische Server-Repro mit identischen Eingaben fehlerfrei → lange laufende llama-server-Instanz degradiert; Details `docs/COGNITIVE_HOMEOSTASIS_PHASE2A.md`. Fix: `output_truncated`-Retry mit mehr Budget; defekte Antwort → nur warten, keine Erinnerung. `llm_fehler_art`/`llm_diag` in Log, `llm_fehler_by_class` in Summary.
+- **2B Kalibrierung:** Stopwörter erweitert; Entitäts-Guard nur Hauptbezug/disjunkt (Entities-Konflikte 316→11), neuer `intensity_or_change`-Guard (Entwicklung ≠ Duplikat); `theme_focus` (kein Loop) vs `theme_fixation` (nur mit Echo/Opening); Cluster-Metrik in `duplicate_analysis` (48 Einträge in 11 Gruppen sicher zusammenführbar im Altprofil, 37 Reduktionspotenzial, 89 Claim-Cluster); Tool `tools/calibrate_similarity.py`, Bericht `docs/COGNITIVE_HOMEOSTASIS_PHASE2B_KALIBRIERUNG.md`.
+
 ## Aktueller Code: Kernvision, erste Bereinigung | 25.12.2026
 
 **Für die nächste KI:**

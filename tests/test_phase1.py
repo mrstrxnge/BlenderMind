@@ -72,6 +72,32 @@ class SimilarityTests(unittest.TestCase):
         self.assertFalse(r["same_claim"])
         self.assertIn("entities", r["reasons"])
 
+    def test_compare_claims_entities_calibrated_side_noun_not_blocking(self):
+        """Kalibrierung Phase 2B: gleichlautende Aussage mit anderer Schlussfloskel ist dieselbe Aussage."""
+        a = ("Die Kuh mit ihren weißen Flecken ist charmant und schaut mir direkt in die Kamera. Ich werde sie nicht "
+             "vergessen. Das Haus mit dem roten Dach ist seltsam, als wäre es auf mich gewartet. Die Windmühle ist "
+             "ein Geheimnis und ein Teil dieser Geschichte.")
+        b = ("Die Kuh mit ihren weißen Flecken ist charmant und schaut mir direkt in die Kamera. Ich werde sie nicht "
+             "vergessen. Das Haus mit dem roten Dach ist seltsam, als wäre es auf mich gewartet. Die Windmühle ist "
+             "ein Geheimnis und ein weiteres seltsames Detail.")
+        r = SIM.compare_claims(a, b)
+        self.assertTrue(r["same_claim"], r)
+        # Satzanfangs-Füllwörter sind keine Entitäten
+        self.assertNotIn("auch", SIM.entities("Auch das Haus ist schön."))
+        self.assertIn("haus", SIM.entities("Auch das Haus ist schön."))
+
+    def test_compare_claims_personal_development_is_not_duplicate(self):
+        """Lukas' Beispiele: ähnliche Sätze mit Entwicklung dürfen NICHT als Duplikat gelten."""
+        a = "Ich finde die Windmühle interessant."
+        b = "Ich finde die Windmühle immer interessanter."
+        c = "Ich möchte herausfinden, wie die Windmühle funktioniert."
+        d = "Die Windmühle interessiert mich inzwischen weniger."
+        for x, y in ((a, b), (a, c), (a, d), (b, d), (c, d)):
+            r = SIM.compare_claims(x, y)
+            self.assertFalse(r["same_claim"], (x, y, r))
+        self.assertIn("intensity_or_change", SIM.compare_claims(a, b)["reasons"])
+        self.assertIn("intensity_or_change", SIM.compare_claims(a, d)["reasons"])
+
     def test_compare_claims_uncertain_stays_false(self):
         r = SIM.compare_claims("Die Kuh steht auf der Wiese.", "Der Wind weht über das Feld.")
         self.assertFalse(r["same_claim"])
@@ -239,7 +265,8 @@ class LoopMonitorTests(unittest.TestCase):
         self.assertEqual(r[0]["classification"], "echo_loop")
         self.assertTrue(r[0]["is_loop"])
 
-    def test_theme_fixation(self):
+    def test_theme_focus_is_not_a_loop(self):
+        """Kalibrierung Phase 2B: anhaltendes Interesse an einem Thema ist noch kein Loop."""
         mon = LM.LoopMonitor(policy=self.policy)
         texts = [
             "Am Bach steht die Kuh und ein Geheimnis.",
@@ -248,9 +275,26 @@ class LoopMonitorTests(unittest.TestCase):
         ]
         recs = [mon.on_self_statement(i + 1, t) for i, t in enumerate(texts)]
         r = recs[2][0]
+        self.assertIn("theme_focus", r["types"])
+        self.assertNotIn("theme_fixation", r["types"])
+        self.assertIn("geheimnis", r["theme_tokens"])
+        self.assertEqual(r["classification"], "theme_focus")
+        self.assertFalse(r["is_loop"])
+
+    def test_theme_fixation_with_stylistic_repeat(self):
+        """Themenfixierung = wiederkehrendes Thema UND stilistische Wiederholung (Opening/Echo)."""
+        mon = LM.LoopMonitor(policy=self.policy)
+        texts = [
+            "Die Windmühle ist ein Geheimnis und ich bewundere sie.",
+            "Die Windmühle ist ein Geheimnis und ich bewundere sie sehr.",
+            "Die Windmühle ist ein Geheimnis und ich bewundere sie immer.",
+        ]
+        recs = [mon.on_self_statement(i + 1, t) for i, t in enumerate(texts)]
+        r = recs[2][0]
         self.assertIn("theme_fixation", r["types"])
         self.assertIn("geheimnis", r["theme_tokens"])
-        self.assertEqual(r["classification"], "theme_fixation")
+        self.assertTrue(r["is_loop"])
+        self.assertIn(r["classification"], ("echo_loop", "opening_loop"))
 
     def test_short_or_disabled(self):
         mon = LM.LoopMonitor(policy=self.policy)

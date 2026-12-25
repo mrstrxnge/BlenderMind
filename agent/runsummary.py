@@ -43,21 +43,49 @@ def _stats(vals):
             "mean": round(sum(s) / len(s), 1)}
 
 
+class _DSU:
+    def __init__(self, n):
+        self.p = list(range(n))
+
+    def find(self, x):
+        while self.p[x] != x:
+            self.p[x] = self.p[self.p[x]]
+            x = self.p[x]
+        return x
+
+    def union(self, a, b):
+        ra, rb = self.find(a), self.find(b)
+        if ra != rb:
+            self.p[rb] = ra
+
+
 def duplicate_analysis(entries, *, jaccard_same=0.70, trigram_same=0.80):
-    """Paarweise Bedeutungs-Analyse der Erinnerungen (deterministisch, O(n²))."""
+    """Paarweise Bedeutungs-Analyse der Erinnerungen (deterministisch, O(n²)).
+
+    Liefert getrennt: ähnliche Einträge, sicher zusammenführbare (exakt + same_claim) und Cluster
+    (Zusammenhangskomponenten NUR über sichere Merge-Kanten — keine transitive Ähnlichkeitsverkettung)."""
     rows = [e for e in (entries or []) if isinstance(e, dict) and isinstance(e.get("text"), str)]
+    n = len(rows)
     exact, same_claim, conflict, similar_other = 0, 0, 0, 0
     reasons = {}
     examples = []
-    for i in range(len(rows)):
+    dsu = _DSU(n)
+    flagged = set()
+    for i in range(n):
         for j in range(i):
             a, b = rows[i]["text"], rows[j]["text"]
             if " ".join(a.lower().split()) == " ".join(b.lower().split()):
                 exact += 1
+                dsu.union(i, j)
+                flagged.add(i)
+                flagged.add(j)
                 continue
             rep = SIM.compare_claims(a, b, jaccard_min=jaccard_same, trigram_min=trigram_same)
             if rep["same_claim"]:
                 same_claim += 1
+                dsu.union(i, j)
+                flagged.add(i)
+                flagged.add(j)
                 if len(examples) < 6:
                     examples.append({"kind": "same_claim", "jaccard": rep["jaccard"], "a": a[:80], "b": b[:80]})
             elif rep["similar"] and rep["meaning_conflict"]:
@@ -66,11 +94,20 @@ def duplicate_analysis(entries, *, jaccard_same=0.70, trigram_same=0.80):
                     reasons[r] = reasons.get(r, 0) + 1
             elif rep["similar"]:
                 similar_other += 1
-    total_pairs = len(rows) * (len(rows) - 1) // 2
-    return {"entries": len(rows), "pairs": total_pairs, "exact_duplicate_pairs": exact,
+    groups = {}
+    for k in range(n):
+        groups.setdefault(dsu.find(k), []).append(k)
+    merge_groups = sorted([len(v) for v in groups.values() if len(v) > 1], reverse=True)
+    mergeable_entries = sum(merge_groups)
+    total_pairs = n * (n - 1) // 2
+    return {"entries": n, "pairs": total_pairs, "exact_duplicate_pairs": exact,
             "same_claim_pairs": same_claim, "similar_but_meaning_conflict_pairs": conflict,
             "similar_other_pairs": similar_other, "conflict_reasons": reasons,
             "entries_with_any_near_duplicate": _count_entries_with_dup(rows, jaccard_same, trigram_same),
+            "mergeable_entries": mergeable_entries, "mergeable_groups": len(merge_groups),
+            "mergeable_largest_groups": merge_groups[:5],
+            "potential_reduction_entries": max(0, mergeable_entries - len(merge_groups)),
+            "distinct_claim_clusters": len(groups),
             "examples": examples}
 
 

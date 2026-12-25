@@ -18,6 +18,11 @@ STOPWORDS = {
     "seiner", "ihre", "ihren", "ihrem", "ihrer", "dich", "uns", "euch", "mich", "dies", "jede", "jeder", "jedes",
     "alle", "allen", "allem", "aller", "beim", "zum", "zur", "vom", "im", "am", "an", "in", "zu", "so", "da", "wo", "wer",
     "was", "warum", "wieso", "weshalb", "welche", "welcher", "welches", "dieser", "dieses", "diese", "diesem", "diesen",
+    # Modal-/Hilfsverben & Füllwörter (Kalibrierung Phase 2B: lösten falsche Themen-/Opening-Treffer aus)
+    "werde", "wirst", "werden", "wurde", "wurden", "waere", "waeren", "waren", "habe", "hast", "habt", "hatte",
+    "hatten", "moechte", "moechten", "kann", "kannst", "koennen", "koennte", "koennten", "darf", "darfst",
+    "duerfen", "sollte", "sollten", "musst", "musste", "willst", "wollte", "wollten", "wieder", "immer", "nicht",
+    "etwas", "mehr", "sehr", "ganz", "wohl", "schon", "noch", "erst", "bald", "oft", "selten", "nie",
 }
 
 # --- Bedeutungs-Guards ------------------------------------------------------
@@ -31,6 +36,15 @@ INTENT_CUES = {"moechte", "will", "willst", "wollen", "werde", "wirst", "werden"
                "gedenke", "soll", "sollst", "sollen", "vorhaben"}
 EXPERIENCE_CUES = {"war", "waren", "hatte", "hatten", "habe", "hast", "hat", "haben", "wurde", "wurden", "besucht",
                    "gesehen", "entdeckt", "gefunden", "gegangen", "gelaufen", "erlebt", "angekommen"}
+# Intensitäts-/Entwicklungs-Guard (Phase 2B): "interessant" vs "immer interessanter" ist eine Entwicklung
+# (Persönlichkeitsentwicklung), kein Duplikat. Ebenso "inzwischen"/"weniger".
+INTENSIFY_CUES = {"immer", "zunehmend", "staerker", "stärker", "mehr", "sehr", "total", "extrem", "tiefer",
+                  "groesser", "grösser", "hoher", "hoeher", "höher", "interessanter", "spannender", "schöner",
+                  "schoener", "besser", "toller", "lieber", "meistens"}
+REDUCE_CUES = {"weniger", "kaum", "seltener", "abgenommen", "verloren", "nachgelassen", "geringer", "schwaecher",
+               "schwächer"}
+DRIFT_CUES = {"inzwischen", "mittlerweile", "neuerdings", "plotzlich", "plötzlich", "neulich", "heute"}
+
 ENTITY_IGNORE = {"ich", "du", "er", "sie", "es", "wir", "ihr", "der", "die", "das", "den", "dem", "des", "ein", "eine",
                  "einen", "einem", "einer", "mein", "meine", "meinen", "meinem", "meiner", "dein", "deine", "deinen",
                  "aber", "und", "oder", "doch", "nicht", "kein", "keine", "was", "wer", "wie", "wo", "warum", "wenn",
@@ -102,16 +116,46 @@ def numbers(text):
     return out
 
 
+# Satzanfangs-Wörter, die großgeschrieben keine Entität sind (Kalibrierung: "Auch", "Zuerst", ...)
+SENTENCE_STARTERS = {"auch", "zuerst", "dann", "danach", "dort", "hier", "heute", "gestern", "morgen", "wieder",
+                     "sehr", "ganz", "nun", "jetzt", "so", "als", "aber", "doch", "und", "oder", "denn", "weil",
+                     "wenn", "als", "nachdem", "waehrend", "trotzdem", "deshalb", "darum", "dabei", "dafuer",
+                     "damit", "dazu", "einmal", "manchmal", "oft", "vielleicht", "endlich", "insgesamt", "links",
+                     "rechts", "oben", "unten", "vorne", "hinten", "neben", "ueber", "unter", "vor", "hinter"}
+_SENT_SPLIT = re.compile(r"(?<=[.!?…])\s+|\n+")
+
+
+def entity_tokens(text):
+    """Geordnete Entitätskandidaten: großgeschriebene Wörter außer Satzanfängen & Funktionswörtern."""
+    out = []
+    for sent in _SENT_SPLIT.split(str(text or "")):
+        words = re.findall(r"[A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß0-9\-]*", sent)
+        for k, w in enumerate(words):
+            if not w[:1].isupper():
+                continue
+            f = fold(w)
+            if len(f) < 3 or f in ENTITY_IGNORE:
+                continue
+            if k == 0 and f in SENTENCE_STARTERS:
+                continue
+            out.append(f)
+    return out
+
+
 def entities(text):
-    """Großgeschriebene Wörter (deutsche Substantive/Eigennamen) als grobe Entitätsmenge."""
-    words = re.findall(r"[A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß0-9\-]*", str(text or ""))
-    out = set()
-    for w in words:
-        if not w[:1].isupper():
-            continue
-        f = fold(w)
-        if len(f) >= 3 and f not in ENTITY_IGNORE:
-            out.add(f)
+    """Entitätsmenge (für Kompatibilität/Diagnose)."""
+    return set(entity_tokens(text))
+
+
+def primary_entities(text, n=2):
+    """Hauptbezug: die ersten n Entitätskandidaten in Textreihenfolge (Subjekt/Objekt der Aussage)."""
+    seen, out = set(), []
+    for t in entity_tokens(text):
+        if t not in seen:
+            seen.add(t)
+            out.append(t)
+        if len(out) >= n:
+            break
     return out
 
 
@@ -155,10 +199,19 @@ def compare_claims(a, b, *, jaccard_min=0.70, trigram_min=0.80, similar_min_jacc
         reasons.append("time_reference")
     if (int_a and not int_b and (exp_b or past_b)) or (int_b and not int_a and (exp_a or past_a)):
         reasons.append("intent_vs_experience")
+    # Entwicklungs-/Intensitäts-Guard: Zunahme, Abnahme oder Zustandswechsel nicht wegdedupen
+    sa, sb = set(ta), set(tb)
+    if (bool(sa & INTENSIFY_CUES) != bool(sb & INTENSIFY_CUES) or bool(sa & REDUCE_CUES) != bool(sb & REDUCE_CUES)
+            or bool(sa & DRIFT_CUES) != bool(sb & DRIFT_CUES)):
+        reasons.append("intensity_or_change")
 
     if numbers(raw_a) != numbers(raw_b):
         reasons.append("numbers")
-    if entities(raw_a) != entities(raw_b):
+    # Entitäten-Guard kalibriert (Phase 2B): nicht mehr jede abweichende Nebennennung blockiert,
+    # sondern nur wenn sich der Hauptbezug unterscheidet ODER die Entitätsmengen disjunkt sind.
+    ea, eb = entities(raw_a), entities(raw_b)
+    pa, pb = primary_entities(raw_a), primary_entities(raw_b)
+    if (ea and eb and not (ea & eb)) or (pa and pb and pa != pb):
         reasons.append("entities")
 
     conflict = bool(reasons)

@@ -15,6 +15,7 @@ Lilys Offenheit bleibt unangetastet: es gibt keine Wortverbote, keine Blacklists
 from . import similarity as SIM
 
 LOOP_TYPES = ("opening_loop", "echo_loop", "theme_fixation")
+OTHER_TYPES = ("theme_focus", "legit_repeat", "normal")
 
 
 def _cfg_sim(policy):
@@ -39,7 +40,7 @@ class LoopMonitor:
         self.records = []
         self.stats = {"observed": 0, "chat": 0, "self_statement": 0,
                       "opening_loop": 0, "echo_loop": 0, "theme_fixation": 0,
-                      "legit_repeat": 0, "normal": 0}
+                      "theme_focus": 0, "legit_repeat": 0, "normal": 0}
         if seed_chat:
             self._seed_from_chat(seed_chat)
 
@@ -131,7 +132,13 @@ class LoopMonitor:
             theme_tokens = sorted([t for t, c in counts.items() if c >= cfg["theme_min"] and t in set(toks)],
                                   key=lambda t: (-counts[t], t))
             if theme_tokens:
-                types.append("theme_fixation")
+                # Kalibrierung (Phase 2B): wiederkehrendes Thema allein ist erst 'theme_focus' (anhaltendes
+                # Interesse, KEIN Loop). Erst wenn zusätzlich eine stilistische Wiederholung vorliegt
+                # (gleicher Satzanfang oder Echo), wird daraus 'theme_fixation'.
+                if any(t in ("echo_loop", "opening_loop") for t in types):
+                    types.append("theme_fixation")
+                else:
+                    types.append("theme_focus")
 
         # Reihenfolge stabilisieren, Duplikate raus
         seen = set()
@@ -141,6 +148,8 @@ class LoopMonitor:
             classification = next(t for t in LOOP_TYPES if t in types)
         elif "legit_repeat" in types:
             classification = "legit_repeat"
+        elif "theme_focus" in types:
+            classification = "theme_focus"
         else:
             classification = "normal"
 
@@ -175,9 +184,10 @@ class LoopMonitor:
 
 
 def summarize_records(records):
-    """Aggregat aus gespeicherten loop_events.jsonl-Zeilen."""
+    """Aggregat aus gespeicherten loop_events.jsonl-Zeilen (classification + types)."""
     stats = {"observed": 0, "opening_loop": 0, "echo_loop": 0, "theme_fixation": 0,
-             "legit_repeat": 0, "normal": 0, "chat": 0, "self_statement": 0}
+             "theme_focus": 0, "legit_repeat": 0, "normal": 0, "chat": 0, "self_statement": 0}
+    by_type = {}
     openers, themes = {}, {}
     for r in records or []:
         if not isinstance(r, dict):
@@ -187,11 +197,13 @@ def summarize_records(records):
         stats[c] = stats.get(c, 0) + 1
         s = r.get("stream", "chat")
         stats[s] = stats.get(s, 0) + 1
+        for t in r.get("types") or []:
+            by_type[t] = by_type.get(t, 0) + 1
         op = r.get("opener")
         if op:
             openers[op] = openers.get(op, 0) + 1
         for t in r.get("theme_tokens") or []:
             themes[t] = themes.get(t, 0) + 1
-    return {"counts": stats,
+    return {"counts": stats, "by_type": by_type,
             "top_openers": [{"opener": k, "n": v} for k, v in sorted(openers.items(), key=lambda kv: (-kv[1], kv[0]))[:8]],
             "top_theme_tokens": [{"token": k, "n": v} for k, v in sorted(themes.items(), key=lambda kv: (-kv[1], kv[0]))[:8]]}
