@@ -223,9 +223,10 @@ class Resident:
         result = scene.act.apply_action(scene.state,scene.world,action)
         dt = action["dauer_s"]
         self.advance(dt,result,len(scene.world.visited_cells)>n,rest)
-        moving = action["aktion"] == "geh_zu"
+        kind = action.get("aktion", "warten")
+        moving = kind == "geh_zu"
         reason = self._route_reason if moving else ("rest" if rest else "no_target")
-        self.last_decision = trace("local", reason, action["aktion"], result,
+        self.last_decision = trace("local", reason, kind, result,
                                    stage="continue" if moving and self._continuing else "select",
                                    target_by="local" if moving else None)
         if self.target:
