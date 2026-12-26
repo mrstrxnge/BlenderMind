@@ -2,7 +2,7 @@
 import math
 from pathlib import Path
 from .foundation_protocol import atomic_json, read_json
-from . import autonomy, experience
+from . import autobiography, autonomy, experience
 from .decisionaudit import trace
 
 def unit(x):
@@ -28,6 +28,7 @@ class Resident:
         self.history, self.timeline, self.interests, self.places = [], [], {}, []
         self.place_stats = {}
         self.outcomes = {}
+        self.episodes = []
         self.intention = None
         self.seconds = 0.
         self.successes = self.failures = 0
@@ -41,7 +42,7 @@ class Resident:
             if data.get("schema") != 1:
                 raise ValueError("Unbekannte Profilversion")
             for key in self.saved():
-                if key in ("place_stats", "outcomes", "intention"):
+                if key in ("place_stats", "outcomes", "intention", "episodes"):
                     setattr(self, key, data.get(key, getattr(self, key)))
                 elif key != "schema":
                     setattr(self, key, data[key])
@@ -70,7 +71,7 @@ class Resident:
     def saved(self):
         return dict(schema=1, **{k:getattr(self,k) for k in (
             "values","traits","seconds","history","timeline","interests","places",
-            "successes","failures","place_stats","outcomes","intention")})
+            "successes","failures","place_stats","outcomes","intention","episodes")})
 
     def close(self):
         if self.path:
@@ -157,7 +158,11 @@ class Resident:
         entry["last"] = self.seconds
         # A small, bounded preference update from the outcome of the trip.
         outcome = unit(.5 + .5 * (self.values["joy"] - self.values["stress"]))
-        entry["value"] += .1 * (outcome - entry["value"])
+        previous = entry["value"]
+        entry["value"] += .1 * (outcome - previous)
+        autobiography.remember(self.episodes, self.seconds, "place/"+key, "", "visit", xy,
+            visits=entry["visits"], preference=[round(previous,4), round(entry["value"],4)],
+            joy=round(self.values["joy"],3), stress=round(self.values["stress"],3))
         self.places = ([p for p in self.places if p != anchor] + [anchor])[-20:]
         keep = {self.place_key(p) for p in self.places}
         self.place_stats = {k:v for k,v in self.place_stats.items() if k in keep}
@@ -192,6 +197,10 @@ class Resident:
             if best is None or score > best[0]:
                 best = (score, point)
         return best[1] if best else None
+
+    def recollections(self, question):
+        active = self.outcomes.get(self.intention, {}).get("key")
+        return autobiography.recall(self.episodes, question, self.seconds, active)
 
     def expectation(self):
         return experience.recall(self.outcomes, self.intention)
@@ -245,6 +254,8 @@ class Resident:
             item["misses"] += 1
             item["checked"] = self.seconds
             item["retry"] = self.seconds + 90
+            autobiography.remember(self.episodes, self.seconds, "object/"+item["key"],
+                                   item["name"], "not_seen", (x,y))
             self.note("Hier nicht wiedererkannt · " + item["name"])
             self.cancel()
             break
@@ -308,16 +319,25 @@ class Resident:
                 self.cooldown[self.focus] = self.seconds+35
                 self.cancel()
                 if effect.get("interaction"):
-                    if not any(effect.get(k) for k in ("blocked", "collided", "stuck")):
-                        experience.learn(self.outcomes, obj, (x,y,yaw), self.seconds,
-                                         before, v, effect.get("restore", {}))
+                    confirmed = not any(effect.get(k) for k in ("blocked", "collided", "stuck"))
+                    if confirmed:
+                        changes = experience.learn(self.outcomes, obj, (x,y,yaw), self.seconds,
+                                                   before, v, effect.get("restore", {}))
                     name = obj["name"]
                     pref = obj.get("preference_key", name)
                     reward = unit(.5+.25*v["curiosity"]+.25*v["boredom"]-.3*v["stress"])
                     if pref is not None:
                         entry = self.interests.setdefault(pref, dict(count=0, value=.5))
                         entry["count"] += 1
-                        entry["value"] += .12*(reward-entry["value"])
+                        previous = entry["value"]
+                        entry["value"] += .12*(reward-previous)
+                        if confirmed:
+                            autobiography.remember(self.episodes, self.seconds, "object/"+pref,
+                                name, "interaction", (x,y), effects=changes,
+                                action=effect.get("verb", "Interaktion"),
+                                preference=[round(previous,4), round(entry["value"],4)],
+                                curiosity=round(v["curiosity"],3), boredom=round(v["boredom"],3),
+                                stress=round(v["stress"],3))
                         if len(self.interests)>64:
                             del self.interests[min(self.interests,key=lambda n:self.interests[n]["count"])]
                     self.goal = effect["message"]

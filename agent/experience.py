@@ -14,7 +14,8 @@ def identity(obj):
 def learn(memory, obj, pose, now, before, after, restored):
     key = identity(obj)
     if not key:
-        return
+        return {}
+    changes = {}
     for need in ("hunger", "thirst"):
         token = need + "/" + key
         old = memory.get(token)
@@ -31,8 +32,11 @@ def learn(memory, obj, pose, now, before, after, restored):
                              count=(old["count"] if old else 0) + 1,
                              misses=0, retry=now + (35 if relief else 120),
                              outcome="helped" if relief else "no_effect")
+        changes[need] = dict(expected=round(expected, 4) if old else None,
+                             observed=round(relief, 4), revised=round(memory[token]["relief"], 4))
     while len(memory) > 64:
         del memory[min(memory, key=lambda k: (memory[k]["at"], k))]
+    return changes
 
 
 def candidates(memory, values, now, xy, pending):

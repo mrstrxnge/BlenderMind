@@ -63,6 +63,16 @@ The current scope covers food and drink in Foundation. The event reducer shares 
 
 Run `python3 -m unittest tests.test_experience` and `blender -b --factory-startup --python-exit-code 1 -P tests/resident_objects_blender.py`.
 
+## Autobiographical memory
+
+The same resident profile holds up to 96 episodes. Confirmed interactions record the action, the observed change in hunger or thirst and the expectation before and after learning. Object preference is a separate value influenced by curiosity, boredom and stress. Visits record the change in place preference alongside joy and stress. A missed sighting records only that the object was not recognized from the remembered viewpoint.
+
+Routine repetitions are evicted before first encounters, latest encounters and changes in expected relief when possible. The oldest entry leaves if no routine repetition remains. Old profiles start with an empty episode list. Chat, guesses and ambiguous object identities never create episodes.
+
+Try asking *Was hat sich am Bach verändert?* or *Was hast du erlebt?* The local selector matches object names, German keywords and relevant active intentions. The dialogue model receives up to three past observations in chronological order, with relative simulation times and temporary labels for related events. These replace recent event text for that request. The stored coordinates and internal IDs stay local. The model may still misinterpret an episode. Recall does not modify navigation, reward or preference.
+
+Run `python3 -m unittest tests.test_autobiography tests.test_experience` to check recall, changes in expectations, isolation and persistence.
+
 ## Sessions and ownership
 
 The Swift host writes commands and heartbeats. The controller acknowledges commands, applies physical actions on Blender's main thread and publishes state.json, frames and events.jsonl. Acceptance of a command does not prove arrival. Dialogue uses a worker while the local controller can continue moving. The older CLI without `--resident` accepts validated model action proposals.

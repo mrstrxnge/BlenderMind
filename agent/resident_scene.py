@@ -90,7 +90,7 @@ class Interactions:
         elif item.get("bm_touchable"):
             item["bm_touches"] = int(item.get("bm_touches",0))+1
             verb = "Berührt"
-        return dict(interaction=True,restore=restore,message=verb+" · "+name,moved_m=0.,collided=False)
+        return dict(interaction=True,verb=verb,restore=restore,message=verb+" · "+name,moved_m=0.,collided=False)
 
     def carry(self, drop):
         import bpy

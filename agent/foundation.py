@@ -188,9 +188,11 @@ class Controller:
         if kind == "dialogue":
             r = self.resident
             r.calls += 1
-            last_result = dict(goal=r.goal,values=r.snapshot()["values"],events=r.history[-4:],
+            past = r.recollections(chat)
+            last_result = dict(goal=r.goal, values=r.snapshot()["values"],
+                               events=[] if past else r.history[-4:],
                                dialogue=r.chat[-7:-1],visible=r.visible[:5],
-                               expectation=r.expectation())
+                               expectation=r.expectation(), past_episodes=past)
         self.model_status = "checking" if kind == "health" else "thinking"
         self.phase = "checking_model" if kind == "health" else "thinking"
         self.ipc.event("request", request_id=job["id"], request_type=kind,

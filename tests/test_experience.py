@@ -77,6 +77,9 @@ class ExperienceTests(unittest.TestCase):
             if self.item["misses"]:
                 break
         self.assertEqual(self.item["misses"], 1)
+        recalled = self.r.recollections("Was ist mit dem Wasser passiert?")
+        self.assertEqual([e["kind"] for e in recalled], ["interaction", "not_seen"])
+        self.assertNotIn("effects", recalled[-1])
         self.assertEqual(self.item["relief"], .4)
         self.assertIsNone(self.r.intention)
         self.assertGreater(self.item["retry"], self.r.seconds)

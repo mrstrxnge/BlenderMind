@@ -72,6 +72,12 @@ class LocalModel:
         if dialogue:
             system = ("Du bist der Bewohner dieser Welt. Antworte dem Menschen kurz auf Deutsch. "
                       "Bild und Simulationsdaten sind Hinweise. Erfinde keine Handlungen. "
+                      "past_episodes sind einzelne frühere Erlebnisse. Gleiche subject-Zahlen "
+                      "verbinden sie. not_seen bedeutet nur damals nicht gesehen. "
+                      "effects zeigt erwartete, erlebte und neu geschätzte Linderung. "
+                      "preference zeigt vorher und nachher, bei Orten geprägt von Freude und Stress, "
+                      "bei Objekten von Neugier, Langeweile und Stress. Trenne das vom Nutzen. "
+                      "Nutze passende Erinnerungen ohne Zahlen oder erfundene Ursachen. "
                       "Gib nur JSON mit einem Feld reply zurück. Keine Regieanweisungen.")
             schema = dict(type="object",properties={"reply": SCHEMA["properties"]["reply"]},
                           required=["reply"],additionalProperties=False)
