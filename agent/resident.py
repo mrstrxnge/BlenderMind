@@ -2,14 +2,17 @@
 import math
 from pathlib import Path
 from .foundation_protocol import atomic_json, read_json
-from . import autobiography, autonomy, experience
+from . import autobiography, autonomy, experience, selfevidence, selfmodel
 from .decisionaudit import trace
 
 def unit(x):
     return min(1., max(0., x))
 
 class Resident:
-    def __init__(self, path=None):
+    def __init__(self, path=None, *, passive=True):
+        self.passive = passive
+        self.self_model = selfmodel.empty()
+        self._audit = None
         self.path = Path(path) if path else None
         if self.path:
             import fcntl
@@ -42,14 +45,17 @@ class Resident:
             if data.get("schema") != 1:
                 raise ValueError("Unbekannte Profilversion")
             for key in self.saved():
-                if key in ("place_stats", "outcomes", "intention", "episodes"):
+                if key in ("place_stats", "outcomes", "intention", "episodes", "self_model"):
                     setattr(self, key, data.get(key, getattr(self, key)))
                 elif key != "schema":
                     setattr(self, key, data[key])
             self.resources.update(o["need"] for o in self.outcomes.values())
             self.last_share = self.seconds
+            # A physical route never resumes directly from a saved pose.
+            selfmodel.interrupt(self.self_model, self.seconds)
 
     def reset_world(self):
+        selfmodel.interrupt(self.self_model, self.seconds)
         self.resume_place = None
         self.intention = None
         self.seeking = False
@@ -71,7 +77,7 @@ class Resident:
     def saved(self):
         return dict(schema=1, **{k:getattr(self,k) for k in (
             "values","traits","seconds","history","timeline","interests","places",
-            "successes","failures","place_stats","outcomes","intention","episodes")})
+            "successes","failures","place_stats","outcomes","intention","episodes","self_model")})
 
     def close(self):
         if self.path:
@@ -137,6 +143,8 @@ class Resident:
                              joy=v["joy"],stress=v["stress"])])[-60:]
 
     def cancel(self, *, resting=False):
+        if self._audit is None:
+            selfmodel.interrupt(self.self_model, self.seconds)
         self.seeking = False
         if not resting:
             self.intention = None
@@ -160,7 +168,7 @@ class Resident:
         outcome = unit(.5 + .5 * (self.values["joy"] - self.values["stress"]))
         previous = entry["value"]
         entry["value"] += .1 * (outcome - previous)
-        autobiography.remember(self.episodes, self.seconds, "place/"+key, "", "visit", xy,
+        self._remember(self.seconds, "place/"+key, "", "visit", xy,
             visits=entry["visits"], preference=[round(previous,4), round(entry["value"],4)],
             joy=round(self.values["joy"],3), stress=round(self.values["stress"],3))
         self.places = ([p for p in self.places if p != anchor] + [anchor])[-20:]
@@ -184,18 +192,31 @@ class Resident:
             score = stats.get("value", .5) + .25 * unit(age / 60)
             candidates.append((score - .025 * distance, tuple(point)))
         best = None
+        checked = []
+        complete = True
         for upper, point in sorted(candidates, reverse=True):
             if best and upper <= best[0]:
+                complete = False
                 break
             route = nav.path(*xy, *point, max_nodes=2500)
             if not route:
+                # The search budget may have run out. Do not infer exclusion.
+                complete = False
                 continue
             length = sum(map(math.dist, route, route[1:]))
             if length > 14:
                 continue
             score = upper - .025 * max(0., length - math.dist(xy, point))
+            if self._audit is not None:
+                checked.append(dict(subject="place/"+self.place_key(point), distance=round(length,4),
+                                    score=round(score,6), reachable=True, eligible=True,
+                                    expected=self.place_stats.get(self.place_key(point),{}).get("value",.5)))
             if best is None or score > best[0]:
                 best = (score, point)
+        if best and self._audit is not None:
+            for option in checked:
+                option["chosen"] = option["subject"] == "place/"+self.place_key(best[1])
+            self._audit.update(domain="place", complete=complete, options=checked)
         return best[1] if best else None
 
     def recollections(self, question):
@@ -254,13 +275,38 @@ class Resident:
             item["misses"] += 1
             item["checked"] = self.seconds
             item["retry"] = self.seconds + 90
-            autobiography.remember(self.episodes, self.seconds, "object/"+item["key"],
+            self._remember(self.seconds, "object/"+item["key"],
                                    item["name"], "not_seen", (x,y))
             self.note("Hier nicht wiedererkannt · " + item["name"])
             self.cancel()
             break
 
+    def _remember(self, *args, **kwargs):
+        autobiography.remember(self.episodes, *args, **kwargs)
+        if self._audit is not None:
+            self._new_events.append(self.episodes[-1])
+
     def step(self, scene):
+        if not self.passive:
+            return self._step(scene)
+        start = self.seconds
+        before = {k: round(v, 4) for k,v in self.values.items()}
+        self._audit = {}
+        self._new_events = []
+        self._influence = None
+        self._audit_target = None
+        try:
+            result = self._step(scene)
+            decision = selfmodel.record(self.self_model, start, self.seconds, before,
+                self.last_decision, self._audit, self._influence, self._audit_target,
+                self._new_events, self.target is not None, self.values, result[0])
+            self.last_decision["decision_id"] = decision["id"]
+            self.last_decision["assessment"] = decision["assessment"]
+            return result
+        finally:
+            self._audit = None
+
+    def _step(self, scene):
         from . import worlddata as W
         self._continuing = self.target is not None
         v = self.values
@@ -274,6 +320,7 @@ class Resident:
         self.resting = (v["energy"] < (.76 if self.resting else .22)
                         or v["stress"] > .84 or (v["drive"] < .12 and v["energy"] < .55))
         if self.resting:
+            self._influence = "rest"
             if self.returning is not None:
                 self.resume_place = self.returning
             self.cancel(resting=True)
@@ -283,6 +330,8 @@ class Resident:
             self.cancel()
         if not self.focus and self.resume_place is None and self.outcomes:
             action = self.recall_goal(scene, obs)
+            if self.intention:
+                self._influence = "remembered_need"
             if action is not None:
                 self.last_decision = trace("local", "verify_view", "drehen", action[0])
                 return action
@@ -306,6 +355,9 @@ class Resident:
                 self.cancel()
                 self._continuing = False
                 self.focus = key
+                if self._audit is not None:
+                    self._audit.update(selfevidence.objects(options, by_id, key,
+                        .35+.08*traits["independence"]*v["autonomy"], self.outcomes, self.seconds))
         if self.focus:
             obj = by_id[self.focus]
             self.goal = "Untersuchen · "+obj["name"]
@@ -332,7 +384,7 @@ class Resident:
                         previous = entry["value"]
                         entry["value"] += .12*(reward-previous)
                         if confirmed:
-                            autobiography.remember(self.episodes, self.seconds, "object/"+pref,
+                            self._remember(self.seconds, "object/"+pref,
                                 name, "interaction", (x,y), effects=changes,
                                 action=effect.get("verb", "Interaktion"),
                                 preference=[round(previous,4), round(entry["value"],4)],
@@ -360,6 +412,8 @@ class Resident:
             args = (nav,x,y,scene.world.visited_cells,W.cell_of,set(self.blocked))
             if self.resume_place is not None:
                 self.returning = self.choose_return(nav, (x, y), W.cell_of, self.resume_place)
+                if self.returning:
+                    self._influence = "resumed"
                 self.resume_place = None
             goal = None
             prefer_return = v["safety"] > .35 + .35*traits["risk"] or v["boredom"] > .75
@@ -386,6 +440,8 @@ class Resident:
     def commit(self, scene, action, rest=False):
         from . import worlddata as W
         n = len(scene.world.visited_cells)
+        if self._audit is not None and action.get("_ziel") is not None:
+            self._audit_target = list(action["_ziel"])
         result = scene.act.apply_action(scene.state,scene.world,action)
         dt = action["dauer_s"]
         if self.target and not self.focus and result.get("arrived"):

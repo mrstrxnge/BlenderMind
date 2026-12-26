@@ -10,6 +10,8 @@
 - [ ] On the Mac, revisit two water sources after changing one hydration value. Check the logged decisions, reloading the same map profile and dialogue with the real model.
 - [ ] Evaluate the learning rate, age decay and retry intervals in long runs before tuning defaults. Keep the Live action interface separate until equivalent interaction evidence is available.
 
+- [ ] Inspect [passive self-model](SELF_MODEL.md) coverage on a tagged production map. Measure excluded comparisons, profile write time and sensitivity to scoring rules before considering dialogue access or behavioral feedback.
+
 ## Deferred long tests
 
 These remain open until the machine is available. Short smoke tests can proceed independently.

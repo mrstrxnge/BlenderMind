@@ -73,6 +73,10 @@ Try asking *Was hat sich am Bach verändert?* or *Was hast du erlebt?* The local
 
 Run `python3 -m unittest tests.test_autobiography tests.test_experience` to check recall, changes in expectations, isolation and persistence.
 
+## Passive self-model
+
+The [self-model report](SELF_MODEL.md) reconstructs patterns in comparable object choices and successful returns. It tracks contrary evidence and changes in support. The resident and dialogue model do not receive these assessments.
+
 ## Sessions and ownership
 
 The Swift host writes commands and heartbeats. The controller acknowledges commands, applies physical actions on Blender's main thread and publishes state.json, frames and events.jsonl. Acceptance of a command does not prove arrival. Dialogue uses a worker while the local controller can continue moving. The older CLI without `--resident` accepts validated model action proposals.

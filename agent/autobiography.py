@@ -82,7 +82,7 @@ def recall(book, question, now, active=None):
         event = book[i]
         # Labels link renamed objects within this answer without exposing UUIDs.
         label = labels.setdefault(event["subject"], len(labels)+1)
-        fact = {k: deepcopy(v) for k, v in event.items() if k not in ("subject","xy","at")}
+        fact = {k: deepcopy(v) for k, v in event.items() if k not in ("subject","xy","at","event_id")}
         fact.update(subject=label, seconds_ago=round(now-event["at"], 1))
         result.append(fact)
     return result
