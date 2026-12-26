@@ -1,5 +1,6 @@
 .DS_Store
 models/
+models
 spike/
 dist/
 runs/
