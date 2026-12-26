@@ -227,13 +227,31 @@ class ContextMemory:
         return ["Unverlierbar: " + e.get("text", "") for e in picked]
 
     # ------------------------------------------------------------- Chatverlauf
-    def chat_history_lines(self, n=4):
+    def chat_history_lines(self, n=4, exclude=(), chars=120):
         if n <= 0:
             return []
-        chat = [c for c in self.mind.chat if c.get("von") in ("beobachter", "wesen")][-n:]
+        chat = []
+        for c in reversed(self.mind.chat):
+            if id(c) not in exclude and c.get("von") in ("beobachter", "wesen"):
+                chat.append(c)
+                if len(chat) == n:
+                    break
+        chat.reverse()
+        # Restore question/reply adjacency after overlapping arrivals, without touching the archive.
+        replies = {c["reply_to"]: c for c in chat if c.get("reply_to")}
+        if replies:
+            ids = {c.get("message_id") for c in chat if c.get("message_id")}
+            ordered = []
+            for c in chat:
+                if c.get("reply_to") in ids:
+                    continue
+                ordered.append(c)
+                if c.get("message_id") in replies:
+                    ordered.append(replies[c["message_id"]])
+            chat = ordered
         if not chat:
             return []
-        parts = [("Beobachter" if c["von"] == "beobachter" else "Ich") + ": " + str(c.get("text", ""))[:120]
+        parts = [("Beobachter" if c["von"] == "beobachter" else "Ich") + ": " + str(c.get("text", ""))[:chars]
                  for c in chat]
         return ["Chatverlauf (zuletzt): " + " · ".join(parts)]
 

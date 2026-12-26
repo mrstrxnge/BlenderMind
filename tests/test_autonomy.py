@@ -293,6 +293,16 @@ class LoopTests(unittest.TestCase):
         self.assertGreaterEqual(rows[1]["t"] - rows[0]["t"], 10)
         self.assertLess(abs(rows[1]["beduerfnisse"]["muedigkeit"] - .25), .01)
 
+    def test_followup_during_inference_keeps_both_turns(self):
+        result = self.simulate(2, [["Was bedrückt dich?"], ["Wie ändern wir das?"]],
+                               [dict(aktion="warten", sagen="Der Verkehr."),
+                                dict(aktion="warten", sagen="Zusammen weggehen.")])
+        self.assertEqual([e["action"]["sagen"] for e in result], ["Der Verkehr.", "Zusammen weggehen."])
+        self.assertTrue(all(e["chat_antwort"] for e in result))
+        self.assertNotEqual(result[0]["message_id"], result[1]["message_id"])
+        self.assertIn("Der Verkehr.", result[1]["state_text"])
+        self.assertTrue(result[1]["state_text"].endswith("Wie ändern wir das?“"))
+
     def test_no_autopilot_and_chat_first(self):
         rows = self.simulate(3, [["warte 5 Sekunden", "Was siehst du?"]],
                              [{"aktion": "warten", "sagen": "Ich sehe eine Brücke."}])

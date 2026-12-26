@@ -35,6 +35,8 @@ Live uses `baseline` by default. To try write-time grouping on a separate test p
 
 The [decision report](AUTONOMY_AUDIT.md) counts steps by source and outcome. The cognition report compares stored memories and summarizes the run. Log analysis reads prompt text one line at a time. Similarity checks reuse temporary features during each batch. See [measurements and tradeoffs](CORE_PERFORMANCE.md#memory-analysis-and-reporting).
 
+To inspect missed questions and repeated speech, run `python3 tools/chat_report.py "$demo/run"`. Add `--show-text` only for private review. See the [chat diagnostics guide](CHAT_DIAGNOSTICS.md).
+
 See [acceptance](ACCEPTANCE.md) and [deferred tests](TODO.md).
 
 [Earlier detailed notes in German](https://github.com/mrstrxnge/BlenderMind/blob/70092261bed2ecaecd0ee745b6791adc25db3dfb/docs/LIFE.md)

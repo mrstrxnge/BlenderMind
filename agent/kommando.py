@@ -52,6 +52,9 @@ def parse_command(text):
         return {"typ": "wo_warst"}
     if WO_RE.search(t):
         return {"typ": "wo"}
+    # A question about a movement is not itself a movement request.
+    if re.match(r"^(?:warum|wieso|weshalb|weswegen|was|wann|woher|wohin|wie|wer|welch\w*)\b", t):
+        return None
     if FOLGE_RE.search(t):
         return {"typ": "folgen"}
     if KOMM_RE.search(t):

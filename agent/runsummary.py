@@ -295,8 +295,16 @@ def policy_events_summary(events):
             "policy_ms": _stats(ms)}
 
 
-def write_run_summary(run_dir, mind=None, policy=None):
+def write_run_summary(run_dir, mind=None, policy=None, phase="complete"):
     s = build_run_summary(run_dir, mind=mind, policy=policy)
+    s["phase"] = phase
+    if phase == "complete":
+        try:
+            from .chatreport import analyze
+            report = analyze(run_dir)
+            s["dialogue"] = {k: report[k] for k in ("counts", "review", "status", "models", "malformed")}
+        except (OSError, ValueError, TypeError, AttributeError, KeyError) as err:
+            s["dialogue"] = {"error": type(err).__name__}
     path = os.path.join(os.path.abspath(run_dir), "run_summary.json")
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:

@@ -330,6 +330,33 @@ class LiveBlenderTests(unittest.TestCase):
         self.assertEqual(sum(1 for m in mem if m["art"] == "gespraech"), 0)
         self.assertFalse(os.path.exists(os.path.join(self.mind_dir, "chat_in.jsonl.tmp")))
 
+    def test_two_questions_have_distinct_requests_and_replies(self):
+        os.makedirs(self.mind_dir)
+        questions = ["Warum die Windmühle?", "Was bedrückt dich?"]
+        with open(os.path.join(self.mind_dir, "chat_in.jsonl"), "w", encoding="utf-8") as f:
+            for q in questions:
+                f.write(json.dumps({"text": q}) + "\n")
+        with open(self.fake_path, "w", encoding="utf-8") as f:
+            json.dump({"actions": [act("warten", sagen=t) for t in
+                                   ["Ich mag den Wind.", "Mich bedrückt gerade nichts.", "Hihi!"]]}, f)
+        run = os.path.join(self.tmp, "paired")
+        result = run_live(self.mind_dir, run, self.fake_path, ["--test-ticks", "3"])
+        self.assertEqual(result.returncode, 0, result.stdout[-1500:])
+        logs = read_lines(os.path.join(run, "log.jsonl"))
+        self.assertNotIn(questions[1], logs[0]["state_text"])
+        for row, q in zip(logs, questions):
+            self.assertTrue(row["state_text"].endswith("Beobachter sagt: „" + q + "“"))
+            self.assertEqual(row["state_text"].count(q), 1)
+        events = read_lines(os.path.join(run, "diagnostics.jsonl"))
+        ids = [e["message_id"] for e in events if e["event"] == "received"]
+        self.assertEqual(len(set(ids)), 2)
+        self.assertEqual(ids, [e["message_id"] for e in events if e["event"] == "published"])
+        self.assertEqual(ids, [r["message_id"] for r in logs[:2]])
+        self.assertEqual([r["request_id"] for r in logs[:2]],
+                         [e["request_id"] for e in events if e["event"] == "published"])
+        self.assertIn("free_speech", [e["stream"] for e in read_lines(os.path.join(run, "loop_events.jsonl"))])
+        self.assertEqual(read_json(os.path.join(run, "run_summary.json"))["phase"], "complete")
+
     def test_observer_visible_in_state(self):
         run_dir = os.path.join(self.tmp, "run_obs")
         os.makedirs(run_dir, exist_ok=True)

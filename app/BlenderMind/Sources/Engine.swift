@@ -522,7 +522,7 @@ final class Engine: ObservableObject {
         p.executableURL = llamaURL()
         let (mURL, mmURL) = modelPaths[model.id] ?? (resourceURL("models/\(model.model)"), resourceURL("models/\(model.mmproj)"))
         p.arguments = [
-            "-m", mURL.path,
+            "-m", mURL.path, "--alias", model.id,
             "--mmproj", mmURL.path,
             "--port", "\(port)", "-ngl", "99", "-c", "8192", "--no-warmup", "--host", "127.0.0.1",
             "-np", "2", "--cache-reuse", "256", "--reasoning", "off",

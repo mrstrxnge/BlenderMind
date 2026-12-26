@@ -397,11 +397,15 @@ class MindStore:
         self.self_data["exploration"] = {"bonus": points / 100, "last_id": last}
         return self.explore_bonus
 
-    def add_chat(self, von, text):
+    def add_chat(self, von, text, *, message_id=None, reply_to=None):
         text = str(text).strip()
         if not text:
             return None
         entry = {"t": _now_iso(), "von": von, "text": text}
+        if message_id:
+            entry["message_id"] = message_id
+        if reply_to:
+            entry["reply_to"] = reply_to
         ctx = self._runtime_ctx
         if ctx.get("model") is not None:
             entry["created_by_model"] = str(ctx["model"])[:80]

@@ -347,6 +347,8 @@ class Brain:
         self.server = server.rstrip("/")
         self.tag = tag
         self.timeout = timeout
+        self.trace_attempt = None
+        self.response_model = None
 
     def _post(self, path, payload, timeout=None):
         req = urllib.request.Request(
@@ -371,15 +373,19 @@ class Brain:
     def _diag(self, *, attempt, error_class, error_text="", payload=None, res=None, content="", reasoning="",
               finish_reason=None, elapsed=None):
         """Diagnose-Datensatz für einen Inferenzversuch (wird in BrainError.diag & Logs abgelegt)."""
+        reported = (res or {}).get("model")
+        if isinstance(reported, str) and reported.strip():
+            self.response_model = reported.strip().replace("\\", "/").split("/")[-1][:80]
         usage = (res or {}).get("usage") or {}
         timings = (res or {}).get("timings") or {}
         ch = ((res or {}).get("choices") or [{}])[0] if res else {}
         msgkeys = sorted(((res or {}).get("choices") or [{}])[0].get("message", {}).keys()) if res else []
-        return {
+        diag = {
             "error_class": error_class,
             "error_text": (str(error_text) or "")[:400],
             "attempt": attempt,
-            "model": self.tag,
+            "model": self.response_model or self.tag,
+            "model_source": "response" if reported else "configured",
             "max_tokens": (payload or {}).get("max_tokens"),
             "temperature": (payload or {}).get("temperature"),
             "finish_reason": finish_reason if finish_reason is not None else ch.get("finish_reason"),
@@ -395,12 +401,16 @@ class Brain:
             "request_has_image": bool(payload and any(isinstance(m.get("content"), list) for m in payload.get("messages", []))),
         }
 
+        if self.trace_attempt:
+            self.trace_attempt(diag)
+        return diag
+
     def decide(self, png_path, state_text, task_text="", fast=False, intents=False):
         """Bild + Zustand → validierte Aktion. Wirft BrainError (mit .diag) nach 2 Fehlversuchen.
         `task_text` bleibt nur aus Kompatibilität (v1) erhalten und wird nicht mehr angehängt."""
         with open(png_path, "rb") as f:
             b64 = base64.b64encode(f.read()).decode("ascii")
-        user_text = state_text + "\nWähle deine nächste Aktion."
+        user_text = state_text if getattr(self, "chat_turn", False) else state_text + "\nWähle deine nächste Aktion."
         messages = [
             {"role": "system", "content": LIFE_SYSTEM_PROMPT},
             {"role": "user", "content": [
@@ -408,6 +418,10 @@ class Brain:
                 {"type": "image_url", "image_url": {"url": "data:image/png;base64," + b64}},
             ]},
         ]
+        if getattr(self, "chat_turn", False):
+            messages[0]["content"] += (
+                "\nDu bist im Gespräch. Die letzte Nachricht ist der aktuelle Gesprächsbeitrag. "
+                "Wenn du antwortest, geh in `sagen` direkt darauf ein. Du kannst auch schweigen.")
         schema = ACTION_SCHEMA
         if intents:
             schema = {"oneOf": [ACTION_SCHEMA, INTENT_SCHEMA]}
@@ -472,7 +486,11 @@ class Brain:
                                        content=content, reasoning=reasoning, finish_reason=finish,
                                        elapsed=time.time() - t0)
             if attempt == 0:
-                payload["messages"][1]["content"][0]["text"] += "\n(Wichtig: Antworte NUR mit gültigem JSON genau nach Schema.)"
+                reminder = "(Wichtig: Antworte NUR mit gültigem JSON genau nach Schema.)"
+                if getattr(self, "chat_turn", False):
+                    payload["messages"][0]["content"] += "\n" + reminder
+                else:
+                    payload["messages"][1]["content"][0]["text"] += "\n" + reminder
                 if last_diag and last_diag.get("error_class") == "output_truncated":
                     # konkreter technischer Fix: bei nachweisbar abgeschnittener Antwort (finish_reason=length)
                     # bekommt der Wiederholungsversuch mehr Ausgabebudget (begrenzt)
@@ -513,6 +531,8 @@ class Brain:
                 raise _ClassifiedError("invalid_json", str(je))
             if not isinstance(obj, dict):
                 raise _ClassifiedError("schema_violation", "Reflexion ist kein JSON-Objekt")
+            self._diag(attempt=1, error_class=None, payload=payload, res=res, content=content,
+                       reasoning=reasoning, finish_reason=finish, elapsed=dt)
             return obj
         except Exception as e:  # noqa: BLE001
             cls = e.error_class if isinstance(e, _ClassifiedError) else classify_exception(
@@ -563,6 +583,8 @@ class Brain:
                     raise _ClassifiedError("invalid_json", str(je))
                 if not isinstance(obj, dict):
                     raise _ClassifiedError("schema_violation", "Handoff ist kein JSON-Objekt")
+                self._diag(attempt=attempt + 1, error_class=None, payload=payload, res=res, content=content,
+                           reasoning=reasoning, finish_reason=finish, elapsed=time.time() - t0)
                 return obj
             except Exception as e:  # noqa: BLE001
                 last_err = e

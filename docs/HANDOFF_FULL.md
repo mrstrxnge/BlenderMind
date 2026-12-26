@@ -133,8 +133,8 @@ Doku: `docs/LIVE_FREIHEIT.md`. Kern:
   kein „Bedürfnisse", keine „Langeweile", kein „200 Wörter", kein „AUFGABE JETZT/MUSS", kein Creek-Village im
   Systemprompt. `REFLECTION_PROMPT`: Felder gleich, keine Ausführlichkeitsvorgaben.
 - `livecore.ChatGate`: **kein Filter/Retry mehr**; jede nicht-leere Antwort wird sofort veröffentlicht,
-  `kind` (`greeting`/`exact_repeat`/`empty`) nur Diagnose; `state_lines()` = nur `Beobachter sagt: „…"` (max 3);
-  nach zwei leeren `sagen` wird pending geleert (Nachricht bleibt in `chat.jsonl`) → kein Dauerblockieren.
+  `kind` (`greeting`/`exact_repeat`/`empty`) nur Diagnose; `state_lines()` = nur `Beobachter sagt: „…"` (eine Nachricht je Zug);
+  nach zwei leeren `sagen` rückt die nächste Nachricht nach (Nachricht bleibt in `chat.jsonl`) → kein Dauerblockieren.
   `cross_session_filter` (Default false) beeinflusst nur noch die Diagnose, nicht das Veröffentlichen.
 - `live.py`: keine Dauer-Bedürfnis-/Angebots-/Langeweile-Zeile; `pino.needs_signal_line(needs, 0.70)` zeigt
   nur bei ≥0,70 `Körperzustand: Müdigkeit 0.95 · …` (neutral, keine Deutung); Beobachterposition nur über
@@ -150,6 +150,13 @@ Doku: `docs/LIVE_FREIHEIT.md`. Kern:
   In der Linux-Testumgebung liefen 272 verfügbare Python-Tests sowie 10 Live-Tests mit FakeBrain erfolgreich.
   Separat bestanden 3 von 6 Szenentests. Die kleine lokale Testwelt enthält weder god_camera noch observer_root
   oder char_model. Die Szenentests auf der vollständigen Creek-Village-Datei erneut ausführen.
+
+### Chatdiagnose im aktuellen Quellcode
+
+[Run-Analyse und Debugging](CHAT_DIAGNOSTICS.md) · `python3 tools/chat_report.py RUN --show-text`.
+Neue freie Nachrichten warten auf ihren eigenen Zug. Der Verlauf verknüpft Antworten mit Nachrichten-IDs.
+Modellversuche, Fehler und Wechsel stehen in `diagnostics.jsonl`. Der Live-Server erhält die Modell-ID als
+Alias. Ausstehend sind der neue Mac-Build und die inhaltliche Prüfung mit realen Modellen.
 
 ## 6. Wichtige Befehle
 

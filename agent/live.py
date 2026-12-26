@@ -24,6 +24,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from agent.decisionaudit import experience_label, live_trace
+from agent import chatdebug as CD
 from agent import decision, perception, executive, planning, motivation
 from agent import autonomy as AU  # noqa: E402
 from agent import act as A        # noqa: E402
@@ -121,14 +122,13 @@ class FakeBrain:
             "aufgaben": ["Den Hof erkunden"], "fakten": [], "remarkable_neu": ["Der erste Test-Handoff."],
             "zusammenfassen": [], "veraltet": [], "beziehungen": [],
         }
-        self._idx = 0
+        self._actions = iter(self.actions)
 
     def memory_update(self, summary_text, timeout=None):
         return dict(self.handoff)
 
     def decide(self, png_path, state_text, task_text="", fast=False, intents=False):
-        raw = self.actions[self._idx] if self._idx < len(self.actions) else {"aktion": "warten"}
-        self._idx += 1
+        raw = next(self._actions, {"aktion": "warten"})
         action, warnings = B.validate_action(raw)
         return {"raw": json.dumps(raw, ensure_ascii=False), "action": action, "warnings": warnings,
                 "intent_input": "intent" in raw,
@@ -154,16 +154,16 @@ def _decide_worker(brain, frame, state_text, q, fast=False, intents=False, deadl
 
 def _reflect_worker(brain, text, q):
     try:
-        q.put({"result": brain.reflect(text)})
+        q.put({"result": brain.reflect(text), "model": getattr(brain, "response_model", None)})
     except Exception as e:  # noqa: BLE001
         q.put({"error": f"{type(e).__name__}: {e}", "diag": getattr(e, "diag", None)})
 
 
 def _memory_worker(brain, text, q):
     try:
-        q.put({"result": brain.memory_update(text)})
+        q.put({"result": brain.memory_update(text), "model": getattr(brain, "response_model", None)})
     except Exception as e:  # noqa: BLE001
-        q.put({"error": f"{type(e).__name__}: {e}"})
+        q.put({"error": f"{type(e).__name__}: {e}", "diag": getattr(e, "diag", None)})
 
 
 def read_observer(run_dir):
@@ -278,6 +278,10 @@ def main(argv):
         live_log.write(json.dumps(d, ensure_ascii=False) + "\n")
         live_log.flush()
 
+    trace = CD.Trace(run_dir, args.model_label)
+    active_request = None
+    active_message = None
+    active_channels = {}
     engine = scheduler = None
     loop_log = gate_log = audit_log = policy_log = None
     loopmon = None
@@ -307,6 +311,8 @@ def main(argv):
                 raise ValueError("ohne --fake-brain wird --server gebraucht")
             brain = B.Brain(args.server, args.model_label, timeout=25)
 
+        trace.emit("start", tick, model=args.model_label, scripted=bool(args.fake_brain),
+                   **CD.profile_flags(mind.self_data))
         playback = LC.Playback(state, world)
         gate = LC.ChatGate(history_path=os.path.join(mind.dir, "chat_gate_history.jsonl"),
                            model=args.model_label,
@@ -582,29 +588,35 @@ def main(argv):
             # --- Chat-Eingang: Kommandos (Parser) → Aufgabe, Rest → freier Chat (LLM) ---
             new_msgs = [] if paused else mind.read_chat_in()
             if new_msgs:
-                # Even a result already in result_q predates this input.
-                stale_decision = inflight
+                # A follow-up waits its turn. An unrelated action can still be interrupted.
+                if inflight and active_message is None:
+                    stale_decision = True
                 had_auto = pilot.goal is not None or pilot.rest_until > now
                 pilot.cancel()
                 if last_akt == "warten":
                     active_until = min(active_until, now)
-                free = []
+                free, free_ids = [], []
                 for _raw_msg in new_msgs:
                     _txt = str(_raw_msg).strip()[:2000]
                     if not _txt:
                         continue
                     pending_messages.append(["observer", _txt])
                     _cmd = KM.parse_command(_txt)
+                    mid = trace.uid()
+                    trace.emit("received", tick, message_id=mid, chars=len(_txt),
+                               route=_cmd["typ"] if _cmd else "chat", busy=inflight)
                     if _cmd:
                         cancelled = True
+                        stale_decision = inflight
                     if _cmd is not None:
-                        mind.add_chat("beobachter", _txt)   # nur Chatarchiv (Phase 2D: entkoppelt vom Gedächtnis)
+                        mind.add_chat("beobachter", _txt, message_id=mid)   # nur Chatarchiv (Phase 2D: entkoppelt vom Gedächtnis)
                         evt({"evt": "kommando", "typ": _cmd.get("typ"), "name": _cmd.get("name")})
                         _cmd_handle(_cmd, now, had_auto)
                     else:
                         free.append(_txt)
+                        free_ids.append(mid)
                 if free:
-                    gate.receive(free, mind, tick)
+                    gate.receive(free, mind, tick, free_ids)
                 boredom = M.update_boredom(boredom, chat=len(new_msgs))
                 needs.step(0.0, chat=len(new_msgs))
                 evt({"evt": "chat_in", "n": len(new_msgs)})
@@ -620,7 +632,11 @@ def main(argv):
             try:
                 item = result_q.get_nowait()
                 inflight = False
+                request_id, message_id = active_request, active_message
+                active_request = active_message = None
                 if stale_decision or item.get("expired"):
+                    trace.emit("expired" if item.get("expired") else "superseded", tick + 1,
+                               request_id=request_id, message_id=message_id)
                     stale_decision = False
                     continue
                 llm_fehler = None
@@ -640,6 +656,9 @@ def main(argv):
                     lat, ptok, otok, tps = item["latency_s"], item["prompt_tokens"], item["out_tokens"], item["tok_per_s"]
                     llm_diag = item.get("llm_diag")
 
+                model = (llm_diag or {}).get("model") if (llm_diag or {}).get("model_source") == "response" else trace.model
+                gate.model = model
+                mind.set_runtime_context(model=model)
                 intent = action.get("intent")
                 if intent:
                     goal = candidate() if intent == "explore" else None
@@ -709,14 +728,29 @@ def main(argv):
                 boredom = M.update_boredom(boredom, waited=(akt == "warten"), new_objects=len(new_objs),
                                            new_cell=new_cell, interacted=interacted)
                 _pending_before = list(gate.pending)
-                chat_antwort = gate.answer_with(action["sagen"], tick, mind) if gate.pending else False
+                chat_antwort = False
+                if gate.pending:
+                    message_id = gate.current_id
+                    if llm_fehler:
+                        status = "failed" if gate.model_failed() else "model_error"
+                        if status == "failed":
+                            _status("Modellfehler: Eine Chatnachricht konnte nicht beantwortet werden.")
+                    else:
+                        chat_antwort = gate.answer_with(action["sagen"], tick, mind)
+                        status = "published" if chat_antwort else "silent" if gate.current_id != message_id else "empty"
+                    trace.emit(status, tick, message_id=message_id, request_id=request_id, model=model,
+                               queued=len(gate.pending), **CD.links(_pending_before[0], action["sagen"], active_channels))
+                elif action["sagen"] and loopmon is not None:
+                    for _rec in loopmon.on_free_speech(tick, action["sagen"]):
+                        _log_loop(_rec)
                 if chat_antwort and loopmon is not None:
-                    _prompt = _pending_before[-1] if _pending_before else ""
+                    _prompt = _pending_before[0] if _pending_before else ""
                     for _rec in loopmon.on_chat(tick, _prompt, action["sagen"]):
                         _log_loop(_rec)
                 gate_events_tick = gate.drain_events() if hasattr(gate, "drain_events") else []
                 for _ge in gate_events_tick:
                     _ge["tick"] = _ge.get("tick") if _ge.get("tick") is not None else tick
+                    _ge["request_id"] = request_id
                     _append_jsonl(gate_log, _ge)
                 _drain_memory_policy()
                 if chat_antwort:
@@ -750,6 +784,7 @@ def main(argv):
                 if source in ("queue", "kommando", "autopilot"):
                     entry["render_ms"] = 0.0
                 entry.update(auto_log)
+                entry.update(model=model, request_id=request_id, message_id=message_id)
                 entry["decision"] = live_trace(entry, intent, item.get("forced_rest", False), continuing)
                 if not args.background and not llm_fehler:
                     experience = dict(tick=tick, aktion=akt, message=msg, sagen=action["sagen"],
@@ -790,7 +825,7 @@ def main(argv):
                 if not args.background and len(recent_ticks) >= max(1, args.reflect_every) and not refl_inflight:
                     refl_inflight = True
                     reflect_count = len(recent_ticks)
-                    scheduler.submit(20, _reflect_worker, brain,
+                    scheduler.submit(20, _reflect_worker, trace.bind(brain, tick, "reflection"),
                                      build_reflection_input(mind, tick, boredom, recent_ticks), refl_q)
 
                 # Handoff + Konsolidierung fällig?
@@ -799,7 +834,7 @@ def main(argv):
                     handoff_count = len(since_handoff)
                     mem_text, mem_pending_ids = CM.build_memory_input(
                         mind, cm, tick, since_handoff, boredom, pos=(state.x, state.y))
-                    scheduler.submit(15, _memory_worker, brain, mem_text, mem_q)
+                    scheduler.submit(15, _memory_worker, trace.bind(brain, tick, "handoff"), mem_text, mem_q)
                 if tick % CM.CONSOLIDATE_TICKS == 0:
                     try:
                         cm.consolidate(tick)
@@ -822,7 +857,10 @@ def main(argv):
                          "finish_reason": _rd.get("finish_reason")})
                 else:
                     _res_ref = ritem.get("result") or {}
+                    mind.set_runtime_context(model=ritem.get("model") or trace.model)
                     changes = mind.merge_reflection(_res_ref, tick)
+                    mind.set_runtime_context(model=trace.model)
+                    trace.emit("profile", tick, **CD.profile_flags(mind.self_data))
                     _drain_memory_policy()
                     if loopmon is not None and isinstance(_res_ref.get("zusammenfassung"), str) and _res_ref["zusammenfassung"].strip():
                         for _rec in loopmon.on_self_statement(tick, _res_ref["zusammenfassung"], source="reflexion"):
@@ -846,8 +884,10 @@ def main(argv):
                     mem_pending_ids = []
                 else:
                     hres = mitem.get("result") or {}
+                    mind.set_runtime_context(model=mitem.get("model") or trace.model)
                     cm.add_handoff(hres, tick)
                     applied = cm.apply_llm_consolidation(hres, tick, mem_pending_ids)
+                    mind.set_runtime_context(model=trace.model)
                     cstats = cm.consolidate(tick)
                     del since_handoff[:handoff_count]
                     mem_pending_ids = []
@@ -951,7 +991,8 @@ def main(argv):
                             if not health_ok(args.server):
                                 if not server_dead_logged:
                                     server_dead_logged = True
-                                    evt({"evt": "health_fail"})
+                                    evt({"evt": "health_fail", "tick": tick})
+                                    trace.emit("health_fail", tick, message_id=gate.current_id)
                                 cooldown_until = now + 2.0
                                 continue
                             server_dead_logged = False
@@ -967,13 +1008,14 @@ def main(argv):
                         O.render_pov(frame)
                         render_ms_last = (time.time() - t0) * 1000.0
                         logger.copy_current(frame)
-                        kw = mind.keywords(" ".join(gate.pending)) if gate.pending else []
+                        kw = mind.keywords(" ".join(gate.pending[:1])) if gate.pending else []
                         kw += mind.keywords(notebook)
                         kw = kw or None
                         self_lines = mind.format_self_lines()
                         handoff_lines = cm.handoff_lines()
                         remarkable_lines = cm.remarkable_lines(kw=kw, limit=4)
-                        chat_hist = cm.chat_history_lines(4)
+                        chat_hist = cm.chat_history_lines(4, exclude={ref for _, ref in gate.pending_meta},
+                                                          chars=360 if chat_open else 120)
                         mem_entries = mind.memory_entries(kw=kw, k=2)
                         mem_lines = [mind.format_memory_line(e, tick_no) for e in mem_entries]
                         mem_ids = [e.get("id") for e in mem_entries]
@@ -1010,7 +1052,7 @@ def main(argv):
                         skills_line = P.skills_line(skills)
                         state_text = O.build_life_state_text(
                             state, world, tick_no, self_lines, boredom_line,
-                            mem_lines, gate_lines, last_result, recent, notebook, hint,
+                            mem_lines, [], last_result, recent, notebook, hint,
                             observer_line_txt, handoff_lines, remarkable_lines, chat_hist,
                             needs_line=needs_line, offers_line=offers_line,
                             skills_line=skills_line, delta_line=delta_line, task_line=task_line)
@@ -1021,12 +1063,29 @@ def main(argv):
                             notices = [(known[k]["name"][:40],kind) for k,kind in summary["changes"] if kind!="noticed"]
                             if notices:
                                 state_text += "\nGemessene Kartenänderungen: "+repr(notices[:3])
-                        episodes = engine.call("recall", query=" ".join(gate.pending), xy=[state.x,state.y])
+                        episodes = engine.call("recall", query=" ".join(gate.pending[:1]), xy=[state.x,state.y])
+                        # The journal may already contain the whole incoming batch.
+                        # Don't replay pending questions or duplicate the visible dialogue.
+                        if gate.pending:
+                            waiting = {text[:240] for text in gate.pending}
+                            episodes = [e for e in episodes if e["origin"] != "statement:observer"
+                                        or (e["text"] not in waiting and not any(
+                                            e["text"] in line for line in chat_hist))]
                         episode_lines = []
                         if episodes:
                             episode_lines = ["Ereigniserinnerungen (Aussagen sind unbestätigt): "+repr([
                                 (m["tick"],m["origin"],m["text"][:90]) for m in episodes])]
                             state_text += "\n" + episode_lines[0]
+                        if gate_lines:
+                            state_text += "\n" + gate_lines[0]
+                        active_message = gate.current_id
+                        active_channels = dict(self=self_lines, memory=mem_lines, history=chat_hist,
+                                               handoff=handoff_lines, episodes=episode_lines, notebook=[notebook or ""])
+                        client = trace.bind(brain, tick_no, "chat" if chat_open else "action", active_message,
+                                            queued=len(gate.pending), memory_ids=mem_ids,
+                                            state_chars=len(state_text), current_last=bool(gate_lines and state_text.endswith(gate_lines[0])),
+                                            channel_chars={k: sum(map(len, v)) for k,v in active_channels.items()})
+                        active_request = client.request_id
                         # keine vorformulierte Gefühls-/Fokus-Ansage mehr im Zustandstext
                         sim_line = ""
                         # KONTEXT-AUDIT (Phase 1): nur messen — der Zustandstext oben bleibt unverändert
@@ -1051,6 +1110,7 @@ def main(argv):
                                     memory_ids=mem_ids,
                                     remarkable_served=[re.sub(r"^Unverlierbar: ", "", str(x)) for x in remarkable_lines],
                                     duplicate_threshold=float(_ca_cfg.get("duplicate_threshold", 0.65)))
+                                _audit.update(request_id=active_request, message_id=active_message)
                                 _append_jsonl(audit_log, _audit)
                                 audits_by_tick[tick_no] = _audit
                                 if len(audits_by_tick) > 20:
@@ -1059,7 +1119,7 @@ def main(argv):
                             except Exception as _e:  # noqa: BLE001
                                 evt({"evt": "context_audit_fehler", "error": f"{type(_e).__name__}: {_e}"[:160]})
                         scheduler.submit(100 if chat_open else 85, _decide_worker,
-                                         brain, frame, state_text, result_q, stufe == "fast",
+                                         client, frame, state_text, result_q, stufe == "fast",
                                          args.intents and not chat_open, time.time()+55.)
 
             # --- Anzeige/Live-Zustand ---
@@ -1077,6 +1137,11 @@ def main(argv):
 
             time.sleep(1.0 / LOOP_HZ)
 
+        trace.emit("stopping", tick, pending=[i for i, _ in gate.pending_meta], failures=trace.failures)
+        try:
+            RS.write_run_summary(run_dir, policy=policy, phase="stopping")
+        except Exception as e:
+            evt({"evt": "runsummary_fehler", "phase": "stopping", "error": str(e)[:160]})
         mind.save_needs(needs.v)
         scheduler.close()
         scheduler = None
@@ -1085,7 +1150,9 @@ def main(argv):
             cm.fallback_handoff(since_handoff, tick, (state.x, state.y))   # Not-Handoff schreiben, gleich ggf. überschreiben
             try:
                 mt, id_map = CM.build_memory_input(mind, cm, tick, since_handoff, boredom, pos=(state.x, state.y))
-                hres = brain.memory_update(mt)
+                final_client = trace.bind(brain, tick, "handoff", final=True)
+                hres = final_client.memory_update(mt)
+                mind.set_runtime_context(model=final_client.response_model or trace.model)
                 cm.add_handoff(hres, tick)
                 applied = cm.apply_llm_consolidation(hres, tick, id_map)
                 cstats = cm.consolidate(tick)
@@ -1094,7 +1161,9 @@ def main(argv):
                 evt({"evt": "handoff_fehler", "error": f"{type(e).__name__}: {e}"[:200]})
         if not args.background and len(recent_ticks) > 0:
             try:
-                res_ref = brain.reflect(build_reflection_input(mind, tick, boredom, recent_ticks))
+                final_client = trace.bind(brain, tick, "reflection", final=True)
+                res_ref = final_client.reflect(build_reflection_input(mind, tick, boredom, recent_ticks))
+                mind.set_runtime_context(model=final_client.response_model or trace.model)
                 mind.merge_reflection(res_ref, tick)
                 evt({"evt": "reflexion", "changes": ["final"]})
             except Exception as e:  # noqa: BLE001
@@ -1107,6 +1176,7 @@ def main(argv):
                      "finished_at": iso_now()})
         logger.write_meta(meta)
         evt({"evt": "stop", "tick": tick})
+        trace.emit("stop", tick, model=trace.model, failures=trace.failures, **CD.profile_flags(mind.self_data))
         _drain_memory_policy()
         try:
             RS.write_run_summary(run_dir, mind=mind, policy=policy)

@@ -21,12 +21,12 @@ DEFAULTS = {
         "opener_tokens": 3, "opener_loop_min": 3, "echo_window": 3,
         "theme_window": 5, "theme_min_count": 3,
     },
-    "loop_monitor": {"enabled": True, "streams": ["chat", "self_statement"]},
+    "loop_monitor": {"enabled": True, "streams": ["chat", "self_statement", "free_speech"]},
     "context_audit": {"enabled": True, "budget_tokens_est": 1400, "duplicate_threshold": 0.65},
     "dedupe": {"enabled": False, "max_compare": 120, "similar_show": 0.65},
     "habituation": {"enabled": False, "factor": 0.65, "floor": 0.25, "cooldown_ticks": 20,
                     "recovery_half_life_ticks": 150, "identity_protection": "persistence_only"},
-    "chat_gate": {"filter": True, "max_tries": 3, "log_events": True, "cross_session_filter": False},
+    "chat_gate": {"filter": False, "max_tries": 1, "log_events": True, "cross_session_filter": False},
     "active_intervention": {"enabled": False, "max_retries": 0},
     "reality_grounding": {"contradiction_monitor": False},
     "sampling": {"overrides": {}},
@@ -76,6 +76,7 @@ def load_policy(path=None, preset=None):
             raise ValueError(f"unbekanntes Preset: {name!r} (erlaubt: {', '.join(PRESETS)})")
         _deep_merge(p, copy.deepcopy(PRESETS[name]), "preset")
         p["preset"] = name
+    p["chat_gate"].update(filter=False, max_tries=1)  # legacy options cannot activate a filter
     p["version"] = VERSION
     return p
 

@@ -33,7 +33,7 @@ class LoopMonitor:
     def __init__(self, policy=None, seed_chat=None):
         self.policy = policy or {}
         self.enabled = bool(((policy or {}).get("loop_monitor") or {}).get("enabled", True))
-        self.streams = tuple(((policy or {}).get("loop_monitor") or {}).get("streams", ["chat", "self_statement"]))
+        self.streams = tuple(((policy or {}).get("loop_monitor") or {}).get("streams", ["chat", "self_statement", "free_speech"]))
         self.cfg = _cfg_sim(policy)
         self.answers = []      # [{"tick","stream","text","tokens","opener","prompt"}]
         self.prompts = []      # [{"tick","stream","text"}] nur Chat-Anlässe
@@ -73,6 +73,9 @@ class LoopMonitor:
     def on_chat(self, tick, prompt, answer):
         return self._observe(tick, "chat", answer, prompt=prompt, source="chat")
 
+    def on_free_speech(self, tick, text):
+        return self._observe(tick, "free_speech", text, source="sagen")
+
     def on_self_statement(self, tick, text, source="self"):
         return self._observe(tick, "self_statement", text, prompt=None, source=source)
 
@@ -81,7 +84,7 @@ class LoopMonitor:
             return []
         text = " ".join(str(text or "").split())
         toks = SIM.content_tokens(text)
-        if len(toks) < 2:
+        if not text or (len(toks) < 2 and stream != "free_speech"):
             return []
         cfg = self.cfg
         prior = self._stream_answers(stream)

@@ -154,6 +154,8 @@ class ChatGate:
 
     def __init__(self, history_path=None, model="", cross_session_filter=False):
         self.pending = []
+        self.pending_meta = []
+        self.failures = 0
         self.force = False
         self.tries = 0
         self.empty_tries = 0
@@ -200,17 +202,38 @@ class ChatGate:
         except Exception:  # noqa: BLE001
             pass
 
-    def receive(self, texts, mind, tick):
+    def receive(self, texts, mind, tick, message_ids=None):
         got = [t for t in (texts or []) if isinstance(t, str) and t.strip()]
-        for text in got:
+        for index, text in enumerate(got):
             text = text.strip()[:2000]
             self.pending.append(text)
             # Chat-Entkopplung (Phase 2D): rohes Gespräch NUR im Chatarchiv (chat.jsonl)
-            mind.add_chat("beobachter", text)
-        if got:
+            mid = message_ids[index] if message_ids else None
+            entry = mind.add_chat("beobachter", text, message_id=mid)
+            self.pending_meta.append((mid, id(entry)))
+        if got and len(self.pending) == len(got):
             self.force = True
             self.tries = 0
             self.empty_tries = 0
+
+    @property
+    def current_id(self):
+        return self.pending_meta[0][0] if self.pending_meta else None
+
+    def _advance(self):
+        self.failures = 0
+        self.pending.pop(0)
+        self.pending_meta.pop(0)
+        self.force = bool(self.pending)
+        self.empty_tries = self.tries = 0
+
+    def model_failed(self):
+        # A transport error is not silence. Bound retries so one bad input cannot block all others.
+        self.failures += 1
+        if self.failures >= 3:
+            self._advance()
+            return True
+        return False
 
     def drain_events(self):
         """Gibt die seit dem letzten Aufruf protokollierten ChatGate-Ereignisse zurück."""
@@ -223,6 +246,7 @@ class ChatGate:
               "action": kw.get("action", ""), "try": kw.get("attempt", 0), "retries": kw.get("retries", 0),
               "published": kw.get("published"), "pending_prompt": kw.get("pending_prompt", ""),
               "tries_state": self.tries}
+        ev.update(message_id=self.current_id, model=self.model, queued=len(self.pending))
         self.events.append(ev)
         if len(self.events) > 200:
             self.events = self.events[-200:]
@@ -230,7 +254,7 @@ class ChatGate:
 
     def state_lines(self):
         """Nur die Nachrichten selbst — keine Aufgabe, kein Antwortzwang, keine Wortvorgaben."""
-        return [f"Beobachter sagt: „{t}“" for t in self.pending[:3]]
+        return [f"Beobachter sagt: „{t}“" for t in self.pending[:1]]
 
     @staticmethod
     def _norm(text):
@@ -244,27 +268,21 @@ class ChatGate:
         sagen = (sagen or "").strip()
         if not self.pending:
             return False
-        prompt_snip = str(self.pending[-1])[:160] if self.pending else ""
+        prompt_snip = str(self.pending[0])[:160] if self.pending else ""
         if not sagen:
             self.empty_tries += 1
             self._event(tick=tick, original="", kind="empty", action="no_answer", attempt=self.empty_tries,
                         retries=0, published=None, pending_prompt=prompt_snip)
             if self.empty_tries >= 2:
-                self.pending.clear()
-                self.force = False
-                self.empty_tries = 0
-                self.tries = 0
+                self._advance()
             return False
         norm = self._norm(sagen)
         kind = "greeting" if norm in {self._norm(g) for g in self.GREETINGS} else (
             "exact_repeat" if norm in self.last_answers[-3:] else "")
-        mind.add_chat("wesen", sagen)          # nur Chatarchiv (eine Quelle für das Gespräch)
+        mind.add_chat("wesen", sagen, reply_to=self.current_id)          # nur Chatarchiv (eine Quelle für das Gespräch)
         self._append_history(tick, sagen, norm)
         self.last_answers.append(norm)
         self._event(tick=tick, original=sagen, kind=kind, action="published", attempt=1,
                     retries=0, published=sagen, pending_prompt=prompt_snip)
-        self.pending.clear()
-        self.force = False
-        self.tries = 0
-        self.empty_tries = 0
+        self._advance()
         return True

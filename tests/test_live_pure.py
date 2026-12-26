@@ -153,13 +153,18 @@ class ChatGateTests(unittest.TestCase):
         self.assertIn("2.0 m vor dir", t)
         self.assertNotIn("zu_beobachter", t)
 
-    def test_chat_gate_multiple_messages_capped_in_state(self):
+    def test_chat_gate_multiple_messages_have_separate_turns(self):
         self.gate.receive(["eins", "zwei", "drei", "vier"], self.mind, tick=1)
         lines = self.gate.state_lines()
-        self.assertEqual(len([l for l in lines if l.startswith("Beobachter sagt:")]), 3)
+        self.assertEqual(len([l for l in lines if l.startswith("Beobachter sagt:")]), 1)
         self.assertTrue(lines[0].startswith("Beobachter sagt: „eins"))
-        # eine Antwort beantwortet den Block
+        # Each reply acknowledges only the visible message.
         self.assertTrue(self.gate.answer_with("Antwort", tick=2, mind=self.mind))
+        self.assertEqual(self.gate.pending, ["zwei", "drei", "vier"])
+        for text in ("zwei", "drei", "vier"):
+            self.assertTrue(self.gate.force)
+            self.assertEqual(self.gate.state_lines(), [f"Beobachter sagt: „{text}“"])
+            self.gate.answer_with("Antwort", tick=3, mind=self.mind)
         self.assertEqual(self.gate.pending, [])
 
 
