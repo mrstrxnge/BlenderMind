@@ -75,7 +75,7 @@ Run `python3 -m unittest tests.test_autobiography tests.test_experience` to chec
 
 ## Passive self-model
 
-The [self-model report](SELF_MODEL.md) reconstructs patterns in comparable object choices and successful returns. It tracks contrary evidence and changes in support. The resident and dialogue model do not receive these assessments.
+The [self-model report](SELF_MODEL.md) reconstructs patterns in comparable object choices and successful returns. It tracks contrary evidence and changes in support. The controller never uses these assessments. Selected German self-questions receive a separate time-aware summary with uncertainty and counterexamples.
 
 ## Sessions and ownership
 

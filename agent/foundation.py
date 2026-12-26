@@ -22,6 +22,7 @@ from agent.foundation_protocol import Mailbox, read_json, atomic_json
 
 
 from agent.resident import Resident
+from agent.selfcontext import query as self_query
 from agent.decisionaudit import trace
 from agent.resident_scene import Interactions
 
@@ -188,11 +189,14 @@ class Controller:
         if kind == "dialogue":
             r = self.resident
             r.calls += 1
+            evidence = self_query(r.self_model, r.episodes, chat, r.seconds)
             past = r.recollections(chat)
             last_result = dict(goal=r.goal, values=r.snapshot()["values"],
-                               events=[] if past else r.history[-4:],
+                               events=[] if past or evidence else r.history[-4:],
                                dialogue=r.chat[-7:-1],visible=r.visible[:5],
                                expectation=r.expectation(), past_episodes=past)
+            if evidence:
+                last_result["self_evidence"] = evidence
         self.model_status = "checking" if kind == "health" else "thinking"
         self.phase = "checking_model" if kind == "health" else "thinking"
         self.ipc.event("request", request_id=job["id"], request_type=kind,

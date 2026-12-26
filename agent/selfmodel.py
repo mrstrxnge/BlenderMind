@@ -1,5 +1,5 @@
 """Independent, bounded observation log for one Foundation profile."""
-from . import selfevidence
+from . import selfcontext, selfevidence
 from .selfassessment import assess
 
 
@@ -11,7 +11,11 @@ def finish(model, row, outcome, now, episodes=()):
     row.update(outcome=outcome, ended=now, episode_ids=row.get("episode_ids", []) + list(episodes))
     row["assessment"] = selfevidence.classify(row)
     if row["assessment"] == "comparable":
-        model["samples"].append(selfevidence.sample(row))
+        sample = selfevidence.sample(row)
+        if "history" not in model:
+            model["history"] = selfcontext.history_for(model)
+        selfcontext.accumulate(model["history"], sample)
+        model["samples"].append(sample)
         del model["samples"][:-96]
 
 
@@ -56,4 +60,4 @@ def record(model, start, now, before, trace, comparison, influence, target, epis
 def report(model):
     return dict(version=model["version"], sequence=model["sequence"],
                 hypotheses=assess(model["samples"]), decisions=model["decisions"],
-                samples=model["samples"])
+                samples=model["samples"], history=selfcontext.history_for(model))

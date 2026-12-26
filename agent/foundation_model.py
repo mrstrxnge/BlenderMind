@@ -81,6 +81,11 @@ class LocalModel:
                       "Gib nur JSON mit einem Feld reply zurück. Keine Regieanweisungen.")
             schema = dict(type="object",properties={"reply": SCHEMA["properties"]["reply"]},
                           required=["reply"],additionalProperties=False)
+        if dialogue and "self_evidence" in last_result:
+            system += (" self_evidence beschreibt frühere Auswahl bei Alternativen. "
+                       "Begegnungen allein belegen keine Vorliebe. Keine Charakterzüge oder "
+                       "Gründe ableiten. Bei fehlenden, alten oder widersprüchlichen Belegen "
+                       "Unsicherheit ausdrücken. Vergleiche Zeiträume nur bei bekanntem Trend.")
         text = json.dumps({"last_result": last_result, "human_message": chat}, ensure_ascii=False)
         payload = {"messages": [
             {"role": "system", "content": system},

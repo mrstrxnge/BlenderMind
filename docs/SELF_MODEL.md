@@ -1,6 +1,6 @@
 # Passive self-model for one Foundation resident
 
-The first two phases describe selection patterns under the current controller. A repeated choice can reflect distance, existing scoring rules or a need. It cannot establish an inner motive. The report never supplies prompt text, changes a score or calls a model.
+The first two phases describe selection patterns under the current controller. A repeated choice can reflect distance, existing scoring rules or a need. It cannot establish an inner motive. The inspector remains independent of the separate dialogue summary described below.
 
 ## Inspect a profile
 
@@ -43,3 +43,13 @@ Reversal checks take precedence. These thresholds are engineering choices, not v
 ## Verification
 
 Run `python3 -m unittest tests.test_selfmodel`. The differential test compares actions, poses, snapshots, profile content apart from audit metadata, and recall against `Resident(passive=False)`. This test switch is internal to Python. The UI and Live controller are unchanged. The production-map comparison and long tests remain in [TODO](TODO.md).
+
+## Time-aware dialogue access
+
+Foundation answers selected German questions about choices, habits or changes from a read-only summary. The earlier inspector status is diagnostic only. The new dialogue path uses a separate time filter. It never writes from a conversation, requests another inference or weights an action.
+
+For up to 64 subjects the profile retains the most recent 12 comparable observations and totals from earlier observations. Per subject, choices less than 30 simulated seconds after the last accepted one are grouped. An older profile starts from retained samples only. The oldest last observation is evicted when the subject limit is exceeded. History is local to the map profile.
+
+The selector returns at most two patterns. Fewer than four observations give limited evidence. A choice share at or above 75% or at or below 25% is reported descriptively. A trend requires at least six observations in each period and a difference of at least 25 percentage points for a direction. After 1,800 simulated seconds without evidence, only historical interpretation is available. These are engineering heuristics, not probabilities. Habits use counts in the retained episode book, which has selective retention. They cannot establish a preference.
+
+No coordinates or internal keys enter this summary. Anonymous places share one display label. Object labels come from retained encounters. Keyword matching can miss questions or names. A real language model can still misinterpret evidence. Check German dialogue on the target Mac before extending access. The behavior controller never reads the summary.
