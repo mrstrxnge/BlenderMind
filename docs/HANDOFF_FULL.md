@@ -179,7 +179,7 @@ Doku: `docs/LIVE_FREIHEIT.md`. Kern:
    (siehe `docs/TODO.md`; viel davon kam von außen auf `main`).
 7. **Mochi (Derpy-Frosch)** als 3D bauen, wenn Lukas die Derpy-Variante freigibt (Konzept in
    `assets/chars/concepts/3_mochi_derpy.png` / `3_mochi_variants.png`).
-8. App nach Live-Freiheit neu bauen/DMG (in dieser Session noch nicht neu gebaut — Änderungen nur im Repo/Test).
+8. App/DMG nach Live-Freiheit gebaut (26.12. 17:23, 35-4b, 3,5 GB) und installiert; neuer Prompt ist im Bundle.
 
 ## 8. Fallen & Erfahrungswerte
 
