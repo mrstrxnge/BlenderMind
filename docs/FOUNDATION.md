@@ -37,6 +37,20 @@ Add boolean custom properties to visible meshes. Contact requires a visible hit 
 
 The collision grid stays static after eating or carrying an item. Reload resets runtime object changes.
 
+## Places and object preferences
+
+The resident remembers up to 20 place anchors. It checks routes before returning and can resume a return after resting. Only arrival near the anchor counts. A reload clears pending travel.
+
+To keep preferences across object renames, prepare a copy once from the repository root and use that copy for subsequent edits.
+
+```sh
+blender -b source.blend --python-exit-code 1 -P tools/prepare_object_ids.py -- prepared.blend
+```
+
+The tool assigns a unique string UUID in `bm_id` to local meshes and refuses existing output paths. Save changes and reload the scene to refresh identity checks. Untagged meshes retain name-based preferences. Old name-based entries are never automatically attributed to a UUID. The map path still determines the profile.
+
+Blender copies custom properties when duplicating meshes. Remove `bm_id` from the new copy and assign it a fresh UUID to preserve the original's preference. Invalid or repeated IDs disable preference lookup and learning for affected meshes. Running the tool on an ambiguous pair assigns fresh IDs to both local meshes. Linked meshes must be prepared in their source file. IDs carry no coordinates. Losing sight cancels object pursuit.
+
 ## Sessions and ownership
 
 The Swift host writes commands and heartbeats. The controller acknowledges commands, applies physical actions on Blender's main thread and publishes state.json, frames and events.jsonl. Acceptance of a command does not prove arrival. Dialogue uses a worker while the local controller can continue moving. The older CLI without `--resident` accepts validated model action proposals.

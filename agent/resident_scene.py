@@ -1,5 +1,6 @@
 """Blender-only perception and explicitly enabled, session-local interactions."""
 import math
+from .object_identity import preference_keys
 
 
 class Interactions:
@@ -8,6 +9,7 @@ class Interactions:
         self.held = ""
         self.used = set()
         self.resources = set()
+        self.preference_keys = preference_keys(bpy.context.scene.objects)
         self.targets = []
         for obj in bpy.context.scene.objects:
             if obj.type != "MESH" or obj.hide_render:
@@ -47,7 +49,9 @@ class Interactions:
                 needs.append("hunger")
             distance = (loc-origin).length
             if distance < visible.get(key,{}).get("distance",100):
-                visible[key] = dict(key=key,name=key,xy=[loc.x,loc.y],distance=distance,needs=needs)
+                visible[key] = dict(key=key,name=key,
+                                    preference_key=self.preference_keys.get(key),
+                                    xy=[loc.x,loc.y],distance=distance,needs=needs)
         for obj in self.targets:
             if obj.name == self.held or obj.hide_render:
                 continue

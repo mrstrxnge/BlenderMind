@@ -23,15 +23,60 @@ with tempfile.TemporaryDirectory() as root:
     camera.parent = char
     bpy.ops.mesh.primitive_cube_add(size=.25,location=(0,1,1.6))
     obj = bpy.context.object
+    from agent.object_identity import assign_ids, preference_keys
+    assert preference_keys([obj])[obj.name] == obj.name
+    assert assign_ids(sc.objects) == 1
+    assert assign_ids(sc.objects) == 0
+    key = "bm:" + obj["bm_id"]
     obj["bm_drinkable"] = True
     obj["bm_hydration"] = .4
     obj["bm_pickable"] = True
     bpy.ops.wm.save_as_mainfile(filepath=str(Path(root,"world.blend")))
     scene = BlenderScene((160,120))
-    r = Resident()
+    profile = Path(root, "profile.json")
+    r = Resident(profile)
     r.values["thirst"] = .8
     r.step(scene)
     assert r.values["thirst"]<.45, r.snapshot()
+    assert r.interests[key]["count"] == 1
+    r.save()
+    r.close()
+    r = Resident(profile)
+    obj.name = "Renamed"
+    scene.setup_interactions()
+    assert scene.sense()[0]["preference_key"] == key
+    r.values["thirst"] = .9
+    r.step(scene)
+    assert r.interests[key]["count"] == 2
+    r.close()
+    duplicate = obj.copy()
+    sc.collection.objects.link(duplicate)
+    duplicate.location.y = -4
+    scene.setup_interactions()
+    assert scene.sense()[0]["preference_key"] is None
+    other = Resident()
+    other.values["thirst"] = .9
+    other.step(scene)
+    assert not other.interests
+    assert assign_ids(sc.objects) == 2
+    assert obj["bm_id"] != duplicate["bm_id"]
+    assert key not in preference_keys(sc.objects).values()
+    scene.setup_interactions()
+    obj.location.y = 4
+    other = Resident()
+    other.values["thirst"] = .9
+    other.step(scene)
+    assert other.focus == obj.name
+    obj.location.y = -3
+    assert not scene.sense()
+    from unittest.mock import patch
+    with patch("agent.autonomy.pick_goal", return_value=None), patch(
+            "agent.autonomy.frontier", return_value=None):
+        other.step(scene)
+    assert other.focus is None and other.target is None
+    assert not other.visible
+    obj.location.y = 1
+    scene.state.x = scene.state.y = scene.state.yaw = 0
     assert scene.carry(False) and obj.hide_render
     assert scene.carry(True) and not obj.hide_render
     assert not scene.held

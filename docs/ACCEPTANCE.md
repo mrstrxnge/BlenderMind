@@ -25,9 +25,9 @@ The Blender integration tests require Blender. Check for skipped tests. The HTTP
 | Live model switch | Check the selected label and server readiness. Verify Blender continues and the same profile remains active |
 | Restart | Check saved memory against the previous session. Foundation does not restore pose or carried items |
 
-## Branch-specific checks
+## Navigation and decision checks
 
-Run `python3 -m unittest tests.test_resident_places` on PR #1 and `python3 -m unittest tests.test_decisionaudit` on PR #2. Repeat both on the combined tree. Check that interrupted movement is neutral and a fallback wait is distinguishable from a voluntary rest.
+Run `python3 -m unittest tests.test_resident_places tests.test_decisionaudit` and `blender -b --factory-startup --python-exit-code 1 -P tests/resident_objects_blender.py`. Check that interrupted movement is neutral and a fallback wait is distinguishable from a voluntary rest.
 
 [Long tests are deferred](TODO.md#deferred-long-tests). A passing short test is not evidence of endurance.
 

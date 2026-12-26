@@ -212,7 +212,7 @@ class Resident:
             if self.cooldown.get(o["key"],0)>self.seconds:
                 continue
             need = max([v[k] for k in o["needs"]] or [0])
-            preference = self.interests.get(o["name"],{}).get("value",.5)
+            preference = self.interests.get(o.get("preference_key", o["name"]),{}).get("value",.5)
             score = max(need, .45*v["curiosity"]+.2*v["boredom"]+.25*preference+
                         .15*traits["openness"]+.1*v["competence"]+
                         .06*traits["playfulness"]*v["joy"])-.015*o["distance"]
@@ -235,12 +235,14 @@ class Resident:
                 self.cancel()
                 if effect.get("interaction"):
                     name = obj["name"]
-                    entry = self.interests.setdefault(name,dict(count=0,value=.5))
-                    entry["count"] += 1
+                    pref = obj.get("preference_key", name)
                     reward = unit(.5+.25*v["curiosity"]+.25*v["boredom"]-.3*v["stress"])
-                    entry["value"] += .12*(reward-entry["value"])
-                    if len(self.interests)>64:
-                        del self.interests[min(self.interests,key=lambda n:self.interests[n]["count"])]
+                    if pref is not None:
+                        entry = self.interests.setdefault(pref, dict(count=0, value=.5))
+                        entry["count"] += 1
+                        entry["value"] += .12*(reward-entry["value"])
+                        if len(self.interests)>64:
+                            del self.interests[min(self.interests,key=lambda n:self.interests[n]["count"])]
                     self.goal = effect["message"]
                     self.note(self.goal)
                     traits["openness"] = unit(traits["openness"]+.002*(reward-.5))
