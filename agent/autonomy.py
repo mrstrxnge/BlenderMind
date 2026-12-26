@@ -3,20 +3,39 @@ import math
 
 
 def pick_goal(nav, x, y, visited, cell_of, excluded):
-    i0, j0 = nav.ij(x, y)
-    radius = math.ceil(8 / nav.step)
-    candidates = []
-    for i in range(i0 - radius, i0 + radius + 1):
-        for j in range(j0 - radius, j0 + radius + 1):
-            if not nav.ok(i, j):
-                continue
-            tx, ty = nav.center(i, j)
-            d = math.hypot(tx - x, ty - y)
-            cell = cell_of(tx, ty)
-            if 2 <= d <= 8 and cell not in visited and cell not in excluded:
-                candidates.append((abs(d - 4), tx, ty, cell))
+    # Cache only center geometry for the last pose. Walkability, visits and
+    # temporary exclusions are read again even when the resident stays still.
+    key = (x, y, nav.step, getattr(nav, "x0", None), getattr(nav, "y0", None))
+    cached = getattr(nav, "_goal_geometry", None)
+    if cached is not None and cached[0] == key:
+        candidates = cached[1]
+    else:
+        i0, j0 = nav.ij(x, y)
+        radius = math.ceil(8 / nav.step)
+        if cached is not None:
+            nav._goal_geometry = cached = None
+        candidates = []
+        left, right = i0-radius, i0+radius+1
+        bottom, top = j0-radius, j0+radius+1
+        if hasattr(nav, "w") and hasattr(nav, "h"):
+            left, right = max(0,left), min(nav.w,right)
+            bottom, top = max(0,bottom), min(nav.h,top)
+        for i in range(left, right):
+            for j in range(bottom, top):
+                tx, ty = nav.center(i, j)
+                d = math.hypot(tx - x, ty - y)
+                if 2 <= d <= 8:
+                    candidates.append((abs(d - 4), tx, ty, i, j))
+        candidates.sort()
+        if len(candidates) <= 4096 and hasattr(nav, "__dict__"):
+            nav._goal_geometry = (key, candidates)
     seen = set()
-    for _, tx, ty, cell in sorted(candidates):
+    for _, tx, ty, i, j in candidates:
+        if not nav.ok(i, j):
+            continue
+        cell = cell_of(tx, ty)
+        if cell in visited or cell in excluded:
+            continue
         if cell in seen:
             continue
         if len(seen) == 12:

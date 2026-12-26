@@ -102,10 +102,17 @@ def height_at(x, y):
     fy = (y - hm["y0"]) / hm["step"] - 0.5
     w, h = hm["w"], hm["h"]
     z = hm["z"]
-    i0 = int(math.floor(fx)); j0 = int(math.floor(fy))
-    i1 = min(w - 1, max(0, i0 + 1)); j1 = min(h - 1, max(0, j0 + 1))
-    i0 = min(w - 1, max(0, i0)); j0 = min(h - 1, max(0, j0))
-    tx = min(1.0, max(0.0, fx - i0)); ty = min(1.0, max(0.0, fy - j0))
+    i0, j0 = math.floor(fx), math.floor(fy)
+    if 0 <= i0 < w-1 and 0 <= j0 < h-1:
+        i1, j1 = i0+1, j0+1
+        tx, ty = fx-i0, fy-j0
+    else:
+        i1 = min(w-1, max(0, i0+1))
+        j1 = min(h-1, max(0, j0+1))
+        i0 = min(w-1, max(0, i0))
+        j0 = min(h-1, max(0, j0))
+        tx = min(1., max(0., fx-i0))
+        ty = min(1., max(0., fy-j0))
 
     def v(j, i):
         val = z[j][i]

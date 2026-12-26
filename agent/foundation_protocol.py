@@ -15,7 +15,7 @@ def atomic_json(path, value):
     fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump(value, f, ensure_ascii=False, allow_nan=False)
+            f.write(json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":")))
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, path)

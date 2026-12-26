@@ -181,14 +181,16 @@ def build_run_summary(run_dir, mind=None, policy=None):
     mp = os.path.join(rd, "meta.json")
     if os.path.exists(mp):
         try:
-            meta = json.load(open(mp, encoding="utf-8"))
+            with open(mp, encoding="utf-8") as source:
+                meta = json.load(source)
         except Exception:  # noqa: BLE001
             meta = {}
     snap = None
     sp = os.path.join(rd, "policy_snapshot.json")
     if os.path.exists(sp):
         try:
-            snap = json.load(open(sp, encoding="utf-8"))
+            with open(sp, encoding="utf-8") as source:
+                snap = json.load(source)
         except Exception:  # noqa: BLE001
             snap = None
     model = [e for e in logs if e.get("quelle") == "modell" or e.get("prompt_tokens")]

@@ -1,6 +1,7 @@
 """Phase 2D: Konsolidierung/Archiv (verlustfrei, superseded_by, Crash-Repair), Chat-Entkopplung, ChatGate-History."""
 import json
 import os
+from pathlib import Path
 import shutil
 import sys
 import tempfile
@@ -60,9 +61,9 @@ class ConsolidationLosslessTests(unittest.TestCase):
         self.assertNotIn(b["id"], [e["id"] for e in st2.memory_entries(k=0)])
         self.assertIn(summary["id"], [e["id"] for e in st2.memory_entries(k=0)])
         # idempotent: zweiter Load ändert nichts
-        raw1 = open(os.path.join(self.mind.dir, "memory.jsonl"), encoding="utf-8").read()
+        raw1 = Path(os.path.join(self.mind.dir, "memory.jsonl")).read_text(encoding="utf-8")
         M.MindStore(self.mind.dir)
-        self.assertEqual(raw1, open(os.path.join(self.mind.dir, "memory.jsonl"), encoding="utf-8").read())
+        self.assertEqual(raw1, Path(os.path.join(self.mind.dir, "memory.jsonl")).read_text(encoding="utf-8"))
 
     def test_cycles_removed_by_repair(self):
         entries = [{"id": 1, "text": "a", "superseded_by": 2}, {"id": 2, "text": "b", "superseded_by": 1},
@@ -98,7 +99,7 @@ class ConsolidationLosslessTests(unittest.TestCase):
         stats = self.cm.consolidate(40 + CM.ARCHIVE_AFTER_TICKS + 100)
         self.assertGreaterEqual(stats["archiviert"], 1)
         self.assertEqual([x for x in self.mind.memory if x["text"] == "Der Bach ist schön."], [])
-        arch = [json.loads(l) for l in open(os.path.join(self.mind.dir, "memory_archiv.jsonl"), encoding="utf-8") if l.strip()]
+        arch = [json.loads(l) for l in Path(os.path.join(self.mind.dir, "memory_archiv.jsonl")).read_text(encoding="utf-8").splitlines() if l.strip()]
         self.assertEqual(len([x for x in arch if x["text"] == "Der Bach ist schön."]), 1)
 
     def test_superseded_originals_archived_after_grace_but_resolvable(self):
@@ -116,7 +117,7 @@ class ConsolidationLosslessTests(unittest.TestCase):
         stats = self.cm.consolidate(20 + CM.ARCHIVE_AFTER_TICKS // 2 + 5)
         self.assertEqual(stats["archiviert"], 2)
         self.assertNotIn(a["id"], [e["id"] for e in self.mind.memory])
-        arch = [json.loads(l) for l in open(os.path.join(self.mind.dir, "memory_archiv.jsonl"), encoding="utf-8") if l.strip()]
+        arch = [json.loads(l) for l in Path(os.path.join(self.mind.dir, "memory_archiv.jsonl")).read_text(encoding="utf-8").splitlines() if l.strip()]
         archived = {e["id"]: e for e in arch}
         self.assertIn(a["id"], archived)
         self.assertEqual(archived[a["id"]]["text"], a["text"])
@@ -164,7 +165,7 @@ class ChatDecoupleAndHistoryTests(unittest.TestCase):
         g1.receive(["erzähl was"], self.mind, tick=1)
         answer = "Die Brücke über den Bach ist aus altem Holz."
         self.assertTrue(g1.answer_with(answer, tick=2, mind=self.mind))
-        lines = [json.loads(l) for l in open(self.hist, encoding="utf-8") if l.strip()]
+        lines = [json.loads(l) for l in Path(self.hist).read_text(encoding="utf-8").splitlines() if l.strip()]
         self.assertEqual(len(lines), 1)
         for k in ("t", "tick", "session", "model", "text", "norm_sha1"):
             self.assertIn(k, lines[0])

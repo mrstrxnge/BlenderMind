@@ -98,7 +98,12 @@ def five_rays(x, y, yaw_deg, colliders, max_dist=30.0):
 
 def circle_blocked(x, y, r, colliders):
     """True, wenn ein Kreis (x, y, r) einen Kollider überlappt."""
-    cands = colliders.near(x, y, r) if hasattr(colliders, "near") else colliders
+    # Buckets already include each obstacle expanded by PAD on every side.
+    if type(colliders) is ColliderIndex and 0 <= r <= colliders.PAD:
+        cell = colliders.cell
+        cands = colliders.grid.get((math.floor(x/cell), math.floor(y/cell)), ())
+    else:
+        cands = colliders.near(x, y, r) if hasattr(colliders, "near") else colliders
     for c in cands:
         if c[0] == "box":
             _, xmin, xmax, ymin, ymax = c

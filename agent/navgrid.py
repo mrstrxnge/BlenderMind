@@ -7,6 +7,8 @@ import heapq
 import math
 
 SQRT2 = math.sqrt(2.0)
+_NEIGHBORS = ((1,0,1.), (-1,0,1.), (0,1,1.), (0,-1,1.),
+              (1,1,SQRT2), (1,-1,SQRT2), (-1,1,SQRT2), (-1,-1,SQRT2))
 
 
 class NavGrid:
@@ -81,7 +83,7 @@ class NavGrid:
         g = {start: 0.0}
         came = {}
         heap = [(h(si, sj), 0.0, sj * W + si)]
-        counter = 0
+        walk, height = self.walk, self.h
         closed = set()
         expanded = 0
         ok = self.ok
@@ -96,21 +98,21 @@ class NavGrid:
             if expanded > max_nodes:
                 return None
             cj, ci = divmod(cur, W)
-            for dj, di, cost in ((1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0),
-                                 (1, 1, SQRT2), (1, -1, SQRT2), (-1, 1, SQRT2), (-1, -1, SQRT2)):
+            current_cost = g[cur]
+            for dj, di, cost in _NEIGHBORS:
                 ni, nj = ci + di, cj + dj
-                if not ok(ni, nj):
+                if not (0 <= ni < W and 0 <= nj < height):
                     continue
-                if dj and di:
-                    # kein diagonales Durchschneiden von Ecken
-                    if not ok(ci + di, cj) or not ok(ci, cj + dj):
-                        continue
                 nidx = nj * W + ni
-                ng = g[cur] + cost
+                if walk[nidx] != 1:
+                    continue
+                # Both adjacent cardinal cells must be clear for a diagonal.
+                if dj and di and (walk[cur+di] != 1 or walk[nidx-di] != 1):
+                    continue
+                ng = current_cost + cost
                 if ng < g.get(nidx, 1e18):
                     g[nidx] = ng
                     came[nidx] = cur
-                    counter += 1
                     heapq.heappush(heap, (ng + h(ni, nj), ng, nidx))
         if goal not in came and start != goal:
             return None

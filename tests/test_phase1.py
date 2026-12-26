@@ -4,6 +4,7 @@ Alles pur/deterministisch, keine LLM-Aufrufe, kein bpy.
 """
 import json
 import os
+from pathlib import Path
 import shutil
 import sys
 import tempfile
@@ -178,7 +179,7 @@ class ProvenanceTests(unittest.TestCase):
     def test_mindstore_migration_idempotent_on_copy(self):
         tmp, mind_dir = self._legacy_mind()
         try:
-            before = [json.loads(l) for l in open(os.path.join(mind_dir, "memory.jsonl"), encoding="utf-8")]
+            before = [json.loads(l) for l in Path(os.path.join(mind_dir, "memory.jsonl")).read_text(encoding="utf-8").splitlines()]
             store = M.MindStore(mind_dir)
             self.assertEqual(len(store.memory), 4)
             by_id = {e["id"]: e for e in store.memory}
@@ -193,14 +194,14 @@ class ProvenanceTests(unittest.TestCase):
                 self.assertEqual(new["text"], old["text"])
                 self.assertEqual(new["art"], old["art"])
                 self.assertEqual(new["tick"], old["tick"])
-            raw1 = open(os.path.join(mind_dir, "memory.jsonl"), encoding="utf-8").read()
+            raw1 = Path(os.path.join(mind_dir, "memory.jsonl")).read_text(encoding="utf-8")
             # Retrieval-Verhalten unverändert (gespraech-Einträge zählen nicht als recent)
             got = store.retrieve(["windmühle"], k=2)
             self.assertEqual([e["text"] for e in got],
                              ["Neue Ecke bei (x=1, y=2) entdeckt.", "Die Windmühle verbirgt ein Geheimnis."])
             # zweiter Load: keine Änderung, Bytes identisch
             M.MindStore(mind_dir)
-            raw2 = open(os.path.join(mind_dir, "memory.jsonl"), encoding="utf-8").read()
+            raw2 = Path(os.path.join(mind_dir, "memory.jsonl")).read_text(encoding="utf-8")
             self.assertEqual(raw1, raw2)
             # neue Einträge: legacy_inferred=False, Origin aus Pfad
             e = store.add_memory("erkenntnis", "Der Bach ist laut.", 10, wichtig=True)
@@ -375,11 +376,11 @@ class PolicyTests(unittest.TestCase):
         tmp = tempfile.mkdtemp(prefix="bm_pol_")
         try:
             fp = os.path.join(tmp, "policy.json")
-            json.dump({"context_audit": {"budget_tokens_est": 900}}, open(fp, "w"))
+            Path(fp).write_text(json.dumps({"context_audit": {"budget_tokens_est": 900}}), encoding="utf-8")
             q = POL.load_policy(path=fp, preset="dedupe")
             self.assertEqual(q["context_audit"]["budget_tokens_est"], 900)
             self.assertTrue(q["dedupe"]["enabled"])
-            json.dump({"gibtsnicht": 1}, open(fp, "w"))
+            Path(fp).write_text(json.dumps({"gibtsnicht": 1}), encoding="utf-8")
             with self.assertRaises(ValueError):
                 POL.load_policy(path=fp)
             with self.assertRaises(ValueError):
@@ -530,9 +531,9 @@ class RunSummaryAndReportTests(unittest.TestCase):
                       {"t": "x", "von": "beobachter", "text": "wie heißt du?"},
                       {"t": "x", "von": "wesen", "text": "Mein Name ist Lila."}):
                 f.write(json.dumps(c, ensure_ascii=False) + "\n")
-        before = open(os.path.join(self.mind_dir, "memory.jsonl"), encoding="utf-8").read()
+        before = Path(os.path.join(self.mind_dir, "memory.jsonl")).read_text(encoding="utf-8")
         rep = CR.analyze_mind(self.mind_dir)
-        after = open(os.path.join(self.mind_dir, "memory.jsonl"), encoding="utf-8").read()
+        after = Path(os.path.join(self.mind_dir, "memory.jsonl")).read_text(encoding="utf-8")
         self.assertEqual(before, after)
         self.assertEqual(rep["memory"]["inventory"]["origins"].get("hypothesis"), 4)
         self.assertGreaterEqual(rep["self_statement_monitor"]["stats"]["opening_loop"], 1)

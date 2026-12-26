@@ -1,6 +1,7 @@
 """Phase 2C: Write-Time Memory Policy — konservative Dedupe, geschützte Ereignisse, Zähler, Cluster, Metadaten."""
 import json
 import os
+from pathlib import Path
 import shutil
 import sys
 import tempfile
@@ -165,7 +166,7 @@ class MindStoreDedupeTests(unittest.TestCase):
         self.assertEqual(a["policy_version"], 1)
         self.assertEqual(a["world_id"], "Map_200x200")
         # Originaltext der zweiten Erwähnung liegt im Mention-Archiv
-        lines = [json.loads(x) for x in open(os.path.join(self.mind_dir, "memory_mentions.jsonl"), encoding="utf-8") if x.strip()]
+        lines = [json.loads(x) for x in Path(os.path.join(self.mind_dir, "memory_mentions.jsonl")).read_text(encoding="utf-8").splitlines() if x.strip()]
         self.assertEqual(len(lines), 1)
         self.assertEqual(lines[0]["target_id"], a["id"])
         self.assertTrue(lines[0]["text"].endswith("!"))
@@ -223,9 +224,9 @@ class MindStoreDedupeTests(unittest.TestCase):
         self.assertIsNone(e["last_confirmed"])
         self.assertNotIn("created_by_model", e)     # keine künstlichen Felder für Altbestand
         self.assertTrue(e["legacy_inferred"])
-        raw1 = open(os.path.join(self.mind_dir, "memory.jsonl"), encoding="utf-8").read()
+        raw1 = Path(os.path.join(self.mind_dir, "memory.jsonl")).read_text(encoding="utf-8")
         M.MindStore(self.mind_dir)
-        self.assertEqual(raw1, open(os.path.join(self.mind_dir, "memory.jsonl"), encoding="utf-8").read())
+        self.assertEqual(raw1, Path(os.path.join(self.mind_dir, "memory.jsonl")).read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

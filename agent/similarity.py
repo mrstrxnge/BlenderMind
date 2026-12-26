@@ -86,7 +86,10 @@ def jaccard(a, b):
 
 
 def _trigram_set(text):
-    s = fold(text)
+    return _grams(fold(text))
+
+
+def _grams(s):
     if len(s) < 3:
         return {s} if s else set()
     return {s[i:i + 3] for i in range(len(s) - 2)}
@@ -94,6 +97,10 @@ def _trigram_set(text):
 
 def trigram_cosine(a, b):
     ga, gb = _trigram_set(a), _trigram_set(b)
+    return _cosine(ga, gb)
+
+
+def _cosine(ga, gb):
     if not ga or not gb:
         return 0.0
     return len(ga & gb) / ((len(ga) * len(gb)) ** 0.5)
@@ -181,9 +188,11 @@ def compare_claims(a, b, *, jaccard_min=0.70, trigram_min=0.80, similar_min_jacc
     anschlägt (Verneinung, Zeitbezug, Absicht vs. Erlebnis, Zahlen, Entitäten). Im Zweifel: False.
     """
     raw_a, raw_b = str(a or ""), str(b or "")
-    ta, tb = all_tokens(raw_a), all_tokens(raw_b)
-    j = jaccard_tokens(set(content_tokens(raw_a)), set(content_tokens(raw_b)))
-    t = trigram_cosine(raw_a, raw_b)
+    fa, fb = fold(raw_a), fold(raw_b)
+    ta, tb = fa.split(), fb.split()
+    j = jaccard_tokens((w for w in ta if len(w) >= 4 and w not in STOPWORDS),
+                       (w for w in tb if len(w) >= 4 and w not in STOPWORDS))
+    t = _cosine(_grams(fa), _grams(fb))
     similar = (j >= jaccard_min) or (t >= trigram_min and j >= similar_min_jaccard)
     reasons = []
 
@@ -209,8 +218,10 @@ def compare_claims(a, b, *, jaccard_min=0.70, trigram_min=0.80, similar_min_jacc
         reasons.append("numbers")
     # Entitäten-Guard kalibriert (Phase 2B): nicht mehr jede abweichende Nebennennung blockiert,
     # sondern nur wenn sich der Hauptbezug unterscheidet ODER die Entitätsmengen disjunkt sind.
-    ea, eb = entities(raw_a), entities(raw_b)
-    pa, pb = primary_entities(raw_a), primary_entities(raw_b)
+    ordered_a = dict.fromkeys(entity_tokens(raw_a))
+    ordered_b = dict.fromkeys(entity_tokens(raw_b))
+    ea, eb = ordered_a.keys(), ordered_b.keys()
+    pa, pb = list(ordered_a)[:2], list(ordered_b)[:2]
     if (ea and eb and not (ea & eb)) or (pa and pb and pa != pb):
         reasons.append("entities")
 

@@ -74,7 +74,7 @@ def iso_now():
 def write_atomic(path, obj):
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(obj, f, ensure_ascii=False)
+        f.write(json.dumps(obj, ensure_ascii=False, separators=(",", ":")))
     os.replace(tmp, path)
 
 

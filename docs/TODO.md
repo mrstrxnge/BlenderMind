@@ -2,6 +2,7 @@
 
 ## Short checks
 
+- [ ] Repeat the [core performance check](CORE_PERFORMANCE.md) on macOS and measure app memory during profile saves and model switches.
 - [ ] Run the [Mac smoke checks](ACCEPTANCE.md) in the original scene with a real model. Record the commit, model pair, context, scene and any failures.
 - [ ] Verify [object preferences](FOUNDATION.md) in the Mac app after saving and reloading an edited production map. Automated coverage includes a rename, duplicate IDs and a move behind the camera.
 - [ ] Compare prompts and actions with identical inputs before and after decision logging on the production map.
