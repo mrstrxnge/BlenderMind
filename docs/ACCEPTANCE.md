@@ -5,7 +5,9 @@ Run from the repository root. Record the commit, OS, Blender version, model, sce
 ## Short checks
 
 ```bash
-python3 -m unittest tests.test_resident tests.test_foundation
+python3 -m unittest tests.test_resident tests.test_foundation tests.test_resident_places tests.test_decisionaudit
+python3 -m unittest tests.test_experience tests.test_autobiography tests.test_selfmodel tests.test_selfquery
+python3 -m unittest tests.test_core_performance tests.test_memory_performance
 python3 -m unittest tests.test_phase1 tests.test_phase2a tests.test_memorypolicy tests.test_phase2d
 python3 -m unittest tests.test_foundation_blender
 blender -b --factory-startup --python-exit-code 1 -P tests/resident_objects_blender.py
@@ -19,6 +21,7 @@ The Blender integration tests require Blender. Check for skipped tests. The HTTP
 | --- | --- |
 | Foundation fixture | Start paused, render a POV frame and take a single step |
 | Chat while paused | A reply arrives without advancing time, pose or tick |
+| Self-questions | With a real model, compare a new profile and an experienced copy. Ask about habits, preferences and changes. Check each answer against the profile and note unsupported claims |
 | Automatic movement | Pause stops further steps. Stop exits cleanly |
 | Edit a working copy | A successful reload replaces the frame. A broken export leaves the previous map active |
 | Real model | Verify a visible scene detail against the actual frame and check an unrelated follow-up |
@@ -27,7 +30,9 @@ The Blender integration tests require Blender. Check for skipped tests. The HTTP
 
 ## Navigation and decision checks
 
-Run `python3 -m unittest tests.test_resident_places tests.test_decisionaudit` and `blender -b --factory-startup --python-exit-code 1 -P tests/resident_objects_blender.py`. Check that interrupted movement is neutral and a fallback wait is distinguishable from a voluntary rest.
+Use the [decision audit](AUTONOMY_AUDIT.md) to distinguish a fallback wait from a voluntary rest. In Foundation, verify that an interrupted route supplies no preference evidence. Check that renaming a tagged object preserves its history and duplicating its ID suppresses ambiguous learning.
+
+For Live chat and telemetry, run `python3 -m unittest tests.test_live_blender.LiveBlenderTests.test_phase1_telemetry_chat_gate_loop_audit_summary tests.test_live_blender.LiveBlenderTests.test_chat_message_reaches_state_and_answer` with Blender and a compatible world. For performance changes, compare event payloads across revisions and rerun the [benchmarks](CORE_PERFORMANCE.md).
 
 [Long tests are deferred](TODO.md#deferred-long-tests). A passing short test is not evidence of endurance.
 

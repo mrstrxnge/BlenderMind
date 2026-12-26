@@ -10,7 +10,7 @@ From the repository root, replace PROFILE with the file for the desired map.
 python3 tools/self_report.py "$HOME/Library/Application Support/BlenderMind/Foundation/profiles/PROFILE.json"
 ```
 
-The command reads JSON directly. It does not open a resident, acquire its writer lock or update the profile. Output includes local object names, coordinates and state, so review it before sharing. An empty hypotheses object means no comparable evidence remains. Check the assessment field on individual decisions to see why.
+The command reads JSON directly. It does not open a resident, acquire its writer lock or update the profile. Output includes local object names, coordinates and state, so review it before sharing. An empty hypotheses object means the raw sample window contains no qualifying comparisons. The separate `history` field summarizes time-separated observations and can extend beyond that window. Check the assessment field on individual decisions to see why.
 
 ## Phase 1 — Evidence
 
@@ -45,6 +45,8 @@ Reversal checks take precedence. These thresholds are engineering choices, not v
 Run `python3 -m unittest tests.test_selfmodel`. The differential test compares actions, poses, snapshots, profile content apart from audit metadata, and recall against `Resident(passive=False)`. This test switch is internal to Python. The UI and Live controller are unchanged. The production-map comparison and long tests remain in [TODO](TODO.md).
 
 ## Time-aware dialogue access
+
+The [query filter](../agent/selfquery.py) selects relevant questions. The [context builder](../agent/selfcontext.py) summarizes observations. Test both with `python3 -m unittest tests.test_selfquery`.
 
 Foundation answers selected German questions about choices, habits or changes from a read-only summary. The earlier inspector status is diagnostic only. The new dialogue path uses a separate time filter. It never writes from a conversation, requests another inference or weights an action.
 

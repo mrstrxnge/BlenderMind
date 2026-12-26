@@ -26,8 +26,10 @@ The optional trace prints one JSON object per classified step followed by the su
 
 The existing Live tick log and Foundation action_result events now carry an additive decision object. Owner describes the source of the step, stage distinguishes selections, continuations, command steps, fallbacks and uncertain waits. A queued model plan retains the model label. Autopilot steps carry the local label even when following a model-selected goal. The optional target_by field identifies local coordinate resolution. Outcome describes what the controller reported, not a second physical verification.
 
-A high local step count may reflect a long route. Inspect the sequence around interruptions, fallback waits and repeated selections before changing behavior. Compare runs with the same world, profile copy and model. Keep model errors separate from voluntary rest. No new model requests, state writes to profiles, or changes to decision rules are required.
+A high local step count may reflect a long route. Inspect the sequence around interruptions, fallback waits and repeated selections before changing behavior. Compare runs with the same world, profile copy and model. Keep model errors separate from voluntary rest. Running the inspector makes no model requests and writes no profile data.
 
 ## Limits
 
-This first pass does not assign a persistent ID to each intention, infer hidden model reasoning, or trace every rejected candidate. It does not cover manual inventory commands or count dialogue as movement. The app UI remains unchanged. Field names and reasons are diagnostic data, never inputs to the agent.
+The step report counts executed actions. In Foundation resident mode, the passive recorder also groups route steps under a profile-local `decision_id`. The selection may still be pending in an early step. Inspect the [saved profile](SELF_MODEL.md) for the final outcome, exclusions and counterexamples. Live does not share these profile IDs.
+
+Manual inventory commands, hidden model reasoning and some rejected candidates are outside the step report. Dialogue never counts as movement. The dialogue summary uses selected evidence, not the raw diagnostic trace.

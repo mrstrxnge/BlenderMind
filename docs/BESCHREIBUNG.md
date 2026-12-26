@@ -20,6 +20,10 @@ In [Foundation](../agent/resident.py), the resident evaluates nearby visible obj
 
 Live records the source of a memory separately from its evidence status. A model's guess stays a hypothesis. The optional dedupe policy groups similar statements while retaining references. The [offline report](COGNITIVE_HOMEOSTASIS_PHASE2.md) describes the measured effect on stored entries. It does not establish an improvement in live dialogue.
 
+Foundation keeps [personal episodes](FOUNDATION.md#autobiographical-memory) in the map profile. A visit can be frequent because it meets a need. The [self-model](SELF_MODEL.md) separately records choices between comparable alternatives. Selected German questions can retrieve a small summary of earlier and recent choices. Chat cannot add evidence or change the selection rules.
+
+Use the [decision report](AUTONOMY_AUDIT.md) to trace physical steps. A single goal can span several steps. Use the [profile inspector](SELF_MODEL.md#inspect-a-profile) for grouped choices and counterexamples.
+
 See the [A–Z scope](VISION_I_Z.md) for design requirements and the [handoff](HANDOFF.md) for implementation status.
 
 [Earlier detailed notes in German](https://github.com/mrstrxnge/BlenderMind/blob/70092261bed2ecaecd0ee745b6791adc25db3dfb/docs/BESCHREIBUNG.md)

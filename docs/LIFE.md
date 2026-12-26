@@ -28,9 +28,12 @@ Use an isolated directory for a model-free background run. This exercises the lo
 demo="$(mktemp -d)"
 python3 -m agent.live --background --mind-dir "$demo/mind" --run-dir "$demo/run" --test-ticks 3
 python3 tools/cognition_report.py --run "$demo/run" --mind "$demo/mind"
+python3 tools/decision_report.py "$demo/run"
 ```
 
 Live uses `baseline` by default. To try write-time grouping on a separate test profile, add `--preset dedupe` to the Python command. Inspect log.jsonl, run_summary.json and policy_snapshot.json. The context audit estimates token counts. Keep raw logs private as they can contain conversation text.
+
+The [decision report](AUTONOMY_AUDIT.md) counts steps by source and outcome. The cognition report compares stored memories and summarizes the run. Log analysis reads prompt text one line at a time. Similarity checks reuse temporary features during each batch. See [measurements and tradeoffs](CORE_PERFORMANCE.md#memory-analysis-and-reporting).
 
 See [acceptance](ACCEPTANCE.md) and [deferred tests](TODO.md).
 

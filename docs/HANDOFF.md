@@ -1,20 +1,33 @@
 # Engineering handoff
 
-Reviewed 25 December 2026 against [7009226](https://github.com/mrstrxnge/BlenderMind/commit/70092261bed2ecaecd0ee745b6791adc25db3dfb). Check pull request status before starting new work.
+Reviewed 26 December 2026 against [00a5867](https://github.com/mrstrxnge/BlenderMind/commit/00a586786cc25a7aa8f6e861bc1bf85b3477597a). This describes source on main. The latest changes still need a native Mac build and acceptance with a real model.
 
-## On main
+## Start here
 
-- [Foundation](FOUNDATION.md) runs one resident with local action selection, A* and a separate dialogue worker. Familiar places are bounded coordinate pairs. The current selector takes the first eligible familiar point.
-- [Live](LIFE.md) supports local model switching, commands, queued plans and autopilot. The [memory policy](../agent/memorypolicy.py) has a baseline preset and optional write-time dedupe. An offline historical replay reduced 126 active entries to 93. This is a storage result, not a live behavioral evaluation.
-- [Lila](LILA_DESIGN.md) is a standalone design. The character is not installed in the world.
+The next useful check is a short Mac session on the M4 Pro with 24 GB unified memory. Use the [acceptance checklist](ACCEPTANCE.md) and [model comparison](MODELS.md#short-comparison). Keep the [long tests](TODO.md#deferred-long-tests) deferred. Work with one resident, one profile writer and a disposable copy for experiments.
 
-## Open branches at review
+## Current behavior
 
-[PR #1](https://github.com/mrstrxnge/BlenderMind/pull/1) checks routes and actual arrival, resumes a visit after rest and updates per-place preferences. [PR #2](https://github.com/mrstrxnge/BlenderMind/pull/2) records decision sources and adds a [read-only inspector](https://github.com/mrstrxnge/BlenderMind/blob/codex/decision-audit/docs/AUTONOMY_AUDIT.md). Both touch Resident. Check the combined diff and run both test sets before integration. The report command requires the audit branch.
+- **[Foundation](FOUNDATION.md)** selects actions locally in resident mode. It checks familiar routes with A*, verifies arrival and can resume a return after rest. A saved purpose is reassessed on restart. The active route, pose and carried object are session-local. Dialogue can affect social needs but cannot issue physical commands.
+- **Experience and identity.** Tagged meshes use stable IDs. Ambiguous copies cannot inherit preferences. The resident learns measured hunger and thirst relief and can revisit the remembered viewpoint. A failed sighting provides limited evidence. Do not query hidden coordinates to resolve it.
+- **[Self-model](SELF_MODEL.md).** The profile stores bounded episodes, decisions and comparable choices. Selected German questions can retrieve up to three past episodes and two summaries. Dialogue cannot write evidence. The controller does not use these assessments for scoring. Keep spontaneous reflection and behavioral feedback deferred.
+- **[Live](LIFE.md)** supports observer commands, queued plans, local navigation and model switching. The default remains `baseline`. Try `--preset dedupe` on a separate profile. The earlier 126-to-93 result came from an offline replay of one profile. Live and Foundation use different storage and action interfaces.
+- **Integration.** [PR #1](https://github.com/mrstrxnge/BlenderMind/pull/1) and [PR #2](https://github.com/mrstrxnge/BlenderMind/pull/2) are merged. The [decision inspector](AUTONOMY_AUDIT.md) works on main. [Lila's character design](LILA_DESIGN.md) remains separate from the runtime character.
+
+## What was verified
+
+| Area | Evidence and limits |
+| --- | --- |
+| Python | The latest Linux run passed 179 selected tests, including six memory performance regressions. This count covers the available test selection. |
+| Blender | The latest memory changes passed two Live tests with scripted replies, covering chat and telemetry. The previous core round also checked Foundation with a mock HTTP server, object interactions and two Live navigation tests. |
+| Navigation | Three paired 300-step lab runs matched all 900 event payloads. An attempted A* shortcut changed a route at a floating-point tie and was removed. Compare event payloads across revisions even when both replays pass individually. |
+| Reporting | The memory update reuses text features within a batch and streams log statistics. Duplicate analysis trades temporary allocations for speed. See [benchmarks and reproduction](CORE_PERFORMANCE.md). |
 
 ## Next session
 
-Follow the [short checklist](STANDBY.md). Keep the long experiments on the [backlog](TODO.md). Preserve one writer, profile compatibility and the separation between resident chat and physical actions. Record actual test coverage, including which scene, model and mode ran.
+1. Run the [short checks](ACCEPTANCE.md#short-checks). Record the code revision, scene, model, mode and whether responses were scripted.
+2. On the Mac, verify an edited tagged scene, a changed water source, profile continuity and German self-questions. Compare 4B and 9B from equivalent profile copies. Test Live switching separately and check for stale replies and orphan processes.
+3. Inspect the results with the [diagnostic tools](README.md#inspect-a-run). Protect raw logs and profile reports. Keep remaining work in [TODO](TODO.md).
 
 ## Historical implementation notes
 

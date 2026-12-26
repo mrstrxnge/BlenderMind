@@ -1,17 +1,20 @@
 # BlenderMind
 
-BlenderMind is a macOS experiment in embodied AI. Watch a single resident explore a Blender world, remember places and respond to you through a local vision-language model.
+BlenderMind is a macOS experiment in embodied AI. Follow one resident through a Blender world and talk to it using a local vision-language model.
 
-**Live** lets you walk alongside the resident and switch models during a session. **Foundation** lets you open a Blender scene and observe how local navigation, needs and memory shape behavior.
+- **[Live](docs/LIFE.md)** lets you walk alongside the resident and switch models during a session.
+- **[Foundation](docs/FOUNDATION.md)** lets you open a Blender scene, watch the resident return to familiar places and ask about past experiences. A local controller handles movement.
+
+The two modes use separate profiles.
 
 ## Try Foundation
 
-With Blender, Python 3 and the Swift toolchain installed on macOS, run this from the repository root.
+On macOS 14 or later, install Blender, Python 3 and the Swift toolchain. From the repository root, run
 
 ```bash
 bash tools/run_foundation_mac.sh --fixture --mock
 ```
 
-Click **Starten**. The demo uses a temporary world and scripted replies. See the [Foundation guide](docs/FOUNDATION.md) to use a real model or your own scene.
+Click **Starten**, then **Einzelschritt**. The demo uses a temporary scene and scripted replies. See [local models](docs/MODELS.md) to try a real conversation.
 
-[Live app](docs/LIFE.md) · [Local models](docs/MODELS.md) · [Documentation](docs/README.md) · [To-do](docs/TODO.md) · [Asset credits](assets/README.md)
+[Documentation](docs/README.md) · [Engineering handoff](docs/HANDOFF.md) · [Open work](docs/TODO.md) · [Asset credits](assets/README.md)

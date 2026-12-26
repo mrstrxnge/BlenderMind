@@ -19,7 +19,7 @@ Run `bash tools/run_foundation_mac.sh --mock` and select a .blend file before st
 ## What the UI shows
 
 - **Welt** displays the resident camera and optional observer views. Only the resident view goes to the model. The navigation preview shows the grid and route.
-- **Bewohner** shows simulated needs. Hunger and thirst depend on available resources.
+- **Bewohner** shows simulated needs. Hunger and thirst appear after the resident observes a corresponding resource or recalls its effect.
 - **Erinnerungen** and **Entwicklung** show recent experiences, preferences and trends.
 - **System** reports controller results, timings, server token counts and collisions.
 
@@ -76,6 +76,8 @@ Run `python3 -m unittest tests.test_autobiography tests.test_experience` to chec
 ## Passive self-model
 
 The [self-model report](SELF_MODEL.md) reconstructs patterns in comparable object choices and successful returns. It tracks contrary evidence and changes in support. The controller never uses these assessments. Selected German self-questions receive a separate time-aware summary with uncertainty and counterexamples.
+
+For a short check with a real model, ask *Was magst du?* and *Warum kommst du immer wieder hierher?* The first asks about choices. The second asks about repeated encounters. Try *Hast du dich verändert?* after collecting comparable observations over time. An empty profile has no history to support a trend. The scripted fixture checks the interface only.
 
 ## Sessions and ownership
 
