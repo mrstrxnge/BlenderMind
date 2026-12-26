@@ -123,20 +123,30 @@ def decide(new_entry, existing, *, policy=None, max_compare=120):
     norm_new = _norm_exact(new_entry.get("text"))
     ev_new = _evidence_key(new_entry)
 
-    active = [e for e in (existing or []) if isinstance(e, dict) and not e.get("superseded_by")]
-    cand = active[-max(1, int(max_compare)):]
+    limit = max(1, int(max_compare))
+    # Lists are already chronological. Avoid copying the entire profile for a short tail.
+    rows = existing or ()
+    if not isinstance(rows, (list, tuple)):
+        rows = list(rows)
+    candidate = None
     compared = 0
     similar_other = None      # ähnliches, aber nicht mergebares Gegenstück (für cluster_id)
 
-    for e in reversed(cand):
+    for e in reversed(rows):
+        if compared >= limit:
+            break
+        if not isinstance(e, dict) or e.get("superseded_by"):
+            continue
         compared += 1
         text_e = e.get("text", "")
         exact = _norm_exact(text_e) == norm_new
         rep = None
         if not exact:
-            rep = SIM.compare_claims(text_e, new_entry.get("text", ""), jaccard_min=j_same, trigram_min=t_same,
-                                     similar_min_jaccard=j_min)
-            if not rep["similar"]:
+            if candidate is None:
+                candidate = SIM.Claim(new_entry.get("text", ""))
+            rep = SIM.compare_prepared(SIM.Claim(text_e), candidate, jaccard_min=j_same,
+                                       trigram_min=t_same, similar_min_jaccard=j_min, similar_only=True)
+            if rep is None:
                 continue
         # Ab hier: exakt oder lexikalisch ähnlich
         same_group = origin_group(e) == group and (e.get("epistemic_status") or "unconfirmed") == epi

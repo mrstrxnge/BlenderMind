@@ -75,6 +75,12 @@ def build_audit(tick, sections, *, total_chars=None, budget_tokens_est=1400, mem
 
     # Redundanz: Textbeobachtungen zwischen Kanälen vergleichen
     units = {name: _units(lines) for name, lines in sections.items()}
+    prepared = {}
+    def claim(text):
+        if text not in prepared:
+            prepared[text] = SIM.Claim(text)
+        return prepared[text]
+
     duplicates = []
     for a, b in REDUNDANCY_PAIRS:
         ua, ub = units.get(a, []), units.get(b, [])
@@ -82,8 +88,8 @@ def build_audit(tick, sections, *, total_chars=None, budget_tokens_est=1400, mem
             for j, y in enumerate(ub):
                 if a == b and j <= i:
                     continue
-                rep = SIM.compare_claims(x, y, jaccard_min=duplicate_threshold, trigram_min=0.80)
-                if rep["similar"] or rep["same_claim"]:
+                rep = SIM.compare_prepared(claim(x), claim(y), jaccard_min=duplicate_threshold, similar_only=True)
+                if rep is not None:
                     duplicates.append({"a": a, "b": b, "jaccard": rep["jaccard"], "trigram": rep["trigram"],
                                        "same_claim": rep["same_claim"], "reasons": rep["reasons"],
                                        "a_head": x[:90], "b_head": y[:90]})
@@ -132,30 +138,46 @@ def _stats(vals):
 
 
 def summarize(records):
-    recs = [r for r in (records or []) if isinstance(r, dict)]
-    if not recs:
-        return {"n": 0}
-    sections = sorted({k for r in recs for k in (r.get("section_tokens_est") or {})})
-    sec_tok = {k: _stats([(r.get("section_tokens_est") or {}).get(k, 0) for r in recs]) for k in sections}
-    sec_share = {k: _stats([((r.get("section_tokens_est") or {}).get(k, 0) / r["total_tokens_est"] * 100.0)
-                            if r.get("total_tokens_est") else 0.0 for r in recs]) for k in sections}
+    # Keep numeric columns for exact percentiles, not the duplicate text payloads.
     served, remark = {}, {}
-    for r in recs:
+    total, chars, duplicates = [], [], []
+    columns = {}
+    over = 0
+    for r in records or ():
+        if not isinstance(r, dict):
+            continue
+        if not total:
+            method = r.get("token_estimate_method")
+            budget = r.get("budget_tokens_est")
+        sections = r.get("section_tokens_est") or {}
+        for key in sections:
+            if key not in columns:
+                columns[key] = [0] * len(total)
+        for key, values in columns.items():
+            values.append(sections.get(key, 0))
+        total.append(r.get("total_tokens_est", 0))
+        chars.append(r.get("total_chars", 0))
+        duplicates.append(r.get("duplicate_count", 0))
+        over += bool(r.get("over_budget_est"))
         for mid in r.get("memory_ids_served") or []:
             served[str(mid)] = served.get(str(mid), 0) + 1
         for t in r.get("remarkable_served") or []:
             remark[t] = remark.get(t, 0) + 1
+    if not total:
+        return {"n": 0}
+    sections = sorted(columns)
     return {
-        "n": len(recs),
-        "token_estimate_method": recs[0].get("token_estimate_method"),
-        "budget_tokens_est": recs[0].get("budget_tokens_est"),
-        "total_tokens_est": _stats([r.get("total_tokens_est", 0) for r in recs]),
-        "total_chars": _stats([r.get("total_chars", 0) for r in recs]),
-        "section_tokens_est": sec_tok,
-        "section_share_pct_est": sec_share,
-        "over_budget_ticks": sum(1 for r in recs if r.get("over_budget_est")),
-        "duplicate_pairs_per_tick": _stats([r.get("duplicate_count", 0) for r in recs]),
-        "ticks_with_duplicates": sum(1 for r in recs if r.get("duplicate_count", 0) > 0),
+        "n": len(total),
+        "token_estimate_method": method,
+        "budget_tokens_est": budget,
+        "total_tokens_est": _stats(total),
+        "total_chars": _stats(chars),
+        "section_tokens_est": {k: _stats(columns[k]) for k in sections},
+        "section_share_pct_est": {k: _stats(v/t*100.0 if t else 0.0
+                                           for v,t in zip(columns[k],total)) for k in sections},
+        "over_budget_ticks": over,
+        "duplicate_pairs_per_tick": _stats(duplicates),
+        "ticks_with_duplicates": sum(v > 0 for v in duplicates),
         "memory_served_top": [{"id": k, "n": v} for k, v in sorted(served.items(), key=lambda kv: (-kv[1], kv[0]))[:10]],
         "memory_served_unique": len(served),
         "remarkable_served_top": [{"text": k, "n": v} for k, v in sorted(remark.items(), key=lambda kv: (-kv[1], kv[0]))[:8]],

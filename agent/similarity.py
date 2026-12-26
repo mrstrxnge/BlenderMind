@@ -170,15 +170,119 @@ def _has_negation(tokens):
     return any(t in NEGATIONS for t in tokens)
 
 
-def _intent(tokens, raw):
-    s = " " + fold(raw) + " "
-    if any(t in INTENT_CUES for t in tokens):
-        return True
-    return " habe vor " in s or " hab vor " in s or " nehme mir vor " in s
+class TrigramIndex:
+    """Exact batch-local set overlap. Fall back to plain sets for large vocabularies."""
+
+    def __init__(self):
+        self.positions = {} if hasattr(int, "bit_count") else None
+        self.masks = {}
+
+    def _mask(self, claim):
+        if claim not in self.masks:
+            bits = 0
+            for gram in _grams(claim.normalized):
+                position = self.positions.setdefault(gram, len(self.positions))
+                if position >= 4096:
+                    self.masks.clear()
+                    self.positions = None
+                    return None
+                bits |= 1 << position
+            self.masks[claim] = bits
+        return self.masks[claim]
+
+    def cosine(self, a, b):
+        if self.positions is not None:
+            x = self._mask(a)
+            if x is not None:
+                y = self._mask(b)
+                if y is not None:
+                    if not x or not y:
+                        return 0.
+                    return (x & y).bit_count() / ((x.bit_count() * y.bit_count()) ** .5)
+        return _cosine(a.trigrams(), b.trigrams())
 
 
-def _experience(tokens, raw):
-    return any(t in EXPERIENCE_CUES for t in tokens)
+class Claim:
+    """Short-lived features for one comparison batch. Never cached across runs."""
+    __slots__ = ("raw", "normalized", "content", "_trigrams", "_guards")
+
+    def __init__(self, text):
+        self.raw = str(text or "")
+        self.normalized = fold(self.raw)
+        self.content = {w for w in self.normalized.split() if len(w) >= 4 and w not in STOPWORDS}
+        self._trigrams = self._guards = None
+
+    def trigrams(self):
+        if self._trigrams is None:
+            self._trigrams = _grams(self.normalized)
+        return self._trigrams
+
+    def guards(self):
+        if self._guards is None:
+            tokens = set(self.normalized.split())
+            padded = " " + self.normalized + " "
+            intent = not tokens.isdisjoint(INTENT_CUES) or any(
+                phrase in padded for phrase in (" habe vor ", " hab vor ", " nehme mir vor "))
+            entities_ordered = dict.fromkeys(entity_tokens(self.raw))
+            self._guards = (
+                _has_negation(tokens), not tokens.isdisjoint(PAST_CUES),
+                not tokens.isdisjoint(PRESENT_CUES), intent,
+                not tokens.isdisjoint(EXPERIENCE_CUES),
+                tuple(not tokens.isdisjoint(cues) for cues in
+                      (INTENSIFY_CUES, REDUCE_CUES, DRIFT_CUES)),
+                numbers(self.raw), entities_ordered.keys(), list(entities_ordered)[:2])
+        return self._guards
+
+
+def compare_prepared(a, b, *, jaccard_min=.70, trigram_min=.80,
+                     similar_min_jaccard=.50, similar_only=False):
+    """Skip expensive features only where callers discard dissimilar pairs."""
+    j = content_overlap(a, b)
+    if similar_only and j < jaccard_min and j < similar_min_jaccard:
+        return None
+    t = _cosine(a.trigrams(), b.trigrams())
+    similar = (j >= jaccard_min) or (t >= trigram_min and j >= similar_min_jaccard)
+    if similar_only and not similar:
+        return None
+    reasons = conflicts(a, b)
+    return {"jaccard": round(j, 3), "trigram": round(t, 3), "similar": bool(similar),
+            "meaning_conflict": bool(reasons), "reasons": reasons, "same_claim": bool(similar and not reasons)}
+
+
+def content_overlap(a, b):
+    common = len(a.content & b.content)
+    return common / (len(a.content) + len(b.content) - common) if common else 0.
+
+
+def near_score(a, b, jaccard_min, trigram_min, similar_min_jaccard=.50, *, index=None):
+    """Report-only match. Avoid constructing trigram sets for decisive overlaps."""
+    j = content_overlap(a, b)
+    if j >= jaccard_min:
+        return j
+    if j >= similar_min_jaccard:
+        score = index.cosine(a, b) if index is not None else _cosine(a.trigrams(), b.trigrams())
+        if score >= trigram_min:
+            return j
+    return None
+
+
+def conflicts(a, b):
+    neg_a, past_a, pres_a, int_a, exp_a, change_a, nums_a, ea, pa = a.guards()
+    neg_b, past_b, pres_b, int_b, exp_b, change_b, nums_b, eb, pb = b.guards()
+    reasons = []
+    if neg_a != neg_b:
+        reasons.append("negation")
+    if (past_a or exp_a) != (past_b or exp_b) and (pres_a or pres_b or int_a or int_b):
+        reasons.append("time_reference")
+    if (int_a and not int_b and (exp_b or past_b)) or (int_b and not int_a and (exp_a or past_a)):
+        reasons.append("intent_vs_experience")
+    if change_a != change_b:
+        reasons.append("intensity_or_change")
+    if nums_a != nums_b:
+        reasons.append("numbers")
+    if (ea and eb and not (ea & eb)) or (pa and pb and pa != pb):
+        reasons.append("entities")
+    return reasons
 
 
 def compare_claims(a, b, *, jaccard_min=0.70, trigram_min=0.80, similar_min_jaccard=0.50):
@@ -187,47 +291,8 @@ def compare_claims(a, b, *, jaccard_min=0.70, trigram_min=0.80, similar_min_jacc
     same_claim ist nur True, wenn die Texte hinreichend ähnlich sind UND kein Bedeutungs-Guard
     anschlägt (Verneinung, Zeitbezug, Absicht vs. Erlebnis, Zahlen, Entitäten). Im Zweifel: False.
     """
-    raw_a, raw_b = str(a or ""), str(b or "")
-    fa, fb = fold(raw_a), fold(raw_b)
-    ta, tb = fa.split(), fb.split()
-    j = jaccard_tokens((w for w in ta if len(w) >= 4 and w not in STOPWORDS),
-                       (w for w in tb if len(w) >= 4 and w not in STOPWORDS))
-    t = _cosine(_grams(fa), _grams(fb))
-    similar = (j >= jaccard_min) or (t >= trigram_min and j >= similar_min_jaccard)
-    reasons = []
-
-    if _has_negation(ta) != _has_negation(tb):
-        reasons.append("negation")
-
-    past_a, past_b = any(x in PAST_CUES for x in ta), any(x in PAST_CUES for x in tb)
-    pres_a, pres_b = any(x in PRESENT_CUES for x in ta), any(x in PRESENT_CUES for x in tb)
-    int_a, int_b = _intent(ta, raw_a), _intent(tb, raw_b)
-    exp_a, exp_b = _experience(ta, raw_a), _experience(tb, raw_b)
-
-    if (past_a or exp_a) != (past_b or exp_b) and (pres_a or pres_b or int_a or int_b):
-        reasons.append("time_reference")
-    if (int_a and not int_b and (exp_b or past_b)) or (int_b and not int_a and (exp_a or past_a)):
-        reasons.append("intent_vs_experience")
-    # Entwicklungs-/Intensitäts-Guard: Zunahme, Abnahme oder Zustandswechsel nicht wegdedupen
-    sa, sb = set(ta), set(tb)
-    if (bool(sa & INTENSIFY_CUES) != bool(sb & INTENSIFY_CUES) or bool(sa & REDUCE_CUES) != bool(sb & REDUCE_CUES)
-            or bool(sa & DRIFT_CUES) != bool(sb & DRIFT_CUES)):
-        reasons.append("intensity_or_change")
-
-    if numbers(raw_a) != numbers(raw_b):
-        reasons.append("numbers")
-    # Entitäten-Guard kalibriert (Phase 2B): nicht mehr jede abweichende Nebennennung blockiert,
-    # sondern nur wenn sich der Hauptbezug unterscheidet ODER die Entitätsmengen disjunkt sind.
-    ordered_a = dict.fromkeys(entity_tokens(raw_a))
-    ordered_b = dict.fromkeys(entity_tokens(raw_b))
-    ea, eb = ordered_a.keys(), ordered_b.keys()
-    pa, pb = list(ordered_a)[:2], list(ordered_b)[:2]
-    if (ea and eb and not (ea & eb)) or (pa and pb and pa != pb):
-        reasons.append("entities")
-
-    conflict = bool(reasons)
-    return {"jaccard": round(j, 3), "trigram": round(t, 3), "similar": bool(similar),
-            "meaning_conflict": conflict, "reasons": reasons, "same_claim": bool(similar and not conflict)}
+    return compare_prepared(Claim(a), Claim(b), jaccard_min=jaccard_min,
+                            trigram_min=trigram_min, similar_min_jaccard=similar_min_jaccard)
 
 
 def echo_similarity(a, b, *, jaccard_min=0.65, trigram_min=0.80):

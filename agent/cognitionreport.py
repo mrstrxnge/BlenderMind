@@ -58,25 +58,21 @@ def analyze_mind(mind_dir, policy=None):
 
 
 def analyze_run(run_dir):
-    logs = RS.read_jsonl(os.path.join(run_dir, "log.jsonl"))
-    live = RS.read_jsonl(os.path.join(run_dir, "live_log.jsonl"))
+    ticks, series = RS.log_stats(RS.iter_jsonl(os.path.join(run_dir, "log.jsonl")), nonzero=True)
+    live = RS.iter_jsonl(os.path.join(run_dir, "live_log.jsonl"))
     evts = {}
     for e in live:
         k = e.get("evt", "?")
         evts[k] = evts.get(k, 0) + 1
-    model = [e for e in logs if e.get("quelle") == "modell" or e.get("prompt_tokens")]
-    sayings = [e for e in model if ((e.get("action") or {}).get("sagen") or "").strip()]
-    pt = [e.get("prompt_tokens") for e in logs if e.get("prompt_tokens")]
-    ot = [e.get("out_tokens") for e in logs if e.get("out_tokens")]
-    st = [len(e.get("state_text") or "") for e in logs if e.get("state_text")]
-    lat = [e.get("latency_s") for e in logs if e.get("latency_s")]
+    pt, ot = series["prompt_tokens"], series["out_tokens"]
+    st, lat = series["state_text_chars"], series["latency_s"]
     return {
         "run": os.path.basename(os.path.normpath(run_dir)),
-        "ticks": len(logs),
-        "model_ticks": len(model),
-        "chat_antworten": sum(1 for e in logs if e.get("chat_antwort")),
-        "model_sagen_nonempty": len(sayings),
-        "model_sagen_ohne_chat_antwort": sum(1 for e in sayings if not e.get("chat_antwort")),
+        "ticks": ticks["total"],
+        "model_ticks": ticks["model"],
+        "chat_antworten": ticks["chat_antworten"],
+        "model_sagen_nonempty": ticks["model_sagen_nonempty"],
+        "model_sagen_ohne_chat_antwort": ticks["model_sagen_ohne_chat_antwort"],
         "prompt_tokens_median_max": [statistics.median(pt), max(pt)] if pt else None,
         "out_tokens_median_max": [statistics.median(ot), max(ot)] if ot else None,
         "state_text_chars_median_max": [statistics.median(st), max(st)] if st else None,
@@ -89,8 +85,8 @@ def analyze_run(run_dir):
             "run_summary": os.path.exists(os.path.join(run_dir, "run_summary.json")),
             "policy_snapshot": os.path.exists(os.path.join(run_dir, "policy_snapshot.json")),
         },
-        "errors": sum(1 for e in logs if e.get("llm_fehler")),
-        "error_classes": RS._error_classes(logs),
+        "errors": ticks["llm_fehler"],
+        "error_classes": ticks["llm_fehler_by_class"],
     }
 
 

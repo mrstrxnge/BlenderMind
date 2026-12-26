@@ -23,3 +23,20 @@ Run `python3 -m agent.lab /tmp/new-run.db --ticks 300` with a fresh path for eac
 Three runs per revision yielded 5.615, 5.240 and 6.135 ms per step before, and 3.707, 3.011 and 2.887 ms after. All 900 paired event payloads matched exactly. Each run recorded 44 arrivals, 7 revisits, 136 visited cells and zero collisions. The 10,000-step endurance and real Mac measurements remain open.
 
 A discarded optimization skipped predecessor updates on closed A* nodes. It changed an equal-length route, which later affected decisions. The regression case is in `tests/test_core_performance.py`.
+
+## Memory analysis and reporting
+
+Run `python3 -m tools.bench_memory` on a clean checkout. For the baseline, copy the same script into revision `700acf7`. The table shows local Linux measurements with Python 3.12.16 on synthetic German text. Each timing is the median of five batches per operation. The last column shows peak Python allocations measured separately with tracemalloc. These figures exclude Blender, the model and native memory.
+
+| Workload | Before, ms | After, ms | Peak bytes before → after |
+| --- | ---: | ---: | ---: |
+| Cross-channel audit | 6.732 | 0.548 | 26,215 → 84,045 |
+| New statement against 120 entries | 5.202 | 0.496 | 11,492 → 2,484 |
+| Duplicate report for 120 entries | 433.444 | 11.575 | 40,038 → 301,357 |
+| Summary of 2,000 rows with 4,096-character prompts | 18.968 | 18.080 | 10,338,303 → 321,863 |
+
+Batch-local comparison features trade temporary memory for speed. The duplicate report indexes shared content tokens, handles exact text separately and counts near matches in one pass. Dense inputs can still require quadratic work. A local trigram index uses exact bit sets for up to 4,096 distinct trigrams and falls back to ordinary sets. No index persists across requests.
+
+Run summaries retain numeric series for exact quantiles and stream log text. The main improvement for long prompt logs is peak memory. Timing differences for the summary alone are small enough to vary between runs.
+
+Run `python3 -m unittest tests.test_memory_performance` for the threshold, fallback, ordering and streaming regression checks.
