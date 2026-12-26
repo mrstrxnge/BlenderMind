@@ -2,6 +2,7 @@
 import math
 from collections import Counter
 from . import episodic
+from .experience import update
 
 
 def clamp(x, low=0):
@@ -119,7 +120,7 @@ def reduce_event(s, e):
         expected = s["habits"].get(target, .5)
         error = success - expected
         s["surprise"] = abs(error)
-        s["habits"][target] = expected + .2*error
+        s["habits"][target] = update(expected, success, .2)
         s["attempts"] += 1
         s["successes"] += success
         s["confidence"] += .1*(success-s["confidence"])

@@ -48,6 +48,16 @@ with tempfile.TemporaryDirectory() as root:
     r.values["thirst"] = .9
     r.step(scene)
     assert r.interests[key]["count"] == 2
+    memory_key = "thirst/" + key
+    assert r.outcomes[memory_key]["count"] == 2
+    assert r.outcomes[memory_key]["name"] == "Renamed"
+    obj["bm_hydration"] = 0.
+    r.advance(40, {}, False)
+    r.values["thirst"] = .9
+    r.step(scene)
+    assert r.outcomes[memory_key]["outcome"] == "no_effect"
+    assert r.outcomes[memory_key]["relief"] < .2
+    obj["bm_hydration"] = .4
     r.close()
     duplicate = obj.copy()
     sc.collection.objects.link(duplicate)
@@ -57,7 +67,7 @@ with tempfile.TemporaryDirectory() as root:
     other = Resident()
     other.values["thirst"] = .9
     other.step(scene)
-    assert not other.interests
+    assert not other.interests and not other.outcomes
     assert assign_ids(sc.objects) == 2
     assert obj["bm_id"] != duplicate["bm_id"]
     assert key not in preference_keys(sc.objects).values()

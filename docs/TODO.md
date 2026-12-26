@@ -7,6 +7,9 @@
 - [ ] Compare prompts and actions with identical inputs before and after decision logging on the production map.
 - [ ] Test Qwen3.5 9B against the 4B reference on the target Mac using the [short comparison](MODELS.md).
 
+- [ ] On the Mac, revisit two water sources after changing one hydration value. Check the logged decisions, reloading the same map profile and dialogue with the real model.
+- [ ] Evaluate the learning rate, age decay and retry intervals in long runs before tuning defaults. Keep the Live action interface separate until equivalent interaction evidence is available.
+
 ## Deferred long tests
 
 These remain open until the machine is available. Short smoke tests can proceed independently.

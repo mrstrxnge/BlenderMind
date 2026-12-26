@@ -2,7 +2,7 @@
 import math
 from pathlib import Path
 from .foundation_protocol import atomic_json, read_json
-from . import autonomy
+from . import autonomy, experience
 from .decisionaudit import trace
 
 def unit(x):
@@ -27,6 +27,8 @@ class Resident:
                            patience=.6, playfulness=.65, independence=.7, risk=.4)
         self.history, self.timeline, self.interests, self.places = [], [], {}, []
         self.place_stats = {}
+        self.outcomes = {}
+        self.intention = None
         self.seconds = 0.
         self.successes = self.failures = 0
         self.chat = []
@@ -39,21 +41,24 @@ class Resident:
             if data.get("schema") != 1:
                 raise ValueError("Unbekannte Profilversion")
             for key in self.saved():
-                if key == "place_stats":
-                    self.place_stats = data.get(key, {})
+                if key in ("place_stats", "outcomes", "intention"):
+                    setattr(self, key, data.get(key, getattr(self, key)))
                 elif key != "schema":
                     setattr(self, key, data[key])
+            self.resources.update(o["need"] for o in self.outcomes.values())
             self.last_share = self.seconds
 
     def reset_world(self):
         self.resume_place = None
+        self.intention = None
+        self.seeking = False
         self.returning = None
         self.target = None
         self.focus = None
         self.cooldown = {}
         self.resting = False
         self.steps = 0
-        self.resources = set()
+        self.resources = {o["need"] for o in self.outcomes.values()}
         self.blocked = {}
         self.visible = []
         self.held = ""
@@ -65,7 +70,7 @@ class Resident:
     def saved(self):
         return dict(schema=1, **{k:getattr(self,k) for k in (
             "values","traits","seconds","history","timeline","interests","places",
-            "successes","failures","place_stats")})
+            "successes","failures","place_stats","outcomes","intention")})
 
     def close(self):
         if self.path:
@@ -131,7 +136,9 @@ class Resident:
                              joy=v["joy"],stress=v["stress"])])[-60:]
 
     def cancel(self, *, resting=False):
+        self.seeking = False
         if not resting:
+            self.intention = None
             self.resume_place = None
         self.target = self.focus = self.returning = None
         self.steps = 0
@@ -186,13 +193,69 @@ class Resident:
                 best = (score, point)
         return best[1] if best else None
 
+    def expectation(self):
+        return experience.recall(self.outcomes, self.intention)
+
+    def recall_goal(self, scene, observations):
+        """Revalidate a remembered purpose before selecting any new route."""
+        from . import worlddata as W
+        x, y, yaw = scene.pose()
+        if self.target and not self.seeking:
+            return
+        choices = experience.candidates(self.outcomes, self.values, self.seconds,
+                                        (x, y), self.intention)
+        if self.seeking and (not choices or choices[0] != self.intention):
+            self.cancel()
+        self.intention = None
+        for token in choices[:3]:
+            item = self.outcomes[token]
+            seen = next((o for o in observations if experience.identity(o) == item["key"]), None)
+            if seen:
+                if self.cooldown.get(seen["key"], 0) > self.seconds:
+                    item["retry"] = self.cooldown[seen["key"]]
+                    if self.seeking:
+                        self.cancel()
+                    continue
+                self.cancel()
+                self.focus = seen["key"]
+                self.intention = token
+                return
+            px, py, angle = item["pose"]
+            nav = W.nav_grid()
+            near = math.dist((px, py), (x, y)) <= max(.45, nav.step)
+            if not near and not self.seeking:
+                if (self.blocked.get(W.cell_of(px, py), 0) > self.seconds
+                        or not nav.ok(*nav.ij(px, py))
+                        or not nav.path(x, y, px, py, max_nodes=2500)):
+                    item["retry"] = self.seconds + 30
+                    continue
+            self.intention = token
+            self.goal = "Erinnerung prüfen · " + item["name"]
+            if not near:
+                self.seeking = True
+                self.target = (px, py)
+                self._route_reason = "remembered_effect"
+                return
+            self.target = None
+            self.seeking = False
+            turn = (angle-yaw+180)%360-180
+            if abs(turn) > 2:
+                return self.commit(scene, dict(aktion="drehen", richtung_grad=turn, dauer_s=1.))
+            # A missed sighting from the old viewpoint is weak evidence only.
+            item["misses"] += 1
+            item["checked"] = self.seconds
+            item["retry"] = self.seconds + 90
+            self.note("Hier nicht wiedererkannt · " + item["name"])
+            self.cancel()
+            break
+
     def step(self, scene):
         from . import worlddata as W
         self._continuing = self.target is not None
         v = self.values
         x,y,yaw = scene.pose()
         obs = scene.sense()
-        self.resources = set(scene.resources)
+        self.resources.update(k for o in obs for k in o["needs"])
         self.visible = [o["name"] for o in obs]
         self.held = scene.held
         by_id = {o["key"]:o for o in obs}
@@ -207,17 +270,26 @@ class Resident:
             return self.commit(scene,dict(aktion="warten",dauer_s=2.),rest=True)
         if self.focus and self.focus not in by_id:
             self.cancel()
+        if not self.focus and self.resume_place is None and self.outcomes:
+            action = self.recall_goal(scene, obs)
+            if action is not None:
+                self.last_decision = trace("local", "verify_view", "drehen", action[0])
+                return action
         options = []
         for o in obs:
             if self.cooldown.get(o["key"],0)>self.seconds:
                 continue
-            need = max([v[k] for k in o["needs"]] or [0])
+            # Value comes from measured relief, never from an unseen resource.
+            need = max((v[m["need"]] * min(1., m["relief"]/.35)
+                        for m in self.outcomes.values()
+                        if m["key"] == experience.identity(o) and m["retry"] <= self.seconds),
+                       default=0.)
             preference = self.interests.get(o.get("preference_key", o["name"]),{}).get("value",.5)
             score = max(need, .45*v["curiosity"]+.2*v["boredom"]+.25*preference+
                         .15*traits["openness"]+.1*v["competence"]+
                         .06*traits["playfulness"]*v["joy"])-.015*o["distance"]
             options.append((score,o["key"]))
-        if options and (not self.target or max(options)[0]>.8):
+        if options and not self.intention and (not self.target or max(options)[0]>.8):
             score,key = max(options)
             if score >= .35+.08*traits["independence"]*v["autonomy"] and self.focus != key:
                 self.cancel()
@@ -227,13 +299,18 @@ class Resident:
             obj = by_id[self.focus]
             self.goal = "Untersuchen · "+obj["name"]
             if obj["distance"] <= 1.65:
+                before = v.copy()
                 effect = scene.interact(obj, v)
                 self.held = scene.held
+                self.resources.update(effect.get("restore", {}))
                 for k,amount in effect.get("restore",{}).items():
                     v[k] = unit(v[k]-amount)
                 self.cooldown[self.focus] = self.seconds+35
                 self.cancel()
                 if effect.get("interaction"):
+                    if not any(effect.get(k) for k in ("blocked", "collided", "stuck")):
+                        experience.learn(self.outcomes, obj, (x,y,yaw), self.seconds,
+                                         before, v, effect.get("restore", {}))
                     name = obj["name"]
                     pref = obj.get("preference_key", name)
                     reward = unit(.5+.25*v["curiosity"]+.25*v["boredom"]-.3*v["stress"])
@@ -306,7 +383,11 @@ class Resident:
                                    target_by="local" if moving else None)
         if self.target:
             self.steps += 1
-            if result.get("arrived"):
+            if result.get("arrived") and self.seeking:
+                self.target = None
+                self.seeking = False
+                self.steps = 0
+            elif result.get("arrived"):
                 if not self.focus:
                     self.note(self.goal+" · angekommen")
                     self.record_visit(scene.pose()[:2])
@@ -315,6 +396,8 @@ class Resident:
                 self.cancel()
             elif (result.get("collided") or result.get("stuck") or result.get("blocked")
                   or self.steps>=round(7+5*self.traits["persistence"]+4*self.traits["patience"])):
+                if self.intention in self.outcomes:
+                    self.outcomes[self.intention]["retry"] = self.seconds + 30
                 self.blocked[W.cell_of(*self.target)] = self.seconds+25
                 if self.focus:
                     self.cooldown[self.focus] = self.seconds+15

@@ -189,7 +189,8 @@ class Controller:
             r = self.resident
             r.calls += 1
             last_result = dict(goal=r.goal,values=r.snapshot()["values"],events=r.history[-4:],
-                               dialogue=r.chat[-7:-1],visible=r.visible[:5])
+                               dialogue=r.chat[-7:-1],visible=r.visible[:5],
+                               expectation=r.expectation())
         self.model_status = "checking" if kind == "health" else "thinking"
         self.phase = "checking_model" if kind == "health" else "thinking"
         self.ipc.event("request", request_id=job["id"], request_type=kind,
@@ -288,7 +289,6 @@ class Controller:
         else:
             if self.resident:
                 self.resident.reset_world()
-                self.resident.resources = self.scene.resources
                 self.publish_map()
             self.source.active = folder
             self.source.notice = f"Karte aktualisiert ({self.revision})"
@@ -486,7 +486,6 @@ def main(argv=None):
             key = hashlib.sha256(identity.encode()).hexdigest()[:32]
             profile = Path(args.profile_dir or ipc.root) / (key+".json")
             controller.resident = Resident(profile)
-            controller.resident.resources = scene.resources
             controller.publish_map()
         controller.source = source
         controller.run()

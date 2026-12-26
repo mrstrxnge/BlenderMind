@@ -51,6 +51,18 @@ The tool assigns a unique string UUID in `bm_id` to local meshes and refuses exi
 
 Blender copies custom properties when duplicating meshes. Remove `bm_id` from the new copy and assign it a fresh UUID to preserve the original's preference. Invalid or repeated IDs disable preference lookup and learning for affected meshes. Running the tool on an ambiguous pair assigns fresh IDs to both local meshes. Linked meshes must be prepared in their source file. IDs carry no coordinates. Losing sight cancels object pursuit.
 
+## Learning from interactions
+
+One resident keeps up to 64 object and need pairs per map profile. Hunger and thirst become active after seeing a corresponding resource or recalling a previous effect. A successful interaction records the actual drop before normal time progression, the resident's position and viewing direction. Repeated evidence updates the expected relief. An ineffective attempt lowers it. Chat cannot supply evidence.
+
+When a need grows, the resident may revisit a useful viewpoint. Selection weighs relief, urgency, distance, age and missed sightings. The planner checks up to three candidates using bounded A*. A blocked path delays another attempt without changing the remembered effect. Arrival alone proves nothing about the object. The resident turns to the old view and checks again. A missed sighting reduces confidence without revealing a new location or proving deletion.
+
+The profile stores one pending purpose, never the active route. After rest or restart the controller reassesses need and reachability. Explicit cancellation and scene reload clear the purpose. Dialogue receives a short, unverified expectation while a purpose is active. The model cannot set it. Older profiles start with no inferred outcomes.
+
+The current scope covers food and drink in Foundation. The event reducer shares the prediction update with unchanged arithmetic. Live and Foundation keep separate storage and action interfaces.
+
+Run `python3 -m unittest tests.test_experience` and `blender -b --factory-startup --python-exit-code 1 -P tests/resident_objects_blender.py`.
+
 ## Sessions and ownership
 
 The Swift host writes commands and heartbeats. The controller acknowledges commands, applies physical actions on Blender's main thread and publishes state.json, frames and events.jsonl. Acceptance of a command does not prove arrival. Dialogue uses a worker while the local controller can continue moving. The older CLI without `--resident` accepts validated model action proposals.
