@@ -11,6 +11,8 @@ import json
 import os
 import re
 
+from .decisionaudit import experience_label
+
 HANDOFF_EVERY = 100
 CONSOLIDATE_TICKS = 50           # deterministische Konsolidierung zwischendurch
 MAX_REMARKABLE = 12
@@ -141,7 +143,7 @@ class ContextMemory:
         items = list(since_handoff or [])
         ereignisse = []
         for t in items[-30:]:
-            line = f"Tick {t.get('tick')}: {t.get('aktion')} — {str(t.get('message', ''))[:80]}"
+            line = f"Tick {t.get('tick')} ({experience_label(t)}): {t.get('aktion')} — {str(t.get('message', ''))[:80]}"
             if line not in ereignisse:
                 ereignisse.append(line)
         old = self.handoff or {}
@@ -385,8 +387,7 @@ class ContextMemory:
 
 def build_memory_input(mind, cm, tick, since_handoff, boredom, max_items=25, pos=None):
     """Text für den Memory-Agent (Handoff + Konsolidierung). Rückgabe: (text, id_map)."""
-    lines = ["Dein bisheriges Selbst:"]
-    lines.extend(mind.format_self_lines())
+    lines = mind.format_self_lines()
     if cm.handoff:
         lines.append(f"Letzter Handoff (Tick {cm.handoff.get('tick')}): {cm.handoff.get('stand', '')}")
         if cm.handoff.get("aufgaben"):
@@ -394,7 +395,7 @@ def build_memory_input(mind, cm, tick, since_handoff, boredom, max_items=25, pos
     lines.append("Erlebnisse seit dem letzten Handoff:")
     ev = list(since_handoff or [])[-45:]
     for t in ev:
-        s = f"- Tick {t['tick']}: {t['aktion']} → {t['message']}"
+        s = f"- Tick {t['tick']} ({experience_label(t)}): {t['aktion']} → {t['message']}"
         if t.get("sagen"):
             s += f" | gesagt: {t['sagen'][:80]}"
         if t.get("merk"):
@@ -415,6 +416,6 @@ def build_memory_input(mind, cm, tick, since_handoff, boredom, max_items=25, pos
     if not items:
         lines.append("(noch keine)")
     pos_txt = f", Position (x={float(pos[0]):.1f}, y={float(pos[1]):.1f})" if pos else ""
-    lines.append(f"Jetzt: Tick {tick}{pos_txt}, Langeweile {int(round(boredom))}/100.")
+    lines.append(f"Jetzt: Tick {tick}{pos_txt}.")
     lines.append("Schreibe jetzt den Handoff und die Konsolidierung als JSON.")
     return "\n".join(lines), id_map

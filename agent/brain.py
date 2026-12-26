@@ -53,6 +53,7 @@ REFLECTION_SCHEMA = {
         "eigenschaft": {"type": "string"},
         "interessen": {"type": "array", "items": {"type": "string"}},
         "vorhaben": {"type": "array", "items": {"type": "string"}},
+        "vorhaben_beendet": {"type": "boolean"},
         "selbstbild": {"type": "string"},
     },
     "required": ["zusammenfassung", "mag_neu", "mag_nicht_neu", "eigenschaft", "interessen", "vorhaben", "selbstbild"],
@@ -76,18 +77,12 @@ Was du nicht siehst oder weißt, erfindest du nicht. Ein Hindernis direkt vor di
 
 Sprache: Deutsch."""
 
-REFLECTION_PROMPT = """Du hältst kurz inne und denkst über dich nach.
-Du bekommst dein bisheriges Selbst und deine letzten Erlebnisse. Antworte NUR mit JSON nach diesem Schema (ohne Erklärung, ohne Markdown):
-{"zusammenfassung": str, "mag_neu": [str], "mag_nicht_neu": [str], "eigenschaft": str, "interessen": [str], "vorhaben": [str], "selbstbild": str}
-
-- zusammenfassung: was du zuletzt erlebt, gedacht und gefühlt hast (kommt in dein Gedächtnis).
-- mag_neu: höchstens 2 Dinge, die du neu magst (kurz, z. B. "Baum", "roter Ball"); leer, wenn nichts.
-- mag_nicht_neu: höchstens 2 Dinge, die du nicht magst; leer, wenn nichts.
-- eigenschaft: eine neue Charaktereigenschaft (1 Wort), oder "" wenn dir keine neue auffällt.
-- interessen: deine aktuellen Interessen (bis 3 Phrasen); leer = alte behalten.
-- vorhaben: was du dir als Nächstes vornimmst (bis 2); leer = gerade keins.
-- selbstbild: wer du gerade bist; "" = altes behalten.
-Bleib bei dem, was du erlebt hast. Sprache: Deutsch."""
+REFLECTION_PROMPT = """Du kannst festhalten, was sich durch deine Erlebnisse für dich verändert hat.
+Die Klammer am Tick nennt die Herkunft der Handlung. Eine Routine oder ein Auftrag allein belegt keine Vorliebe.
+Antworte auf Deutsch nur mit JSON. Alle Einträge dürfen leer bleiben. Leere Felder lassen dein Selbstbild unverändert.
+{"zusammenfassung": "", "mag_neu": [], "mag_nicht_neu": [], "eigenschaft": "", "interessen": [], "vorhaben": [], "selbstbild": ""}
+Eine Zusammenfassung wird als Erinnerung gespeichert. Interessen und Vorhaben ersetzen bei Änderung die bisherigen Listen.
+Wenn alle Vorhaben beendet sind, ergänze bei leerer Liste "vorhaben_beendet": true."""
 
 
 class BrainError(RuntimeError):
@@ -326,7 +321,7 @@ HANDOFF_SCHEMA = {
     "additionalProperties": False,
 }
 
-MEMORY_PROMPT = """Du bist das Gedächtnis desselben kleinen Bewohners, der in Creek Village lebt. Du bekommst sein bisheriges Selbst, den letzten Handoff, seine Erlebnisse der letzten ~100 Schritte und nummerierte Erinnerungen aus dem Langzeitgedächtnis.
+MEMORY_PROMPT = """Du verwaltest das Gedächtnis eines Bewohners. Die Klammer am Tick nennt die Herkunft der Handlung. Du bekommst sein bisheriges Selbst, den letzten Handoff, seine Erlebnisse der letzten ~100 Schritte und nummerierte Erinnerungen aus dem Langzeitgedächtnis.
 Deine Aufgabe: (1) einen neuen, kurzen Handoff schreiben, (2) außergewöhnliche Erinnerungen markieren, (3) Erinnerungen konsolidieren (Duplikate verschmelzen, Veraltetes streichen, Zusammenhänge notieren).
 Antworte NUR mit JSON nach diesem Schema (keine Erklärung, kein Markdown):
 {"stand": str, "ereignisse": [str], "entwicklungen": [str], "entscheidungen": [str], "aufgaben": [str], "fakten": [str], "remarkable_neu": [str], "zusammenfassen": [{"aus": [int], "text": str}], "veraltet": [int], "beziehungen": [{"a": int, "b": int, "text": str}]}
@@ -334,7 +329,7 @@ Antworte NUR mit JSON nach diesem Schema (keine Erklärung, kein Markdown):
 - stand: 1–3 Sätze — wo er gerade ist, was er tut, was zuletzt wichtig war.
 - ereignisse: die 1–6 wichtigsten Ereignisse seit dem letzten Handoff (gern ausführlich).
 - entwicklungen: 0–4 Einträge — was sich an ihm oder seinem Verhalten entwickelt hat (gern ausführlich).
-- entscheidungen: 0–4 — wichtige Entscheidungen, die er getroffen hat.
+- entscheidungen: 0–4 — eigene Entscheidungen des Bewohners. Automatische Routinen und Beobachteraufträge sind Ereignisse.
 - aufgaben: 0–4 — laufende Vorhaben/Aufgaben.
 - fakten: 0–6 — dauerhafte Fakten (wo steht was; was er über den Beobachter weiß).
 - remarkable_neu: 0–3 wirklich außergewöhnliche Sätze, die er nie vergessen sollte (sonst leer).

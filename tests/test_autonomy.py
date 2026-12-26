@@ -177,7 +177,7 @@ class EvidenceTests(unittest.TestCase):
 
 class LoopTests(unittest.TestCase):
     """Echte Hauptschleife mit virtueller Uhr, ohne GPU und Netzwerk."""
-    def simulate(self, ticks, inputs=None, actions=None, flags=(), controls=None):
+    def simulate(self, ticks, inputs=None, actions=None, flags=(), controls=None, delay_memory=False):
         import json
         import tempfile
         from pathlib import Path
@@ -198,8 +198,17 @@ class LoopTests(unittest.TestCase):
                 return self.now
 
         class Inline:
+            def __init__(self):
+                self.pending = []
+
             def submit(self, priority, fn, *args):
+                if delay_memory and fn in (live._reflect_worker, live._memory_worker):
+                    self.pending.append((fn, args))
+                    return
                 fn(*args)
+                for worker, arguments in self.pending:
+                    worker(*arguments)
+                self.pending.clear()
 
             def close(self):
                 pass
@@ -222,6 +231,48 @@ class LoopTests(unittest.TestCase):
             self.assertEqual(code, 0, (d / "meta.json").read_text())
             self.chat = (d / "chat.jsonl").read_text() if (d / "chat.jsonl").exists() else ""
             return [json.loads(line) for line in (d / "log.jsonl").read_text().splitlines()]
+
+    def test_reflection_and_handoff_share_sources(self):
+        from unittest.mock import patch
+        from agent.live import FakeBrain
+        with (patch.object(FakeBrain, "reflect", return_value={}) as reflection,
+              patch.object(FakeBrain, "memory_update", return_value={}) as handoff):
+            self.simulate(4, [[], [], ["warte 5 Sekunden"]])
+        for call in (reflection, handoff):
+            prompt = call.call_args.args[0]
+            self.assertIn("Tick 1 (eigene Entscheidung)", prompt)
+            self.assertIn("Tick 2 (Beobachterauftrag)", prompt)
+            self.assertIn("Tick 4 (Autopilot)", prompt)
+            self.assertNotIn("Langeweile", prompt)
+
+    def test_pilot_keeps_initiator_until_arrival(self):
+        from agent.autonomy import Pilot
+        from agent.decisionaudit import experience_label, live_trace
+        pilot = Pilot()
+        pilot.goal = (1, 1)
+        pilot.record("modell", {"moved_m": 1}, 1, cell_of, 0, model_goal=True)
+        result = {"arrived": True}
+        row = dict(quelle="autopilot", action={"aktion": "geh_zu"}, result=result,
+                   **pilot.record("autopilot", result, 2, cell_of, 0))
+        step = live_trace(row, None, continuing=True)
+        self.assertEqual((step["owner"], step["initiator"]), ("local", "model"))
+        self.assertIn("eigener Erkundungsabsicht", experience_label({"decision": step}))
+        self.assertFalse(pilot.model_goal)
+        forced = live_trace(row, None, forced_rest=True)
+        self.assertIn("erzwungene Ruhe", experience_label({"decision": forced}))
+
+    def test_new_steps_survive_delayed_summary(self):
+        from unittest.mock import patch
+        from agent.live import FakeBrain
+        with (patch.object(FakeBrain, "reflect", return_value={}) as reflection,
+              patch.object(FakeBrain, "memory_update", return_value={}) as handoff):
+            self.simulate(3, flags=["--no-autopilot", "--reflect-every", "2",
+                                    "--handoff-every", "2"], delay_memory=True)
+        for calls in (reflection, handoff):
+            self.assertEqual(calls.call_count, 2)
+            self.assertIn("Tick 2 (", calls.call_args_list[0].args[0])
+            self.assertNotIn("Tick 2 (", calls.call_args.args[0])
+            self.assertIn("Tick 3 (", calls.call_args.args[0])
 
     def test_limit_then_model(self):
         rows = self.simulate(28)

@@ -78,6 +78,7 @@ class Pilot:
     def cancel(self):
         self.goal = None
         self.goal_kind = "explore"
+        self.model_goal = False
         self.failures = self.moves = 0
         self.rest_until = 0.0
 
@@ -98,6 +99,7 @@ class Pilot:
 
     def record(self, source, result, tick, cell_of, end, *, model_goal=False):
         if source != "autopilot":
+            self.model_goal = model_goal
             self.still = self.repeats = 0
             if not model_goal:
                 self.cancel()
@@ -106,6 +108,7 @@ class Pilot:
             self.still += 1
         goal = self.goal
         kind = self.goal_kind
+        initiated_by_model = self.model_goal
         if goal is None:
             self.repeats += 1
             self.rest_until = end
@@ -129,7 +132,7 @@ class Pilot:
                     self.cancel()
                     status = "aborted"
         return dict(auto_intent="rest" if goal is None else kind,
-                    auto_goal_xy=goal, auto_result=status)
+                    auto_goal_xy=goal, auto_result=status, auto_model_goal=initiated_by_model)
 
 
 def frontier(nav, x, y, visited, cell_of, excluded):

@@ -23,7 +23,7 @@ ROOT = os.path.dirname(HERE)
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from agent.decisionaudit import live_trace
+from agent.decisionaudit import experience_label, live_trace
 from agent import decision, perception, executive, planning, motivation
 from agent import autonomy as AU  # noqa: E402
 from agent import act as A        # noqa: E402
@@ -54,6 +54,7 @@ def parse_args(argv):
     p.add_argument("--fake-brain", default=None)
     p.add_argument("--test-ticks", type=int, default=0)
     p.add_argument("--min-tick-s", type=float, default=1.0)
+    p.add_argument("--legacy-seed", action="store_true", help="Frisches Profil mit früherer Persönlichkeit starten")
     p.add_argument("--reflect-every", type=int, default=15)
     p.add_argument("--handoff-every", type=int, default=100)
     p.add_argument("--intents", action="store_true", help="Zusätzlich explore/rest für freie Modellzüge anbieten")
@@ -213,10 +214,10 @@ def observer_visible(state, obs, max_dist=15.0, half_angle=75.0):
 
 
 def build_reflection_input(mind, tick, boredom, recent_ticks):
-    lines = ["Dein bisheriges Selbst:"] + mind.format_self_lines()
+    lines = mind.format_self_lines()
     lines.append("Deine letzten Erlebnisse:")
     for t in recent_ticks[-15:]:
-        s = f"- Tick {t['tick']}: {t['aktion']} → {t['message']}"
+        s = f"- Tick {t['tick']} ({experience_label(t)}): {t['aktion']} → {t['message']}"
         if t.get("sagen"):
             s += f" | gesagt: {t['sagen']}"
         if t.get("merk"):
@@ -224,7 +225,7 @@ def build_reflection_input(mind, tick, boredom, recent_ticks):
         lines.append(s)
     if not recent_ticks:
         lines.append("- (noch keine)")
-    lines.append(f"Jetzt: Tick {tick}, Langeweile {int(round(boredom))}/100.")
+    lines.append(f"Jetzt: Tick {tick}.")
     lines.append("Halte kurz inne und antworte mit dem Reflexions-JSON.")
     return "\n".join(lines)
 
@@ -282,7 +283,7 @@ def main(argv):
     loopmon = None
     audits_by_tick = {}
     try:
-        mind = M.MindStore(args.mind_dir)
+        mind = M.MindStore(args.mind_dir, legacy_seed=args.legacy_seed)
         mind.set_runtime_context(model=args.model_label, policy=policy, policy_version=policy.get("version"),
                                  world_id=W.NAME)
         cm = CM.ContextMemory(mind)
@@ -344,7 +345,7 @@ def main(argv):
         refl_inflight = False
         mem_inflight = False
         mem_pending_ids = []
-        ticks_since_handoff = 0
+        handoff_count = 0
         since_handoff = []
         last_tick_start = -1e18
         cooldown_until = 0.0
@@ -352,7 +353,7 @@ def main(argv):
         last_result = {"message": "noch keine"}
         recent = []
         recent_ticks = []          # Zusammenfassung seit letzter Reflexion
-        ticks_since_reflect = 0
+        reflect_count = 0
         act_hist = []
         pos_hist = [(state.x, state.y)]
         last_collided = False
@@ -734,13 +735,6 @@ def main(argv):
                 act_hist.append((akt, int(action["richtung_grad"])))
                 pos_hist.append((state.x, state.y))
                 last_collided = bool(res.get("collided"))
-                recent_ticks.append({"tick": tick, "aktion": akt, "message": msg,
-                                     "sagen": action["sagen"], "merk": action["merk"]})
-                ticks_since_reflect += 1
-                since_handoff.append({"tick": tick, "aktion": akt, "message": msg,
-                                      "sagen": action["sagen"], "merk": action["merk"]})
-                ticks_since_handoff += 1
-
                 entry = {"tick": tick, "t": round(now, 2), "x": round(coords_before[0], 3), "y": round(coords_before[1], 3),
                          "yaw": round(coords_before[2], 1), "state_text": item.get("state_text", ""),
                          "raw": raw, "action": action, "warnings": warnings, "result": res,
@@ -757,6 +751,11 @@ def main(argv):
                     entry["render_ms"] = 0.0
                 entry.update(auto_log)
                 entry["decision"] = live_trace(entry, intent, item.get("forced_rest", False), continuing)
+                if not args.background and not llm_fehler:
+                    experience = dict(tick=tick, aktion=akt, message=msg, sagen=action["sagen"],
+                                      merk=action["merk"], decision=entry["decision"])
+                    recent_ticks.append(experience)
+                    since_handoff.append(experience)
                 if item.get("check"):
                     entry.update(check=item["check"],render_ms=0.,stufe="skip")
                 pose = [state.x, state.y, state.yaw]
@@ -788,14 +787,16 @@ def main(argv):
                      "decide_s": lat, "boredom": boredom, "collided": bool(res.get("collided"))})
 
                 # Reflexion fällig?
-                if not args.background and ticks_since_reflect >= max(1, args.reflect_every) and not refl_inflight:
+                if not args.background and len(recent_ticks) >= max(1, args.reflect_every) and not refl_inflight:
                     refl_inflight = True
+                    reflect_count = len(recent_ticks)
                     scheduler.submit(20, _reflect_worker, brain,
                                      build_reflection_input(mind, tick, boredom, recent_ticks), refl_q)
 
                 # Handoff + Konsolidierung fällig?
-                if not args.background and ticks_since_handoff >= max(1, args.handoff_every) and not mem_inflight:
+                if not args.background and len(since_handoff) >= max(1, args.handoff_every) and not mem_inflight:
                     mem_inflight = True
+                    handoff_count = len(since_handoff)
                     mem_text, mem_pending_ids = CM.build_memory_input(
                         mind, cm, tick, since_handoff, boredom, pos=(state.x, state.y))
                     scheduler.submit(15, _memory_worker, brain, mem_text, mem_q)
@@ -826,8 +827,7 @@ def main(argv):
                     if loopmon is not None and isinstance(_res_ref.get("zusammenfassung"), str) and _res_ref["zusammenfassung"].strip():
                         for _rec in loopmon.on_self_statement(tick, _res_ref["zusammenfassung"], source="reflexion"):
                             _log_loop(_rec)
-                    ticks_since_reflect = 0
-                    recent_ticks = []
+                    del recent_ticks[:reflect_count]
                     evt({"evt": "reflexion", "changes": sorted(changes.keys())})
             except queue.Empty:
                 pass
@@ -841,17 +841,15 @@ def main(argv):
                     evt({"evt": "handoff_fehler", "error": mitem["error"][:200],
                          "art": _hd.get("error_class") or B.classify_error_text(mitem["error"]),
                          "finish_reason": _hd.get("finish_reason")})
-                    cm.fallback_handoff(since_handoff, tick, (state.x, state.y))
-                    ticks_since_handoff = 0
-                    since_handoff = []
+                    cm.fallback_handoff(since_handoff[:handoff_count], tick, (state.x, state.y))
+                    del since_handoff[:handoff_count]
                     mem_pending_ids = []
                 else:
                     hres = mitem.get("result") or {}
                     cm.add_handoff(hres, tick)
                     applied = cm.apply_llm_consolidation(hres, tick, mem_pending_ids)
                     cstats = cm.consolidate(tick)
-                    ticks_since_handoff = 0
-                    since_handoff = []
+                    del since_handoff[:handoff_count]
                     mem_pending_ids = []
                     evt({"evt": "handoff", "tick": tick, "consolidate": cstats, "llm": applied})
             except queue.Empty:
@@ -1083,7 +1081,7 @@ def main(argv):
         scheduler.close()
         scheduler = None
         # --- Abschluss (stop): erst Handoff, dann Reflexion — seriell (GPU: parallel wäre langsamer) ---
-        if not args.background and ticks_since_handoff > 0:
+        if not args.background and len(since_handoff) > 0:
             cm.fallback_handoff(since_handoff, tick, (state.x, state.y))   # Not-Handoff schreiben, gleich ggf. überschreiben
             try:
                 mt, id_map = CM.build_memory_input(mind, cm, tick, since_handoff, boredom, pos=(state.x, state.y))
@@ -1091,15 +1089,13 @@ def main(argv):
                 cm.add_handoff(hres, tick)
                 applied = cm.apply_llm_consolidation(hres, tick, id_map)
                 cstats = cm.consolidate(tick)
-                ticks_since_handoff = 0
                 evt({"evt": "handoff", "tick": tick, "final": True, "consolidate": cstats, "llm": applied})
             except Exception as e:  # noqa: BLE001
                 evt({"evt": "handoff_fehler", "error": f"{type(e).__name__}: {e}"[:200]})
-        if not args.background and ticks_since_reflect > 0:
+        if not args.background and len(recent_ticks) > 0:
             try:
                 res_ref = brain.reflect(build_reflection_input(mind, tick, boredom, recent_ticks))
                 mind.merge_reflection(res_ref, tick)
-                ticks_since_reflect = 0
                 evt({"evt": "reflexion", "changes": ["final"]})
             except Exception as e:  # noqa: BLE001
                 evt({"evt": "reflexion_fehler", "error": f"{type(e).__name__}: {e}"[:200]})

@@ -5,7 +5,7 @@ BlenderMind is a macOS experiment in embodied AI. Follow one resident through a 
 - **[Live](docs/LIFE.md)** lets you walk alongside the resident and switch models during a session.
 - **[Foundation](docs/FOUNDATION.md)** lets you open a Blender scene, watch the resident return to familiar places and ask about past experiences. A local controller handles movement.
 
-The two modes use separate profiles.
+The two modes use separate profiles. A new [Live resident](docs/RESIDENT_AGENCY.md) starts without preset personality traits.
 
 ## Try Foundation
 
@@ -17,4 +17,4 @@ bash tools/run_foundation_mac.sh --fixture --mock
 
 Click **Starten**, then **Einzelschritt**. The demo uses a temporary scene and scripted replies. See [local models](docs/MODELS.md) to try a real conversation.
 
-[Documentation](docs/README.md) · [Engineering handoff](docs/HANDOFF.md) · [Open work](docs/TODO.md) · [Asset credits](assets/README.md)
+[Documentation](docs/README.md) · [Engineering handoff](docs/HANDOFF_FULL.md) · [Open work](docs/TODO.md) · [Asset credits](assets/README.md)

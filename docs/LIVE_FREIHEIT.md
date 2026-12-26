@@ -14,7 +14,7 @@ nicht Denken, Fühlen, Antwortlänge oder Absichten. Keine neuen Regeln, nur wen
 | Bereich | Vorher | Jetzt |
 |---|---|---|
 | `agent/brain.py` `LIFE_SYSTEM_PROMPT` | „Du bist ein neugieriger kleiner Bewohner…", „Folge dem stärksten Drang", „Angebot nennt passende Züge", „gern 50–200 Wörter", `sagen` „bis ~200 Wörter", „handle danach", „Langeweile ist dein Antrieb", „AUFGABE JETZT … MUSS … keine Standardfloskeln", „Befolge Hinweis", Creek-Village-Festnennung | Neutrale Rolle („Du bist ein Bewohner in dieser Welt. Du entscheidest selbst, was du tust und sagst."), funktionale JSON-/Aktionsbeschreibung, `denken`/`sagen` „so knapp oder ausführlich, wie du magst", Chat als Möglichkeit („du kannst antworten") ohne Pflicht, Beobachter als orange Figur nur „wenn er in deinem Blickfeld ist" |
-| `agent/brain.py` `REFLECTION_PROMPT` | „gern ausführlich bis ~200 Wörter" bei Zusammenfassung/Interessen/Vorhaben/Selbstbild, Creek Village | Format & Felder unverändert, keine Längenvorgaben, kein fester Weltname |
+| `agent/brain.py` `REFLECTION_PROMPT` | „gern ausführlich bis ~200 Wörter" bei Zusammenfassung/Interessen/Vorhaben/Selbstbild, Creek Village | Leere Änderungen erlaubt, optionales `vorhaben_beendet`, Herkunft pro Schritt, kein fester Weltname |
 | `agent/livecore.py` `ChatGate` | Verwirft Grüße/Floskeln und Wiederholungen (`discard_retry`, bis 3 Versuche), `state_lines` hängte „AUFGABE JETZT: … direkte, inhaltliche Antwort … 200 Wörter … KONKRET …" an | **Kein Filter, kein Retry**: jede nicht-leere Antwort wird sofort veröffentlicht (auch „Hi!" oder Wiederholung). `kind` (`greeting`/`exact_repeat`/`empty`) nur noch Diagnose. `state_lines` liefert nur `Beobachter sagt: „…"`. Bleibt `sagen` zweimal leer, wird die offene Nachricht aus der Warteschlange genommen (bleibt im Chatarchiv) → Schweigen blockiert nicht dauerhaft |
 | `agent/live.py` Bedürfnisse | Jeder Tick `Bedürfnisse: … — stärkster Drang: …` + `Angebot: …` | **Keine Daueranzeige, keine Angebote** mehr im Zustand. Neuer `pino.needs_signal_line(needs)`: nur wenn ein Wert ≥ 0,70 ist, erscheint eine neutrale Zahlenzeile `Körperzustand: Müdigkeit 0.95 · …` (keine Deutung, kein Drang, keine Empfehlung). Startwerte (0,25/0,55/0,40/0,35) → Zeile leer |
 | `agent/live.py` Beobachter | Position immer im Zustand, Satz „… im Bild sichtbar" + „Mit zu_beobachter …"; auch wenn er hinter Lila stand | `observer_visible(state, obs)`: Position nur wenn im Blickfeld (±75°) und ≤ 15 m; `observer_line` nur Fakten („… 2.4 m schräg rechts (+40° relativ zu deinem Blick)."); keine Handlungsaufforderung, kein „im Bild sichtbar"-Versprechen |
@@ -53,6 +53,10 @@ Context-Audit und Telemetrie (die Audit-Sektionen `needs`/`observer`/`simulation
 - Echte Erstantwort mit 4B und 9B vergleichen; ggf. Prompt weiter kürzen.
 - Prüfen, ob der Foundation-Dialog eigene, ähnlich restriktive Vorgaben hat (eigener Strang, hier nicht angefasst).
 - ChatGate-Diagnose `greeting`/`exact_repeat` in Loop-/Qualitätsauswertung aufnehmen.
+
+## Aktueller Profilstart
+
+[Entscheidungsherkunft und Testplan](RESIDENT_AGENCY.md) dokumentiert den neuen neutralen Start. Der folgende Test stammt aus dem vorherigen Build mit vorgegebenem Selbstbild.
 
 ## Echter Modelltest (26.12., Qwen3.5 4B, Map_200x200, frisches Profil, Chat „Hi")
 

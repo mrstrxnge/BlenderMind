@@ -38,3 +38,9 @@ The [decision report](AUTONOMY_AUDIT.md) counts steps by source and outcome. The
 See [acceptance](ACCEPTANCE.md) and [deferred tests](TODO.md).
 
 [Earlier detailed notes in German](https://github.com/mrstrxnge/BlenderMind/blob/70092261bed2ecaecd0ee745b6791adc25db3dfb/docs/LIFE.md)
+
+## One resident across sessions
+
+A new Live profile starts without assigned traits, interests or a self-description. Body signals, perception, movement and the autopilot still work. Switching models keeps the same profile. A model can still bring its own conversational habits.
+
+Live labels actions in reflection and memory prompts. For example, an observer command, an automatic return and a resident's own plan can all lead to the same place. The label records how a step was chosen. It cannot establish why the resident likes a place. See the [design and checks](RESIDENT_AGENCY.md).

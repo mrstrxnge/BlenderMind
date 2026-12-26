@@ -67,7 +67,7 @@ class ContextMemoryTests(unittest.TestCase):
         ], 100, (1.0, 2.5))
         self.assertEqual(h["tick"], 100)
         self.assertIn("Automatischer Stand: Tick 100, Position (x=1.0, y=2.5).", h["stand"])
-        self.assertEqual(h["ereignisse"][-1], "Tick 96: warten — gewartet.")
+        self.assertEqual(h["ereignisse"][-1], "Tick 96 (Herkunft unbekannt): warten — gewartet.")
         self.assertEqual(h["aufgaben"], ["Weiter erkunden"])       # aus altem Handoff übernommen
         self.assertEqual(self.cm.handoff["tick"], 100)
         self.assertTrue(os.path.exists(os.path.join(self.mind.dir, "handoffs", "handoff_00100.json")))
@@ -114,7 +114,8 @@ class ContextMemoryTests(unittest.TestCase):
         self.assertEqual(stats["archiviert"], 2)
         texts = [e["text"] for e in self.mind.memory]
         self.assertEqual(texts.count("Neue Ecke entdeckt."), 0)
-        arch = [json.loads(l) for l in open(os.path.join(self.mind.dir, "memory_archiv.jsonl"), encoding="utf-8") if l.strip()]
+        with open(os.path.join(self.mind.dir, "memory_archiv.jsonl"), encoding="utf-8") as f:
+            arch = [json.loads(line) for line in f if line.strip()]
         dup_arch = [e for e in arch if e["text"] == "Neue Ecke entdeckt."]
         self.assertEqual(len(dup_arch), 1)
         self.assertEqual(dup_arch[0]["mention_count"], 2)   # Erwähnung gezählt, aber kein Bestandsschutz
@@ -183,13 +184,12 @@ class ContextMemoryTests(unittest.TestCase):
         text, id_map = CM.build_memory_input(self.mind, self.cm, 107, [
             {"tick": 101, "aktion": "gehe_nach", "message": "Bei Tisch angekommen.", "sagen": "Da!", "merk": ""},
         ], 40.0, pos=(1.5, 2.0))
-        self.assertIn("Dein bisheriges Selbst:", text)
-        self.assertIn("Selbstbild:", text)
+        self.assertNotIn("Selbstbild:", text)
         self.assertIn("Letzter Handoff (Tick 100): Ich stehe am Tisch.", text)
-        self.assertIn("- Tick 101: gehe_nach → Bei Tisch angekommen. | gesagt: Da!", text)
+        self.assertIn("- Tick 101 (Herkunft unbekannt): gehe_nach → Bei Tisch angekommen. | gesagt: Da!", text)
         self.assertIn("1. [erlebnis · Tick 5] Neue Ecke entdeckt.", text)
         self.assertIn("2. [erkenntnis · Tick 6] Der Ball ist rund.", text)
-        self.assertIn("Jetzt: Tick 107, Position (x=1.5, y=2.0), Langeweile 40/100.", text)
+        self.assertIn("Jetzt: Tick 107, Position (x=1.5, y=2.0).", text)
         self.assertEqual(id_map, [e["id"] for e in self.mind.memory[-40:]])
         self.assertEqual(len(id_map), 2)
 

@@ -140,10 +140,16 @@ Doku: `docs/LIVE_FREIHEIT.md`. Kern:
   nur bei ≥0,70 `Körperzustand: Müdigkeit 0.95 · …` (neutral, keine Deutung); Beobachterposition nur über
   `observer_visible(state, obs)` (±75°, ≤15 m) und `observer_line` ohne Handlungsaufforderung;
   `Simulation: Stimmung …`-Zeile aus dem Zustand entfernt; `_hint`/`pino.rut_score` nur noch faktische Sätze.
-- Unverändert: Aktionen/Schema, Pino-Bedürfnisse intern (Autopilot/Heartbeat), Chat-Archiv, Memory/Handoff,
-  Provenienz, Audit/Telemetrie. **Nicht angefasst:** Default-Saat im Profil (`SEED_SAAT = ["neugierig",
-  "vorsichtig", "gesellig"]`, `SEED_SELBSTBILD = "Ich bin ein neugieriger kleiner Bewohner…"`) — bestehende
-  Profile behalten ihr Selbstbild; Entscheidung offen, ob neue Profile leer starten sollen.
+- **Aktueller Live-Stand im Quellcode** · [Architektur und Abnahme](RESIDENT_AGENCY.md).
+  Neue Profile starten ohne vorgegebene Charakterzüge. Für Vergleichsläufe in einem leeren Testordner gibt es
+  `--legacy-seed`. Bestehende Profile behalten ihr Selbstbild. Explizit leere Saat bleibt leer.
+  Reflexion und Handoff erhalten die Herkunft der Schritte aus dem Entscheidungsprotokoll.
+  Eine leere Reflexion lässt Vorhaben bestehen. Zum Abschließen aller Vorhaben dient `vorhaben_beendet`.
+  Der unten erwähnte Mac-Build von 17:23 enthält diese neueren Änderungen noch nicht.
+  Mac-Build, 4B/9B-Vergleich und Langzeittest stehen aus.
+  In der Linux-Testumgebung liefen 272 verfügbare Python-Tests sowie 10 Live-Tests mit FakeBrain erfolgreich.
+  Separat bestanden 3 von 6 Szenentests. Die kleine lokale Testwelt enthält weder god_camera noch observer_root
+  oder char_model. Die Szenentests auf der vollständigen Creek-Village-Datei erneut ausführen.
 
 ## 6. Wichtige Befehle
 
@@ -165,7 +171,7 @@ Doku: `docs/LIVE_FREIHEIT.md`. Kern:
 ## 7. Offene Punkte / nächste Schritte
 
 1. **Live-Freiheit verifizieren:** echte Läufe mit Qwen3.5 4B **und** 9B (9B-mmproj fehlt) auf „Hi"/Smalltalk,
-   Gesprächsqualität beobachten; ggf. Seed-Saat/Selbstbild für frische Profile leeren (Entscheidung Lukas).
+   neutrale und frühere Saat getrennt vergleichen. Nur temporäre Testprofile verwenden.
 2. **Map_200x200:** Klärung mit Lukas: gewollt auf ~97 m verkleinert? Frauen-Körper absichtlich entfernt
    (Augen übrig)? Bei Bedarf Skalierung 2,055× + Neu-Bau oder Augen entfernen.
 3. **llama-server-Bündelung:** gebündeltes Binary crasht multimodal; App nutzt Homebrew-Fallback. Pfad in

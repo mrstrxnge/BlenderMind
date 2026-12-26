@@ -13,10 +13,11 @@ LIMITS = {"mag": 6, "mag_nicht": 6, "interessen": 3, "vorhaben": 2, "eigenschaft
 BOREDOM_START = 20.0
 
 
-def _seed():
+def _seed(legacy=False):
+    traits = SEED_SAAT if legacy else []
     return {
-        "eigenschaften": list(SEED_SAAT), "mag": [], "mag_nicht": [], "interessen": [],
-        "vorhaben": [], "selbstbild": SEED_SELBSTBILD, "saat": list(SEED_SAAT),
+        "eigenschaften": list(traits), "mag": [], "mag_nicht": [], "interessen": [],
+        "vorhaben": [], "selbstbild": SEED_SELBSTBILD if legacy else "", "saat": list(traits),
         "beduerfnisse": {}, "faehigkeiten": {},
     }
 
@@ -109,7 +110,8 @@ class MindStore:
 
     keywords = staticmethod(keywords)
 
-    def __init__(self, mind_dir, policy=None):
+    def __init__(self, mind_dir, policy=None, *, legacy_seed=False):
+        self.legacy_seed = legacy_seed
         self.dir = os.path.abspath(mind_dir)
         self.policy = policy or {}
         os.makedirs(self.dir, exist_ok=True)
@@ -119,7 +121,7 @@ class MindStore:
         self.chat_path = os.path.join(self.dir, "chat.jsonl")
         self.chat_in_path = os.path.join(self.dir, "chat_in.jsonl")
         self.chat_in_offset_path = os.path.join(self.dir, "chat_in.offset")
-        self.self_data = _seed()
+        self.self_data = _seed(self.legacy_seed)
         self.memory = []
         self.chat = []
         self.world = None
@@ -130,24 +132,21 @@ class MindStore:
     # --- Laden / Speichern ---
     def load(self):
         if os.path.exists(self.self_path):
-            try:
-                with open(self.self_path, encoding="utf-8") as f:
-                    loaded = json.load(f)
-                if isinstance(loaded, dict):
-                    d = _seed()
-                    for k in ("eigenschaften", "mag", "mag_nicht", "interessen", "vorhaben", "saat"):
-                        if isinstance(loaded.get(k), list):
-                            d[k] = _norm_list(loaded[k])
-                    if isinstance(loaded.get("selbstbild"), str):
-                        d["selbstbild"] = loaded["selbstbild"][:600]
-                    if not d["saat"]:
-                        d["saat"] = list(SEED_SAAT)
-                    for k in ("beduerfnisse", "faehigkeiten", "exploration"):
-                        if isinstance(loaded.get(k), dict):
-                            d[k] = loaded[k]
-                    self.self_data = d
-            except Exception:  # noqa: BLE001
-                self.self_data = _seed()
+            # Never replace an unreadable profile with a fresh identity on the next save.
+            with open(self.self_path, encoding="utf-8") as f:
+                loaded = json.load(f)
+            if not isinstance(loaded, dict):
+                raise ValueError(f"Ungültiges Profil: {self.self_path}")
+            d = _seed()
+            for k, value in loaded.items():
+                if k in d or k == "exploration":
+                    if not isinstance(value, type(d.get(k, {}))):
+                        raise ValueError(f"Ungültiges Feld {k} in {self.self_path}")
+                d[k] = _norm_list(value) if isinstance(d.get(k), list) else value
+            if "saat" not in loaded:
+                # Only protect historical traits actually present in older files.
+                d["saat"] = [t for t in SEED_SAAT if t in d["eigenschaften"]]
+            self.self_data = d
         else:
             self.save_self()
 
@@ -487,16 +486,14 @@ class MindStore:
     # --- Selbsttext ---
     def format_self_lines(self):
         d = self.self_data
-        eig = ", ".join(d["eigenschaften"][:4]) or "—"
-        mag = ", ".join(d["mag"][:4]) or "—"
-        magn = ", ".join(d["mag_nicht"][:4]) or "—"
-        inter = ", ".join(d["interessen"][:2]) or "—"
-        vorh = ", ".join(d["vorhaben"][:1]) or "—"
         lines = []
         if d.get("selbstbild"):
             lines.append("Selbstbild: " + d["selbstbild"][:600])
-        lines.append(f"Du bist: {eig} · magst: {mag} · magst nicht: {magn}")
-        lines.append(f"Interessen: {inter} · Vorhaben: {vorh}")
+        for key, label, limit in (("eigenschaften", "Eigenschaften", LIMITS["eigenschaften"]),
+                                  ("mag", "magst", 4), ("mag_nicht", "magst nicht", 4),
+                                  ("interessen", "Interessen", 2), ("vorhaben", "Vorhaben", 1)):
+            if d[key]:
+                lines.append(f"{label}: " + ", ".join(d[key][:limit]))
         return lines
 
     # --- Reflexion mergen ---
@@ -515,12 +512,12 @@ class MindStore:
 
         if isinstance(res.get("interessen"), list):
             inter = _norm_list(res["interessen"], LIMITS["interessen"])
-            if inter:
+            if inter and inter != d["interessen"]:
                 d["interessen"] = inter
                 changes["interessen"] = inter
         if isinstance(res.get("vorhaben"), list):
             vor = _norm_list(res["vorhaben"], LIMITS["vorhaben"])
-            if vor != d["vorhaben"]:
+            if (vor or res.get("vorhaben_beendet") is True) and vor != d["vorhaben"]:
                 d["vorhaben"] = vor
                 changes["vorhaben"] = vor
 
@@ -571,7 +568,7 @@ class MindStore:
                 alt = f"{self.dir.rstrip('/')}_alt_{time.strftime('%Y%m%d-%H%M%S')}_{n}"
             os.replace(self.dir, alt)
         os.makedirs(self.dir, exist_ok=True)
-        self.self_data = _seed()
+        self.self_data = _seed(self.legacy_seed)
         self.memory = []
         self._next_id = 1
         self.chat = []

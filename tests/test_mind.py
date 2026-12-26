@@ -44,13 +44,37 @@ class MindStoreTests(unittest.TestCase):
 
     def test_seed_on_first_start(self):
         d = self.store.self_data
-        self.assertEqual(d["eigenschaften"], ["neugierig", "vorsichtig", "gesellig"])
-        self.assertEqual(d["saat"], ["neugierig", "vorsichtig", "gesellig"])
-        self.assertTrue(d["selbstbild"])
+        self.assertEqual(d["eigenschaften"], [])
+        self.assertEqual(d["saat"], [])
+        self.assertEqual(d["selbstbild"], "")
+        self.assertEqual(M.MindStore(self.mind_dir, legacy_seed=True).format_self_lines(), [])
         self.assertEqual(d["mag"], [])
         self.assertNotIn("seen", d)
         self.assertEqual(self.store.boredom, 20.0)
         self.assertTrue(os.path.exists(os.path.join(self.mind_dir, "self.json")))
+
+    def test_partial_and_damaged_profile(self):
+        from pathlib import Path
+        path = Path(self.mind_dir) / "self.json"
+        path.write_text(json.dumps({"eigenschaften": ["gesellig"], "name": "Lila"}))
+        s = M.MindStore(self.mind_dir)
+        self.assertEqual(s.self_data["saat"], ["gesellig"])
+        self.assertEqual(s.self_data["selbstbild"], "")
+        s.save_needs({"ruhe": .3})
+        self.assertEqual(json.loads(path.read_text())["name"], "Lila")
+        for broken in ("{", "[]", '{"saat": "bad"}'):
+            path.write_text(broken)
+            with self.assertRaises(ValueError):
+                M.MindStore(self.mind_dir)
+            self.assertEqual(path.read_text(), broken)
+
+    def test_learned_traits_do_not_become_protected(self):
+        self.store.merge_reflection({"eigenschaft": "neugierig"}, 1)
+        s = M.MindStore(self.mind_dir)
+        self.assertEqual(s.self_data["saat"], [])
+        for i in range(5):
+            s.merge_reflection({"eigenschaft": f"neu{i}"}, 2 + i)
+        self.assertNotIn("neugierig", s.self_data["eigenschaften"])
 
     def test_memory_and_retrieve(self):
         s = self.store
@@ -60,7 +84,8 @@ class MindStoreTests(unittest.TestCase):
         s.add_memory("gespraech", "Hallo!", 4)
         s.add_memory("erlebnis", "Ich habe die Tür geöffnet.", 5)
         s.add_memory("erlebnis", "Ich habe den Ball auf den Tisch gelegt.", 6)
-        lines = open(os.path.join(self.mind_dir, "memory.jsonl"), encoding="utf-8").read().splitlines()
+        with open(os.path.join(self.mind_dir, "memory.jsonl"), encoding="utf-8") as f:
+            lines = f.read().splitlines()
         self.assertEqual(len(lines), 6)
         # letzte 3 (ohne gespraech)
         rec = s.recent_memory()
@@ -97,7 +122,11 @@ class MindStoreTests(unittest.TestCase):
         self.assertEqual(s.self_data["mag"][-1], "Ding2B")
 
     def test_merge_seed_traits_kept(self):
-        s = self.store
+        path = os.path.join(self.tmp, "legacy")
+        M.MindStore(path, legacy_seed=True)
+        s = M.MindStore(path)
+        self.assertEqual(s.self_data["selbstbild"], M.SEED_SELBSTBILD)
+        self.assertEqual(s.self_data["saat"], M.SEED_SAAT)
         for i in range(6):
             s.merge_reflection({"eigenschaft": f"neu{i}"}, 15 + i)
         eig = s.self_data["eigenschaften"]
@@ -114,11 +143,13 @@ class MindStoreTests(unittest.TestCase):
         ch2 = s.merge_reflection("kaputt", 15)
         self.assertEqual(ch2, {})
 
-    def test_merge_replace_vorhaben_even_if_empty(self):
+    def test_empty_reflection_preserves_plans_until_explicit_completion(self):
         s = self.store
         s.merge_reflection({"vorhaben": ["Tür öffnen"]}, 15)
         self.assertEqual(s.self_data["vorhaben"], ["Tür öffnen"])
-        s.merge_reflection({"vorhaben": []}, 16)
+        self.assertEqual(s.merge_reflection({"vorhaben": []}, 16), {})
+        self.assertEqual(M.MindStore(self.mind_dir).self_data["vorhaben"], ["Tür öffnen"])
+        s.merge_reflection({"vorhaben": [], "vorhaben_beendet": True}, 17)
         self.assertEqual(s.self_data["vorhaben"], [])
 
     def test_save_load_roundtrip(self):
@@ -174,16 +205,15 @@ class MindStoreTests(unittest.TestCase):
         self.assertEqual(s.memory, [])
         self.assertIsNone(s.world)
         self.assertEqual(s.boredom, 20.0)
-        self.assertEqual(s.self_data["eigenschaften"], ["neugierig", "vorsichtig", "gesellig"])
+        self.assertEqual(s.self_data["eigenschaften"], [])
 
     def test_format_lines(self):
         s = self.store
-        lines = s.format_self_lines()
-        self.assertTrue(lines[0].startswith("Selbstbild:"))
-        self.assertIn("Du bist: neugierig, vorsichtig, gesellig", lines[1])
-        self.assertIn("magst nicht", lines[1])
-        self.assertIn("Interessen:", lines[2])
-        self.assertIn("Vorhaben:", lines[2])
+        self.assertEqual(s.format_self_lines(), [])
+        s.merge_reflection({"selbstbild": "Ich bin Lila.", "eigenschaft": "geduldig",
+                            "mag_nicht_neu": ["Enge"], "interessen": ["Bach"], "vorhaben": ["Lesen"]}, 1)
+        self.assertEqual(s.format_self_lines(), ["Selbstbild: Ich bin Lila.", "Eigenschaften: geduldig",
+                                                 "magst nicht: Enge", "Interessen: Bach", "Vorhaben: Lesen"])
         e = {"tick": 10, "art": "erlebnis", "text": "Ball gegriffen", "t": "2026-12-24T15:00:00"}
         self.assertEqual(s.format_memory_line(e, 13), "[vor 3 Ticks] Ball gegriffen")
         self.assertEqual(s.format_memory_line(e, 11), "[vor 1 Tick] Ball gegriffen")

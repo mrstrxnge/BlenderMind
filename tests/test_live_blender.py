@@ -146,7 +146,8 @@ class LiveBlenderTests(unittest.TestCase):
         st0 = logs[0]["state_text"]
         self.assertIn(f"Du lebst in {MAP_NAME}", st0)
         self.assertIn("Du siehst dein Kamerabild", st0)
-        self.assertIn("Selbstbild:", st0)
+        self.assertNotIn("Selbstbild:", st0)
+        self.assertNotIn("neugieriger kleiner Bewohner", st0)
         self.assertNotIn("Langeweile:", st0)
         self.assertNotIn("Bedürfnisse: ", st0)
         self.assertNotIn("Angebot: ", st0)
