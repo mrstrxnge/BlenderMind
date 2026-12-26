@@ -147,9 +147,11 @@ class LiveBlenderTests(unittest.TestCase):
         self.assertIn(f"Du lebst in {MAP_NAME}", st0)
         self.assertIn("Du siehst dein Kamerabild", st0)
         self.assertIn("Selbstbild:", st0)
-        self.assertIn("Langeweile:", st0)
-        self.assertIn("Bedürfnisse: ", st0)
-        self.assertIn("Angebot: ", st0)
+        self.assertNotIn("Langeweile:", st0)
+        self.assertNotIn("Bedürfnisse: ", st0)
+        self.assertNotIn("Angebot: ", st0)
+        self.assertNotIn("Körperzustand:", st0)      # Startwerte alle unter 0,70 → keine Daueranzeige
+        self.assertNotIn("Simulation:", st0)
         self.assertIn(f"Tick 1 · Position: (x={SPAWN[0]:.2f}, y={SPAWN[1]:.2f})", st0)
         self.assertIn("Abstände Boden", st0)
         self.assertIn("Notizbuch:", st0)
@@ -267,15 +269,14 @@ class LiveBlenderTests(unittest.TestCase):
         self.assertGreaterEqual(len(loops), 1)
         allowed = {"opening_loop", "echo_loop", "theme_fixation", "legit_repeat", "normal"}
         self.assertTrue(all(l["classification"] in allowed for l in loops))
-        # ChatGate: Versuch 1 („Hallo!“) verworfen, Versuch 2 veröffentlicht
+        # ChatGate: „Hallo!“ ist eine vollwertige Antwort und wird sofort veröffentlicht (kein Filter)
         gates = read_lines(os.path.join(run_dir, "chat_gate.jsonl"))
-        acts = [(g["action"], g["kind"]) for g in gates]
-        self.assertIn(("discard_retry", "generic"), acts)
         pub = [g for g in gates if g["action"] == "published"]
         self.assertEqual(len(pub), 1)
-        self.assertEqual(pub[0]["original"], "Mir geht es gut, danke!")
-        self.assertEqual(pub[0]["published"], "Mir geht es gut, danke!")
-        self.assertEqual(pub[0]["retries"], 1)
+        self.assertEqual(pub[0]["original"], "Hallo!")
+        self.assertEqual(pub[0]["published"], "Hallo!")
+        self.assertEqual(pub[0]["kind"], "greeting")
+        self.assertEqual(pub[0]["retries"], 0)
         self.assertTrue(pub[0]["pending_prompt"].startswith("Hallo, wie geht es dir?"))
         # Herkunftsmetadaten in memory.jsonl (neu geschrieben: legacy_inferred False)
         mem = read_lines(os.path.join(self.mind_dir, "memory.jsonl"))
@@ -289,7 +290,7 @@ class LiveBlenderTests(unittest.TestCase):
         self.assertEqual(merk["evidence_refs"], [])
         # Chat liegt nur im Chatarchiv (Phase 2D), mit Modell-Metadatum aus dem Runtime-Kontext
         chat = read_lines(os.path.join(self.mind_dir, "chat.jsonl"))
-        self.assertIn("Mir geht es gut, danke!", [c["text"] for c in chat if c["von"] == "wesen"])
+        self.assertIn("Hallo!", [c["text"] for c in chat if c["von"] == "wesen"])
         self.assertEqual([m for m in mem if m["art"] == "gespraech"], [])
         # Run-Summary am Ende
         summ = read_json(os.path.join(run_dir, "run_summary.json"))
@@ -297,8 +298,8 @@ class LiveBlenderTests(unittest.TestCase):
         self.assertEqual(summ["ticks"]["chat_antworten"], 1)
         self.assertEqual(summ["context_audit"]["n"], 2)
         self.assertEqual(summ["chat_gate"]["published"], 1)
-        self.assertEqual(summ["chat_gate"]["discarded_attempts"], 1)
-        self.assertEqual(summ["chat_gate"]["kinds"].get("generic"), 1)
+        self.assertEqual(summ["chat_gate"]["discarded_attempts"], 0)
+        self.assertEqual(summ["chat_gate"]["kinds"].get("greeting"), 1)
         self.assertEqual(summ["loops"]["counts"]["observed"], len(loops))
         self.assertEqual(summ["memory"]["inventory"]["origins"].get("hypothesis"), 1)
         self.assertEqual(summ["policy"]["preset"], "baseline")
@@ -363,9 +364,10 @@ class LiveBlenderTests(unittest.TestCase):
         self.assertIn("beduerfnisse", logs[0])
         self.assertEqual(set(logs[0]["beduerfnisse"]), {"muedigkeit", "neugier", "gesellschaft", "ruhe"})
         st = logs[0]["state_text"]
-        self.assertIn("Bedürfnisse: ", st)
-        self.assertIn("stärkster Drang:", st)
-        self.assertIn("Angebot: ", st)
+        self.assertNotIn("Bedürfnisse: ", st)
+        self.assertNotIn("stärkster Drang:", st)
+        self.assertNotIn("Angebot: ", st)
+        self.assertIn("Körperzustand: Müdigkeit 0.95", st)   # nur starke Körpersignale, neutral, ohne Drang
 
     def test_autonomous_exploration(self):
         os.makedirs(self.mind_dir, exist_ok=True)

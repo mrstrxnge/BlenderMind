@@ -53,6 +53,15 @@ class NeedsTests(unittest.TestCase):
         self.assertIn("Gesellschaft 0.90", t)
         self.assertIn("stärkster Drang: Gesellschaft", t)
 
+    def test_needs_signal_line_only_strong_and_neutral(self):
+        n = PN.Needs({"muedigkeit": .25, "neugier": .55, "gesellschaft": .40, "ruhe": .35})
+        self.assertEqual(PN.needs_signal_line(n), "")            # nichts stark → keine Zeile
+        n = PN.Needs({"muedigkeit": .95, "neugier": .71, "gesellschaft": .40, "ruhe": .35})
+        t = PN.needs_signal_line(n)
+        self.assertEqual(t, "Körperzustand: Müdigkeit 0.95 · Neugier 0.71")
+        for gone in ("Drang", "Angebot", "Bedürfnisse", "folge", "soll"):
+            self.assertNotIn(gone, t)
+
     def test_offers_have_no_object_names(self):
         n = PN.Needs({"gesellschaft": 0.9, "muedigkeit": 0.1, "neugier": 0.1, "ruhe": 0.1})
         o = PN.offers(n)
@@ -116,9 +125,10 @@ class SchemaTests(unittest.TestCase):
         for k in ("motiv", "plan"):
             self.assertIn(k, B.ACTION_SCHEMA["properties"])
             self.assertIn(k, B.ACTION_SCHEMA["required"])
-        for word in ("plan", "Bedürfnisse", "Bewohner", "Kamerabild", "Creek Village"):
+        for word in ("plan", "Bewohner", "Kamerabild"):
             self.assertIn(word, B.LIFE_SYSTEM_PROMPT)
-        self.assertNotIn("malen", B.LIFE_SYSTEM_PROMPT)
+        for gone in ("malen", "Bedürfnisse", "Angebot", "stärkster Drang", "Creek Village"):
+            self.assertNotIn(gone, B.LIFE_SYSTEM_PROMPT)
         self.assertIn("zu_beobachter", B.LIFE_SYSTEM_PROMPT)
 
     def test_validate_plan(self):

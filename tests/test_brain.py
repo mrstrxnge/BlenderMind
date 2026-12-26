@@ -39,16 +39,19 @@ class ValidateTests(unittest.TestCase):
         self.assertEqual(len(a["denken"]), 2000)
         self.assertEqual(len(a["sagen"]), 2500)
 
-    def test_frei_denken_200_woerter_bleiben_ganz(self):
-        """Gedanken, Gefühle und Chat-Antworten bis ~200 Wörter werden NICHT abgeschnitten."""
+    def test_frei_denken_lange_texte_bleiben_ganz(self):
+        """Lange Gedanken und Chat-Antworten werden NICHT abgeschnitten; keine Wortvorgaben im Prompt."""
         denken = " ".join(["Ich sehe das Wasserrad im Bach und fühle mich ruhig und neugierig."] * 18)  # ~234 Wörter
         sagen = " ".join(["Das Haus dort drüben gefällt mir sehr, die Sonne wärmt die Wand."] * 16)     # ~192 Wörter
         a, _ = B.validate_action({"aktion": "warten", "denken": denken, "sagen": sagen})
         self.assertEqual(a["denken"], denken)
         self.assertEqual(a["sagen"], sagen)
         self.assertGreater(len(a["denken"].split()), 200)
-        self.assertIn("200", B.LIFE_SYSTEM_PROMPT)
-        self.assertIn("200", B.REFLECTION_PROMPT)
+        self.assertNotIn("200 Wörter", B.LIFE_SYSTEM_PROMPT)
+        self.assertNotIn("200 Wörter", B.REFLECTION_PROMPT)
+        self.assertNotIn("gern 50", B.LIFE_SYSTEM_PROMPT)
+        self.assertNotIn("gern ausführlich", B.LIFE_SYSTEM_PROMPT)
+        self.assertNotIn("gern ausführlich", B.REFLECTION_PROMPT)
 
     def test_validate_drehen_zero_becomes_180(self):
         a, w = B.validate_action({"aktion": "drehen", "richtung_grad": 0})
@@ -95,10 +98,12 @@ class SchemaTests(unittest.TestCase):
 
     def test_life_prompt_mentions_role_objects_chat(self):
         p = B.LIFE_SYSTEM_PROMPT
-        for word in ("JSON", "Notizbuch", "Beobachter", "Langeweile", "merk", "keine Objektliste",
-                     "Kamerabild", "Creek Village", "plan", "Bedürfnisse"):
+        for word in ("JSON", "Notizbuch", "Beobachter", "merk", "keine Objektliste",
+                     "Kamerabild", "plan", "gehen", "drehen", "warten", "zu_beobachter"):
             self.assertIn(word, p)
-        for gone in ("gehe_nach", "Arbeite an der Aufgabe"):
+        for gone in ("neugieriger", "stärkster Drang", "Angebot", "Bedürfnisse", "Langeweile",
+                     "200 Wörter", "AUFGABE JETZT", "MUSS", "Standardfloskeln", "handle danach",
+                     "gern ausführlich", "Creek Village", "gehe_nach", "Arbeite an der Aufgabe"):
             self.assertNotIn(gone, p)
 
     def test_reflection_schema_keys(self):

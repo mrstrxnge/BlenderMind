@@ -139,26 +139,34 @@ def tick_due(now, playback_done, inflight, last_tick_start, min_tick_s, paused, 
 
 
 class ChatGate:
-    """Offene Beobachter-Nachrichten ↔ Antworten des Wesens."""
+    """Offene Beobachter-Nachrichten ↔ Antworten des Bewohners.
 
-    GENERIC = {"hallo", "hi", "hey", "moin", "servus", "hallo!", "hi!",
-               "hallo, wie geht es dir?", "hallo wie geht es dir?", "wie geht es dir?",
-               "hallo! wie geht es dir?", "hallo, wie geht's?", "hallo wie geht's?"}
+    Überarbeitung 26.12. (Freiheit statt Filter): Das Gate verwirft NICHT mehr. Jede nicht-leere
+    Antwort wird veröffentlicht — auch ein kurzes „Hi!“ oder eine Wiederholung. `kind` klassifiziert
+    nur noch für Diagnose/Telemetrie (greeting/exact_repeat/empty). Bleibt `sagen` zweimal leer,
+    wird die offene Nachricht aus der Warteschlange genommen (sie bleibt im Chatarchiv), damit
+    Schweigen die Simulation nicht dauerhaft blockiert."""
+
+    GREETINGS = {"hallo", "hi", "hey", "moin", "servus", "hallo!", "hi!",
+                 "hallo, wie geht es dir?", "hallo wie geht es dir?", "wie geht es dir?",
+                 "hallo! wie geht es dir?", "hallo, wie geht's?", "hallo wie geht's?"}
+    GENERIC = GREETINGS  # alter Name (Kompatibilität)
 
     def __init__(self, history_path=None, model="", cross_session_filter=False):
         self.pending = []
         self.force = False
         self.tries = 0
-        self.last_answers = []          # Filter-Gedächtnis: standardmäßig NUR diese Sitzung
-        # Phase 1: Protokoll der Eingriffe (nur beobachten, Verhalten unverändert)
+        self.empty_tries = 0
+        self.last_answers = []
         self.events = []
-        # Phase 2D: persistente Historie (Profilzugehörig) — Diagnose/Vergleichbarkeit;
-        # veränderte Filterwirkung über Sitzungsgrenzen nur wenn cross_session_filter=True
+        # Phase 2D: persistente Historie (Profilzugehörig) — nur Diagnose/Vergleichbarkeit.
+        # cross_session_filter beeinflusst nur noch die Diagnose-Klassifikation (exact_repeat),
+        # nicht mehr die Veröffentlichung.
         self.history_path = history_path
         self.model = str(model or "")
         self.session_id = time.strftime("%Y%m%d-%H%M%S")
         self.cross_session_filter = bool(cross_session_filter)
-        self.prev_session_answers = []  # normalisierte Antworten aus früheren Sitzungen (nur Diagnose)
+        self.prev_session_answers = []
         if self.history_path and os.path.exists(self.history_path):
             try:
                 with open(self.history_path, encoding="utf-8") as f:
@@ -197,12 +205,12 @@ class ChatGate:
         for text in got:
             text = text.strip()[:2000]
             self.pending.append(text)
-            # Chat-Entkopplung (Phase 2D): rohes Gespräch NUR im Chatarchiv (chat.jsonl),
-            # keine automatische Gedächtnis-Schreibung für Beobachter-/Selbstaussagen
+            # Chat-Entkopplung (Phase 2D): rohes Gespräch NUR im Chatarchiv (chat.jsonl)
             mind.add_chat("beobachter", text)
         if got:
             self.force = True
             self.tries = 0
+            self.empty_tries = 0
 
     def drain_events(self):
         """Gibt die seit dem letzten Aufruf protokollierten ChatGate-Ereignisse zurück."""
@@ -221,56 +229,42 @@ class ChatGate:
         return ev
 
     def state_lines(self):
-        lines = [f"Beobachter sagt: „{t}“" for t in self.pending[:3]]
-        if lines:
-            last = self.pending[-1].replace("„", "").replace("“", "").replace("\n", " ")[:160]
-            lines.append(
-                f"AUFGABE JETZT: Der Beobachter hat dir geschrieben: „{last}“. "
-                "Setze `sagen` = deine direkte, inhaltliche Antwort darauf (Deutsch, gern ausführlich bis ~200 Wörter; keine Gegenfrage nach dem Ort des Beobachters). "
-                "Kein Smalltalk wie „Hallo, wie geht es dir?“, wiederhole nicht, was du schon gesagt hast. "
-                "Will er, dass du zu ihm kommst? Dann wähle zusätzlich `aktion` = zu_beobachter (dauer_s 3).")
-            if self.tries > 0:
-                lines.append("WICHTIG: Deine letzte Antwort war keine echte Antwort auf die Nachricht — "
-                             "antworte jetzt KONKRET auf das, was der Beobachter gefragt hat.")
-        return lines
+        """Nur die Nachrichten selbst — keine Aufgabe, kein Antwortzwang, keine Wortvorgaben."""
+        return [f"Beobachter sagt: „{t}“" for t in self.pending[:3]]
 
     @staticmethod
     def _norm(text):
-        """Kleinschreibung, Satzzeichen/Striche weg, Leerraum normalisieren (für Floskel-/Wiederholungsvergleich)."""
+        """Kleinschreibung, Satzzeichen/Striche weg, Leerraum normalisieren (nur für Diagnose)."""
         t = "".join(c if (c.isalnum() or c.isspace()) else " " for c in text.lower())
         return " ".join(t.split())
 
     def answer_with(self, sagen, tick, mind):
-        """Wenn eine Nachricht offen ist und das Wesen spricht: ablegen und für beantwortet erklären.
-        Reine Grüße oder Wiederholungen der letzten Antworten gelten nicht als Antwort (bis 3 Versuche).
-
-        Phase 1: jeder Eingriff wird protokolliert (Original, Typ, Aktion, Retries, veröffentlichte Antwort),
-        das Verhalten selbst bleibt exakt wie vorher."""
+        """Jede nicht-leere Antwort wird veröffentlicht (kein Filter, kein Retry). Leer → no_answer;
+        nach zwei leeren Zügen wird die offene Nachricht aus der Warteschlange genommen."""
         sagen = (sagen or "").strip()
         if not self.pending:
             return False
         prompt_snip = str(self.pending[-1])[:160] if self.pending else ""
         if not sagen:
-            self._event(tick=tick, original="", kind="empty", action="no_answer", attempt=self.tries + 1,
-                        retries=self.tries, published=None, pending_prompt=prompt_snip)
+            self.empty_tries += 1
+            self._event(tick=tick, original="", kind="empty", action="no_answer", attempt=self.empty_tries,
+                        retries=0, published=None, pending_prompt=prompt_snip)
+            if self.empty_tries >= 2:
+                self.pending.clear()
+                self.force = False
+                self.empty_tries = 0
+                self.tries = 0
             return False
         norm = self._norm(sagen)
-        generic = norm in {self._norm(g) for g in self.GENERIC}
-        repeat = norm in self.last_answers[-3:]
-        bad = generic or repeat
-        kind = "generic" if generic else ("exact_repeat" if repeat else "")
-        if bad and self.tries < 3:
-            self.tries += 1
-            self._event(tick=tick, original=sagen, kind=kind, action="discard_retry", attempt=self.tries,
-                        retries=self.tries, published=None, pending_prompt=prompt_snip)
-            return False
+        kind = "greeting" if norm in {self._norm(g) for g in self.GREETINGS} else (
+            "exact_repeat" if norm in self.last_answers[-3:] else "")
         mind.add_chat("wesen", sagen)          # nur Chatarchiv (eine Quelle für das Gespräch)
         self._append_history(tick, sagen, norm)
         self.last_answers.append(norm)
-        action = "published_after_max_tries" if bad else "published"
-        self._event(tick=tick, original=sagen, kind=kind, action=action, attempt=self.tries + 1,
-                    retries=self.tries, published=sagen, pending_prompt=prompt_snip)
+        self._event(tick=tick, original=sagen, kind=kind, action="published", attempt=1,
+                    retries=0, published=sagen, pending_prompt=prompt_snip)
         self.pending.clear()
         self.force = False
         self.tries = 0
+        self.empty_tries = 0
         return True

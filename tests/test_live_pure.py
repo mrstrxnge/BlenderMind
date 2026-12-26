@@ -99,8 +99,7 @@ class ChatGateTests(unittest.TestCase):
         self.assertEqual(self.gate.pending, ["Hallo, wie geht es dir?"])
         self.assertTrue(self.gate.force)
         lines = self.gate.state_lines()
-        self.assertEqual(lines[0], "Beobachter sagt: „Hallo, wie geht es dir?“")
-        self.assertTrue(any("AUFGABE JETZT" in l for l in lines))
+        self.assertEqual(lines, ["Beobachter sagt: „Hallo, wie geht es dir?“"])   # keine Aufgabe, kein Zwang
         self.assertEqual(self.mind.chat[-1]["von"], "beobachter")
         # Phase 2D: Chat ist vom Gedächtnis entkoppelt (rohes Gespräch nur in chat.jsonl)
         self.assertEqual([m for m in self.mind.memory if m["art"] == "gespraech"], [])
@@ -112,29 +111,47 @@ class ChatGateTests(unittest.TestCase):
         self.assertEqual(self.mind.chat[-1], {"t": self.mind.chat[-1]["t"], "von": "wesen", "text": "Mir geht es gut, danke!"})
         self.assertEqual([m for m in self.mind.memory if m["art"] == "gespraech"], [])
 
-    def test_chat_gate_no_sagen_keeps_pending(self):
+    def test_chat_gate_silence_drops_pending_after_two_empty_ticks(self):
         self.gate.receive(["Bist du da?"], self.mind, tick=1)
         self.assertFalse(self.gate.answer_with("", tick=2, mind=self.mind))
-        self.assertFalse(self.gate.answer_with("   ", tick=2, mind=self.mind))
         self.assertEqual(self.gate.pending, ["Bist du da?"])
         self.assertTrue(self.gate.force)
-        self.assertTrue(self.gate.answer_with("Ja!", tick=3, mind=self.mind))
-        self.assertEqual(self.gate.pending, [])
+        self.assertFalse(self.gate.answer_with("   ", tick=3, mind=self.mind))
+        self.assertEqual(self.gate.pending, [])                     # Schweigen blockiert nicht dauerhaft
+        self.assertFalse(self.gate.force)
+        self.assertEqual([e["action"] for e in self.gate.drain_events()], ["no_answer", "no_answer"])
+        self.gate.receive(["Bist du da?"], self.mind, tick=4)
+        self.assertTrue(self.gate.answer_with("Ja!", tick=5, mind=self.mind))
 
-    def test_chat_gate_rejects_generic_and_repeat(self):
+    def test_chat_gate_allows_greeting_and_repeat(self):
         self.gate.receive(["wie gefällt dir Creek Village?"], self.mind, tick=5)
-        self.assertFalse(self.gate.answer_with("Hallo, wie geht es dir?", tick=6, mind=self.mind))   # Floskel
-        self.assertEqual(self.gate.pending, ["wie gefällt dir Creek Village?"])
-        self.assertIn("KONKRET", " ".join(self.gate.state_lines()))
-        self.assertTrue(self.gate.answer_with("Sehr schön — der Bach und die alten Häuser gefallen mir.", tick=7, mind=self.mind))
+        self.assertTrue(self.gate.answer_with("Hallo, wie geht es dir?", tick=6, mind=self.mind))   # Gruß erlaubt
+        ev = self.gate.drain_events()[-1]
+        self.assertEqual((ev["action"], ev["kind"]), ("published", "greeting"))
+        self.assertEqual(self.gate.pending, [])
+        line = "Sehr schön — der Bach und die alten Häuser gefallen mir."
         self.gate.receive(["und was noch?"], self.mind, tick=8)
-        self.assertFalse(self.gate.answer_with("sehr schön - der bach und die alten häuser gefallen mir.", tick=9, mind=self.mind))  # Wiederholung
-        self.assertTrue(self.gate.answer_with("Die Brücke und das Wasserrad mag ich am liebsten.", tick=10, mind=self.mind))
-        # nach 3 Fehlversuchen wird auch eine Floskel angenommen (nie ewig hängen bleiben)
-        self.gate.receive(["hallo?"], self.mind, tick=11)
-        for _ in range(3):
-            self.assertFalse(self.gate.answer_with("Hallo!", tick=12, mind=self.mind))
-        self.assertTrue(self.gate.answer_with("Hallo!", tick=13, mind=self.mind))
+        self.assertTrue(self.gate.answer_with(line, tick=9, mind=self.mind))
+        self.gate.receive(["hallo?"], self.mind, tick=10)
+        self.assertTrue(self.gate.answer_with(line, tick=11, mind=self.mind))       # Wiederholung erlaubt
+        ev = self.gate.drain_events()[-1]
+        self.assertEqual((ev["action"], ev["kind"]), ("published", "exact_repeat"))
+
+    def test_observer_only_when_in_view(self):
+        from agent import live as LIVE
+        s = A.CharState(0.0, 0.0, 0.0)
+        front = {"x": 0.0, "y": 2.0, "yaw": 0.0}
+        behind = {"x": 0.0, "y": -2.0, "yaw": 0.0}
+        far = {"x": 0.0, "y": 40.0, "yaw": 0.0}
+        side_far = {"x": 3.0, "y": 0.0, "yaw": 0.0}
+        self.assertTrue(LIVE.observer_visible(s, front))
+        self.assertFalse(LIVE.observer_visible(s, behind))
+        self.assertFalse(LIVE.observer_visible(s, far))
+        self.assertFalse(LIVE.observer_visible(s, side_far))
+        self.assertTrue(LIVE.observer_visible(s, {"x": 1.0, "y": 1.0, "yaw": 0.0}))   # 45° links, 1.4 m
+        t = LIVE.observer_line(s, front)
+        self.assertIn("2.0 m vor dir", t)
+        self.assertNotIn("zu_beobachter", t)
 
     def test_chat_gate_multiple_messages_capped_in_state(self):
         self.gate.receive(["eins", "zwei", "drei", "vier"], self.mind, tick=1)

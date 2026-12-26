@@ -180,8 +180,10 @@ class ChatDecoupleAndHistoryTests(unittest.TestCase):
         g3 = LC.ChatGate(history_path=self.hist, model="m1", cross_session_filter=True)
         self.assertEqual(len(g3.last_answers), 2)
         g3.receive(["noch eine Frage"], self.mind, tick=20)
-        self.assertFalse(g3.answer_with(answer, tick=21, mind=self.mind))
-        self.assertEqual(g3.drain_events()[-1]["kind"], "exact_repeat")
+        # seit der ChatGate-Überarbeitung (26.12.): cross_session_filter klassifiziert nur noch, filtert nicht
+        self.assertTrue(g3.answer_with(answer, tick=21, mind=self.mind))
+        ev = g3.drain_events()[-1]
+        self.assertEqual((ev["action"], ev["kind"]), ("published", "exact_repeat"))
 
     def test_corrupt_history_lines_tolerated(self):
         with open(self.hist, "w", encoding="utf-8") as f:

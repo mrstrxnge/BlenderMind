@@ -196,8 +196,20 @@ def observer_line(state, obs):
         where = "schräg hinter dir rechts" if right else "schräg hinter dir links"
     else:
         where = "hinter dir"
-    return (f"Beobachter (zweiter Charakter, orange): {dist:.1f} m {where} ({rel:+.0f}° relativ zu deinem Blick). "
-            "Mit `zu_beobachter` läufst du zu ihm — nur wenn er dich ruft oder du selbst zu ihm willst.")
+    return (f"Beobachter (zweiter Charakter, orange): {dist:.1f} m {where} "
+            f"({rel:+.0f}° relativ zu deinem Blick).")
+
+
+def observer_visible(state, obs, max_dist=15.0, half_angle=75.0):
+    """Wahrnehmungsabhängig: Beobachter nur, wenn er im Blickfeld und in der Nähe ist (Fakten, keine Vorgabe)."""
+    if not obs:
+        return False
+    dx, dy = obs["x"] - state.x, obs["y"] - state.y
+    dist = math.hypot(dx, dy)
+    if dist > max_dist:
+        return False
+    rel = (math.degrees(math.atan2(dx, dy)) - state.yaw + 180.0) % 360.0 - 180.0
+    return abs(rel) <= half_angle
 
 
 def build_reflection_input(mind, tick, boredom, recent_ticks):
@@ -232,19 +244,13 @@ def _hint(act_hist, pos_hist, last_collided, boredom, last_msg=""):
     if hint:
         pass
     elif drei_dreh:
-        hint = ("Hinweis: Du drehst dich nur im Kreis. Geh weiter (gehen) oder schau dich in eine andere "
-                "Richtung um (drehen ±90). Drehen allein bringt dich nicht weiter.")
+        hint = "Hinweis: Du hast dich zuletzt dreimal hintereinander gedreht."
     elif repeat:
-        hint = ("Hinweis: Du wiederholst seit 3 Ticks dieselbe Aktion ohne Erfolg. "
-                "Wechsle die Aktion oder die Richtung (z. B. drehen ±90 und umschauen).")
+        hint = "Hinweis: Deine letzten drei Züge waren dieselbe Aktion."
     elif last_collided:
-        hint = ("Hinweis: Vor dir ist ein Hindernis. Wechsle die Richtung (rückwärts 180 oder seitlich ±90) — "
-                "nicht nochmal geradeaus.")
+        hint = "Hinweis: Vor dir war ein Hindernis."
     elif circle:
-        hint = "Hinweis: Du kommst nicht von der Stelle. Such dir etwas anderes zu tun (z. B. umdrehen und neue Richtung)."
-    bh = M.boredom_hint(boredom)
-    if bh:
-        hint = (hint + " " + bh).strip()
+        hint = "Hinweis: Du bist zuletzt kaum von der Stelle gekommen."
     return hint
 
 
@@ -996,11 +1002,13 @@ def main(argv):
                         heartbeat = P.heartbeat_factor(needs)
                         task_line = (f"Auftrag (vom Beobachter): {task['label']} — du bist unterwegs."
                                      if task else "")
-                        boredom_line = M.boredom_text(boredom)
+                        # Kontext ohne Vorgaben: keine Langeweile-/Bedürfnis-Daueranzeige, keine
+                        # Handlungsempfehlungen, Beobachter nur wenn im Blickfeld; Körpersignale nur stark.
+                        boredom_line = ""
                         gate_lines = gate.state_lines()
-                        observer_line_txt = observer_line(state, obs)
-                        needs_line = P.needs_text(needs)
-                        offers_line = P.offers_line(needs, world)
+                        observer_line_txt = observer_line(state, obs) if observer_visible(state, obs) else ""
+                        needs_line = P.needs_signal_line(needs)
+                        offers_line = ""
                         skills_line = P.skills_line(skills)
                         state_text = O.build_life_state_text(
                             state, world, tick_no, self_lines, boredom_line,
@@ -1011,7 +1019,6 @@ def main(argv):
                         last_tick_start = now
                         inflight = True
                         evt({"evt": "klassifiziert", "tick": tick_no, "stufe": stufe, "rut": rut["rut"], "heartbeat": heartbeat})
-                        focus = known.get(summary["focus"], {}).get("name", "")
                         if summary.get("changes"):
                             notices = [(known[k]["name"][:40],kind) for k,kind in summary["changes"] if kind!="noticed"]
                             if notices:
@@ -1022,9 +1029,8 @@ def main(argv):
                             episode_lines = ["Ereigniserinnerungen (Aussagen sind unbestätigt): "+repr([
                                 (m["tick"],m["origin"],m["text"][:90]) for m in episodes])]
                             state_text += "\n" + episode_lines[0]
-                        sim_line = ("Simulation: Stimmung %.2f, Aktivierung %.2f, Fokus %r."
-                                    % (summary["mood"], summary["arousal"], focus[:60]))
-                        state_text += "\n" + sim_line
+                        # keine vorformulierte Gefühls-/Fokus-Ansage mehr im Zustandstext
+                        sim_line = ""
                         # KONTEXT-AUDIT (Phase 1): nur messen — der Zustandstext oben bleibt unverändert
                         if policy.get("context_audit", {}).get("enabled", True):
                             try:
@@ -1035,7 +1041,7 @@ def main(argv):
                                     "needs": [x for x in (needs_line, offers_line, skills_line) if x],
                                     "observer": [observer_line_txt] if observer_line_txt else [],
                                     "task": [task_line] if task_line else [], "episodes": list(episode_lines),
-                                    "simulation": [sim_line], "delta": [delta_line] if delta_line else [],
+                                    "simulation": [], "delta": [delta_line] if delta_line else [],
                                     "hint": [hint] if hint else [],
                                     "notebook": [f"Notizbuch: {notebook}"] if notebook else [],
                                     "recent": list(recent) + [f"Letzte Aktion: {last_result.get('message', '')}"],

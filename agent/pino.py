@@ -82,6 +82,17 @@ def offers(needs, world=None):
     return out
 
 
+def needs_signal_line(needs, threshold=0.70):
+    """Situative, neutrale Körpersignale: nur starke Werte, als Zahlen — keine Deutung, kein Drang,
+    keine Handlungsempfehlung. Unter der Schwelle bleibt die Zeile leer."""
+    strong = []
+    for k in ("muedigkeit", "neugier", "gesellschaft", "ruhe"):
+        v = float(needs.v.get(k, 0.0))
+        if v >= threshold:
+            strong.append(f"{LABEL[k]} {v:.2f}")
+    return ("Körperzustand: " + " · ".join(strong)) if strong else ""
+
+
 def offers_line(needs, world=None):
     o = offers(needs, world)
     return ("Angebot: " + " · ".join(o)) if o else ""
@@ -138,14 +149,14 @@ def rut_score(act_hist, pos_hist):
         last = act_hist[-4:]
         kinds = {a[0] for a in last}
         if kinds == {"drehen"}:
-            return {"rut": True, "text": "Du drehst dich seit 4 Zügen im Kreis — geh weiter oder schau in eine andere Richtung."}
+            return {"rut": True, "text": "Du drehst dich seit 4 Zügen im Kreis."}
         if len(kinds) == 1 and last[-1][0] in ("gehen",) and last[0][1] == last[1][1] == last[2][1]:
-            return {"rut": True, "text": "Du läufst seit 4 Zügen in dieselbe Richtung — dreh dich um oder such eine neue Ecke."}
+            return {"rut": True, "text": "Du läufst seit 4 Zügen in dieselbe Richtung."}
     if len(pos_hist) >= 6:
         xs = [p[0] for p in pos_hist[-6:]]
         ys = [p[1] for p in pos_hist[-6:]]
         if max(xs) - min(xs) < 0.8 and max(ys) - min(ys) < 0.8:
-            return {"rut": True, "text": "Du kommst seit 5 Zügen nicht von der Stelle — such dir etwas anderes zu tun."}
+            return {"rut": True, "text": "Du kommst seit 5 Zügen nicht von der Stelle."}
     return {"rut": False, "text": ""}
 
 

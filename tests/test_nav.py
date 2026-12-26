@@ -34,9 +34,10 @@ class ActionSetTests(unittest.TestCase):
         p = B.LIFE_SYSTEM_PROMPT
         for gone in ("gehe_nach", "huette", "brunnen", "red_ball", "blue_ball", "ziel:"):
             self.assertNotIn(gone, p)
-        for must in ("gehen", "drehen", "warten", "zu_beobachter", "plan", "Kamerabild", "Creek Village", "Bedürfnisse"):
+        for must in ("gehen", "drehen", "warten", "zu_beobachter", "plan", "Kamerabild", "keine Objektliste"):
             self.assertIn(must, p)
-        self.assertNotIn("malen", p)
+        for gone in ("malen", "Bedürfnisse", "Angebot", "stärkster Drang", "Creek Village", "Langeweile"):
+            self.assertNotIn(gone, p)
 
     def test_malen_is_rejected(self):
         a, w = B.validate_action({"aktion": "malen", "motiv": "Katze", "dauer_s": 1.5})

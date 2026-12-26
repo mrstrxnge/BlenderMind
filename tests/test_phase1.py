@@ -401,52 +401,48 @@ class ChatGateLoggingTests(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
-    def test_events_cover_generic_repeat_no_answer_and_publish(self):
+    def test_events_cover_greeting_repeat_no_answer_and_publish(self):
         g = LC.ChatGate()
         g.receive(["hallo"], self.mind, tick=1)
-        # leeres sagen → no_answer, pending bleibt
         self.assertFalse(g.answer_with("", 2, self.mind))
         ev = g.drain_events()
         self.assertEqual(ev[-1]["kind"], "empty")
         self.assertEqual(ev[-1]["action"], "no_answer")
         self.assertTrue(g.pending)
-        # Floskel → discard_retry
-        self.assertFalse(g.answer_with("Hallo!", 3, self.mind))
+        # Gruß ist eine vollwertige Antwort → published, kein Filter
+        self.assertTrue(g.answer_with("Hallo!", 3, self.mind))
         ev = g.drain_events()
-        self.assertEqual(ev[-1]["kind"], "generic")
-        self.assertEqual(ev[-1]["action"], "discard_retry")
-        self.assertEqual(ev[-1]["original"], "Hallo!")
-        self.assertIsNone(ev[-1]["published"])
-        self.assertEqual(ev[-1]["retries"], 1)
-        # echte Antwort → published, Original = veröffentlicht
-        self.assertTrue(g.answer_with("Die Windmühle dreht sich langsam.", 4, self.mind))
-        ev = g.drain_events()
+        self.assertEqual(ev[-1]["kind"], "greeting")
         self.assertEqual(ev[-1]["action"], "published")
-        self.assertEqual(ev[-1]["original"], "Die Windmühle dreht sich langsam.")
-        self.assertEqual(ev[-1]["published"], "Die Windmühle dreht sich langsam.")
-        self.assertEqual(ev[-1]["retries"], 1)   # 1 Retry (die Floskel davor) war nötig
+        self.assertEqual(ev[-1]["original"], "Hallo!")
+        self.assertEqual(ev[-1]["published"], "Hallo!")
+        self.assertEqual(ev[-1]["retries"], 0)
         self.assertEqual(g.drain_events(), [])
-        # Phase 2D: Chat entkoppelt vom Gedächtnis — rohes Gespräch nur in chat.jsonl
         self.assertEqual([e for e in self.mind.memory if e["art"] == "gespraech"], [])
-        self.assertEqual([c["text"] for c in self.mind.chat], ["hallo", "Die Windmühle dreht sich langsam."])
+        self.assertEqual([c["text"] for c in self.mind.chat], ["hallo", "Hallo!"])
 
-    def test_exact_repeat_then_publish_after_max_tries(self):
+    def test_exact_repeat_is_published_and_classified(self):
         g = LC.ChatGate()
         g.receive(["frage 1"], self.mind, tick=1)
         a = "Die Brücke über den Bach ist aus Holz."
         self.assertTrue(g.answer_with(a, 2, self.mind))
         g.drain_events()
         g.receive(["frage 2"], self.mind, tick=3)
-        for i, tick in enumerate((4, 5, 6)):
-            self.assertFalse(g.answer_with(a, tick, self.mind))
-            ev = g.drain_events()[-1]
-            self.assertEqual(ev["kind"], "exact_repeat")
-            self.assertEqual(ev["action"], "discard_retry")
-            self.assertEqual(ev["retries"], i + 1)
-        self.assertTrue(g.answer_with(a, 7, self.mind))
+        self.assertTrue(g.answer_with(a, 4, self.mind))
         ev = g.drain_events()[-1]
-        self.assertEqual(ev["action"], "published_after_max_tries")
+        self.assertEqual(ev["action"], "published")
+        self.assertEqual(ev["kind"], "exact_repeat")
         self.assertEqual(ev["published"], a)
+
+    def test_silence_drops_pending_after_two_empty_ticks(self):
+        g = LC.ChatGate()
+        g.receive(["bist du da?"], self.mind, tick=1)
+        self.assertFalse(g.answer_with("", 2, self.mind))
+        self.assertTrue(g.pending)
+        self.assertFalse(g.answer_with("", 3, self.mind))
+        self.assertEqual(g.pending, [])
+        self.assertFalse(g.force)
+        self.assertEqual([e["action"] for e in g.drain_events()], ["no_answer", "no_answer"])
 
 
 class RunSummaryAndReportTests(unittest.TestCase):
@@ -485,8 +481,7 @@ class RunSummaryAndReportTests(unittest.TestCase):
             {"tick": 2, "stream": "chat", "classification": "normal", "is_loop": False,
              "opener": "die windmuehle ist", "theme_tokens": [], "types": [], "scores": {}}])
         self._write("chat_gate.jsonl", [
-            {"tick": 1, "kind": "generic", "action": "discard_retry", "retries": 1},
-            {"tick": 2, "kind": "", "action": "published", "retries": 0, "original": "a", "published": "a"}])
+            {"tick": 1, "kind": "greeting", "action": "published", "retries": 0, "original": "Hallo!", "published": "Hallo!"}])
         pol = POL.load_policy(preset="baseline")
         POL.write_snapshot(self.run_dir, pol)
         mind = M.MindStore(self.mind_dir)
@@ -506,8 +501,8 @@ class RunSummaryAndReportTests(unittest.TestCase):
         self.assertEqual(s["context_audit"]["n"], 1)
         self.assertEqual(s["loops"]["counts"]["opening_loop"], 1)
         self.assertEqual(s["chat_gate"]["published"], 1)
-        self.assertEqual(s["chat_gate"]["discarded_attempts"], 1)
-        self.assertEqual(s["chat_gate"]["kinds"].get("generic"), 1)
+        self.assertEqual(s["chat_gate"]["discarded_attempts"], 0)
+        self.assertEqual(s["chat_gate"]["kinds"].get("greeting"), 1)
         self.assertEqual(s["memory"]["inventory"]["n"], 2)
         self.assertGreaterEqual(s["memory"]["duplicates"]["same_claim_pairs"], 1)
         self.assertEqual(s["policy"]["preset"], "baseline")
