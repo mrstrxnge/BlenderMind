@@ -82,6 +82,9 @@ class BlenderFoundationTests(unittest.TestCase):
                     self.assertTrue((run / initial["frame"]).read_bytes().startswith(b"\x89PNG"))
                     send(1, "step")
                     moved = wait(lambda s: s["frame_tick"] == 1)
+                    events = [json.loads(line) for line in (run / "events.jsonl").read_text().splitlines()]
+                    decision = next(e["decision"] for e in events if e["kind"] == "action_result")
+                    self.assertEqual(decision["owner"], "local" if resident else "model")
                     if resident:
                         self.assertEqual(len(mock.requests), 0)
                         self.assertIn("energy", moved["resident"]["values"])

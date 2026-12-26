@@ -23,6 +23,7 @@ ROOT = os.path.dirname(HERE)
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
+from agent.decisionaudit import live_trace
 from agent import decision, perception, executive, planning, motivation
 from agent import autonomy as AU  # noqa: E402
 from agent import act as A        # noqa: E402
@@ -661,6 +662,7 @@ def main(argv):
                 if intent == "explore" and akt == "geh_zu":
                     pilot.cancel()
                     pilot.goal = action["_ziel"]
+                continuing = source == "autopilot" and pilot.goal is not None and pilot.moves > 0
                 auto_log = pilot.record(source, res, tick, W.cell_of, active_until,
                                         model_goal=intent == "explore" and akt == "geh_zu")
                 if source == "modell" and akt == "warten" and (intent or item.get("intent_input")):
@@ -748,6 +750,7 @@ def main(argv):
                 if source in ("queue", "kommando", "autopilot"):
                     entry["render_ms"] = 0.0
                 entry.update(auto_log)
+                entry["decision"] = live_trace(entry, intent, item.get("forced_rest", False), continuing)
                 if item.get("check"):
                     entry.update(check=item["check"],render_ms=0.,stufe="skip")
                 pose = [state.x, state.y, state.yaw]
@@ -925,7 +928,7 @@ def main(argv):
                                 if move:
                                     auto_item = dict(action=move, warnings=[], raw="", latency_s=0.0,
                                                      prompt_tokens=0, out_tokens=0, tok_per_s=0.0,
-                                                     state_text="", source="autopilot")
+                                                     state_text="", source="autopilot", forced_rest=forced_rest)
                     if args.background and auto_item is None:
                         a = AU.action()
                         if chat_open:

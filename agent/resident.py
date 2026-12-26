@@ -3,6 +3,7 @@ import math
 from pathlib import Path
 from .foundation_protocol import atomic_json, read_json
 from . import autonomy
+from .decisionaudit import trace
 
 def unit(x):
     return min(1., max(0., x))
@@ -57,6 +58,9 @@ class Resident:
         self.visible = []
         self.held = ""
         self.goal = "Orientieren"
+        self._continuing = False
+        self.last_decision = None
+        self._route_reason = "existing_target"
 
     def saved(self):
         return dict(schema=1, **{k:getattr(self,k) for k in (
@@ -184,6 +188,7 @@ class Resident:
 
     def step(self, scene):
         from . import worlddata as W
+        self._continuing = self.target is not None
         v = self.values
         x,y,yaw = scene.pose()
         obs = scene.sense()
@@ -216,6 +221,7 @@ class Resident:
             score,key = max(options)
             if score >= .35+.08*traits["independence"]*v["autonomy"] and self.focus != key:
                 self.cancel()
+                self._continuing = False
                 self.focus = key
         if self.focus:
             obj = by_id[self.focus]
@@ -243,9 +249,13 @@ class Resident:
                         self.say("Wesen", "Ich habe gerade "+name+" entdeckt.")
                         self.last_share = self.seconds
                 self.advance(1.,effect,False)
+                self.last_decision = trace("local", "in_reach", "interact", effect,
+                                           target_by="local")
                 return effect,1.
+            self._route_reason = "investigate"
             self.target = obj["xy"]
         if not self.target:
+            self._continuing = False
             nav = W.nav_grid()
             self.blocked = {k:t for k,t in self.blocked.items() if t>self.seconds}
             args = (nav,x,y,scene.world.visited_cells,W.cell_of,set(self.blocked))
@@ -263,8 +273,10 @@ class Resident:
             if self.returning is not None:
                 self.target = self.returning
                 self.goal = "Vertrauten Ort besuchen"
+                self._route_reason = "revisit"
             elif goal:
                 self.target = goal[:2]
+                self._route_reason = "explore"
                 self.goal = "Umgebung erkunden"
             else:
                 self.goal = "Umschauen"
@@ -284,6 +296,12 @@ class Resident:
                 result = dict(result, arrived=False, blocked=True,
                               message="Ursprüngliches Ziel nicht erreicht.")
         self.advance(dt,result,len(scene.world.visited_cells)>n,rest)
+        kind = action.get("aktion", "warten")
+        moving = kind == "geh_zu"
+        reason = self._route_reason if moving else ("rest" if rest else "no_target")
+        self.last_decision = trace("local", reason, kind, result,
+                                   stage="continue" if moving and self._continuing else "select",
+                                   target_by="local" if moving else None)
         if self.target:
             self.steps += 1
             if result.get("arrived"):
