@@ -36,7 +36,7 @@ def _phrases(text):
 
 def _channel(line):
     for label, prefixes in (
-        ("question", ("Beobachter sagt:",)), ("history", ("Chatverlauf",)),
+        ("question", ("Beobachter sagt:", "Wahrgenommene Worte:")), ("history", ("Chatverlauf",)),
         ("self", ("Eigenschaften:", "Selbstbild:", "Du bist:", "magst", "Interessen:", "Vorhaben:")),
         ("memory", ("Erinnerung:", "Unverlierbar:")), ("handoff", ("Dein Stand",)),
         ("episodes", ("Ereigniserinnerungen",)), ("body", ("Körperzustand:",)),
@@ -67,6 +67,9 @@ def analyze(directory, *, show_text=False, tick=None, find=None):
         kind, mid = e.get("event"), e.get("message_id")
         if kind in ("start", "stop", "profile", "stopping", "model_change", "health_fail"):
             phases.append(e)
+        if kind == "tool":
+            counts["tools"] += 1
+            signals.append(e)
         if kind == "attempt":
             counts["attempts"] += 1
             if e.get("error_class"):
@@ -125,10 +128,11 @@ def analyze(directory, *, show_text=False, tick=None, find=None):
         mid = row.get("message_id")
         gate = gates.get(n, {})
         if chat or mid or gate:
-            questions = re.findall(r"^Beobachter sagt: „(.*?)“$", state, re.M)
+            questions = re.findall(r"^(?:Beobachter sagt|Wahrgenommene Worte): „(.*?)“$", state, re.M)
             prompt = gate.get("pending_prompt") or ""
-            if mid and state.rfind("Beobachter sagt: „") >= 0:
-                prompt = state.rsplit("Beobachter sagt: „", 1)[1].removesuffix("“")
+            marker = "Wahrgenommene Worte: „" if "Wahrgenommene Worte: „" in state else "Beobachter sagt: „"
+            if mid and marker in state:
+                prompt = state.rsplit(marker, 1)[1].removesuffix("“")
             elif len(questions) == 1:
                 prompt = questions[0]
             key = mid or f"legacy-{n}"

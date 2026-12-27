@@ -59,6 +59,7 @@ class Trace:
                 self.model = safe["model"]
             self.emit("attempt", tick, **fields, **safe)
 
+        client.trace_tool = lambda name, size: self.emit("tool", tick, **fields, tool=name, result_chars=size)
         client.trace_attempt = attempt
         return client
 

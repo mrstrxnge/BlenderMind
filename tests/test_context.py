@@ -96,8 +96,8 @@ class ContextMemoryTests(unittest.TestCase):
         self.mind.add_chat("beobachter", "Wie geht es dir?")
         lines = self.cm.chat_history_lines(4)
         self.assertEqual(len(lines), 1)
-        self.assertIn("Chatverlauf (zuletzt): Beobachter: Hallo! · Ich: Hallo, Beobachter.", lines[0])
-        self.assertIn("Beobachter: Wie geht es dir?", lines[0])
+        self.assertIn("Chatverlauf (zuletzt): Empfangen: Hallo! · Ich: Hallo, Beobachter.", lines[0])
+        self.assertIn("Empfangen: Wie geht es dir?", lines[0])
         self.assertEqual(self.cm.chat_history_lines(0), [])
 
     def test_consolidate_merges_duplicates_and_archives_old(self):

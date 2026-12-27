@@ -36,7 +36,7 @@ class ChatTraceTests(unittest.TestCase):
         self.gate.answer_with("Antwort B", 2, self.store)
         cm = contextmem.ContextMemory(mind.MindStore(self.root))
         history = cm.chat_history_lines()[0]
-        self.assertIn("Frage A · Ich: Antwort A · Beobachter: Frage B · Ich: Antwort B", history)
+        self.assertIn("Frage A · Ich: Antwort A · Empfangen: Frage B · Ich: Antwort B", history)
 
     def test_chat_payload_retry_model_and_redaction(self):
         frame = self.root / "image.png"

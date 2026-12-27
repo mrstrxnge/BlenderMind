@@ -33,3 +33,21 @@ The pilot clears the initiating source on completion, cancellation or abandonmen
 4. Repeat with the second model when its vision adapter is available. Test an in-session model switch separately. Keep the profile fixed and record which model produced each response. This comparison checks continuity, not identical wording.
 
 Real-model comparison, multi-session observation and long endurance runs remain open. No score from this check is fed into the resident.
+
+## Local queries
+
+One Live decision can ask for one read-only lookup. Only a separate model JSON object such as `{"werkzeug":"erinnere Bach"}` can invoke it. Text in a chat, thought, memory or plan is never executed. No shell, filesystem, network or scene API is available to the commands.
+
+| Command | Scope |
+| --- | --- |
+| `position` | Own x, y and yaw at the time of the request |
+| `koerper` | Current numeric body signals |
+| `erinnere <term>` | Literal, case-insensitive search over the first 240 characters of the latest 128 active non-chat entries. Up to three results include tick, ID and epistemic status. |
+
+The result precedes the state in the second call. The same image and incoming words are retained. The model must then produce a regular decision. A query uses the second slot in the existing two-attempt budget and adds inference latency. A failed initial inference retries without the command option. Diagnostic events record command name and result size. Original stored text is never rewritten by a lookup.
+
+## First encounter
+
+The simulation knows the avatar coordinates for rendering and explicit commands. An autonomous model action can walk, turn or wait. It cannot target that avatar by an internal identifier. Chat input is presented as perceived words, with no identity assigned. The resident may infer a connection to a visible figure or remain uncertain. A previous explicit motive and spontaneous remark are available to the next interruption for at most three steps. Only the received words and outward response join the action summary for reflection. There is no replay of a full internal monologue.
+
+Check with an empty test profile, first without a visible figure, then with the figure in frame. Send a message while the figure is out of sight. Check for an invented source or position and for a response related to the ongoing activity. Compare with tools disabled. The model can still guess. A profile containing previous encounters cannot serve as a first-contact test.

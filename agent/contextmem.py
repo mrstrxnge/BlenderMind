@@ -251,7 +251,7 @@ class ContextMemory:
             chat = ordered
         if not chat:
             return []
-        parts = [("Beobachter" if c["von"] == "beobachter" else "Ich") + ": " + str(c.get("text", ""))[:chars]
+        parts = [("Empfangen" if c["von"] == "beobachter" else "Ich") + ": " + str(c.get("text", ""))[:chars]
                  for c in chat]
         return ["Chatverlauf (zuletzt): " + " · ".join(parts)]
 
@@ -414,6 +414,8 @@ def build_memory_input(mind, cm, tick, since_handoff, boredom, max_items=25, pos
     ev = list(since_handoff or [])[-45:]
     for t in ev:
         s = f"- Tick {t['tick']} ({experience_label(t)}): {t['aktion']} → {t['message']}"
+        if t.get("received"):
+            s += f" | empfangen: {t['received'][:80]}"
         if t.get("sagen"):
             s += f" | gesagt: {t['sagen'][:80]}"
         if t.get("merk"):

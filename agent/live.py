@@ -25,6 +25,7 @@ if ROOT not in sys.path:
 
 from agent.decisionaudit import experience_label, live_trace
 from agent import chatdebug as CD
+from agent import resident_tools as RT
 from agent import decision, perception, executive, planning, motivation
 from agent import autonomy as AU  # noqa: E402
 from agent import act as A        # noqa: E402
@@ -55,6 +56,7 @@ def parse_args(argv):
     p.add_argument("--fake-brain", default=None)
     p.add_argument("--test-ticks", type=int, default=0)
     p.add_argument("--min-tick-s", type=float, default=1.0)
+    p.add_argument("--no-resident-tools", action="store_true", help="Keine lokalen Abfragen im Modellzug")
     p.add_argument("--legacy-seed", action="store_true", help="Frisches Profil mit früherer Persönlichkeit starten")
     p.add_argument("--reflect-every", type=int, default=15)
     p.add_argument("--handoff-every", type=int, default=100)
@@ -178,46 +180,13 @@ def read_observer(run_dir):
     return None
 
 
-def observer_line(state, obs):
-    """Relative Lage des Beobachters: 'Beobachter (zweiter Charakter, orange): 2.4 m vor dir.'"""
-    if not obs:
-        return ""
-    dx, dy = obs["x"] - state.x, obs["y"] - state.y
-    dist = math.hypot(dx, dy)
-    rel = (math.degrees(math.atan2(dx, dy)) - state.yaw + 180.0) % 360.0 - 180.0
-    a = abs(rel)
-    right = rel > 0
-    if a <= 22.5:
-        where = "vor dir"
-    elif a <= 67.5:
-        where = "schräg rechts" if right else "schräg links"
-    elif a <= 112.5:
-        where = "rechts" if right else "links"
-    elif a <= 157.5:
-        where = "schräg hinter dir rechts" if right else "schräg hinter dir links"
-    else:
-        where = "hinter dir"
-    return (f"Beobachter (zweiter Charakter, orange): {dist:.1f} m {where} "
-            f"({rel:+.0f}° relativ zu deinem Blick).")
-
-
-def observer_visible(state, obs, max_dist=15.0, half_angle=75.0):
-    """Wahrnehmungsabhängig: Beobachter nur, wenn er im Blickfeld und in der Nähe ist (Fakten, keine Vorgabe)."""
-    if not obs:
-        return False
-    dx, dy = obs["x"] - state.x, obs["y"] - state.y
-    dist = math.hypot(dx, dy)
-    if dist > max_dist:
-        return False
-    rel = (math.degrees(math.atan2(dx, dy)) - state.yaw + 180.0) % 360.0 - 180.0
-    return abs(rel) <= half_angle
-
-
 def build_reflection_input(mind, tick, boredom, recent_ticks):
     lines = mind.format_self_lines()
     lines.append("Deine letzten Erlebnisse:")
     for t in recent_ticks[-15:]:
         s = f"- Tick {t['tick']} ({experience_label(t)}): {t['aktion']} → {t['message']}"
+        if t.get("received"):
+            s += f" | empfangen: {t['received'][:180]}"
         if t.get("sagen"):
             s += f" | gesagt: {t['sagen']}"
         if t.get("merk"):
@@ -394,13 +363,14 @@ def main(argv):
         summary = engine.call("inspect")
         summary["question"] = None  # never resume motion directly after restart
         pending_messages = []
+        activity = []
+        activity_tick = -10
         scores = {}
         last_scores = {}
         elapsed = 0.
         cancelled = False
         skills = mind.skills_data()
         plan_queue = []
-        last_chat_tick = -99
         task = None          # Kommando-Aufgabe vom Beobachter (kommen/folgen/warten/geh_zu)
         pilot = AU.Pilot()
         pilot.completed.update(W.cell_of(*xy) for xy in engine.call("completed"))
@@ -475,11 +445,11 @@ def main(argv):
                         task = None
                         _status(f"✓ Ich bin schon bei dir ({d:.1f} m).")
                         return
-                    task = {"typ": "kommen", "label": "Beobachter", "tol": 1.2, "start": now,
+                    task = {"typ": "kommen", "label": "Ruf", "tol": 1.2, "start": now,
                             "versuche": 0, "max_s": 180.0}
                     _status(f"→ Ich komme zu dir ({d:.1f} m).")
                 else:
-                    task = {"typ": "folgen", "label": "Beobachter", "tol": 1.6, "start": now,
+                    task = {"typ": "folgen", "label": "Ruf", "tol": 1.6, "start": now,
                             "versuche": 0, "max_s": 600.0}
                     _status("→ Ich folge dir.")
                 return
@@ -676,8 +646,6 @@ def main(argv):
                 # Aktion ausführen (Playback läuft ab jetzt in Echtzeit)
                 prev_cells = set(world.visited_cells)
                 coords_before = (state.x, state.y, state.yaw)
-                if akt == "zu_beobachter":
-                    action["_obs"] = obs
                 res = playback.start(action, now)
                 active_from, active_until = now, playback.end_t
                 if akt == "warten":
@@ -728,6 +696,7 @@ def main(argv):
                 boredom = M.update_boredom(boredom, waited=(akt == "warten"), new_objects=len(new_objs),
                                            new_cell=new_cell, interacted=interacted)
                 _pending_before = list(gate.pending)
+                first_perception = bool(_pending_before) and not gate.empty_tries
                 chat_antwort = False
                 if gate.pending:
                     message_id = gate.current_id
@@ -747,14 +716,22 @@ def main(argv):
                     _prompt = _pending_before[0] if _pending_before else ""
                     for _rec in loopmon.on_chat(tick, _prompt, action["sagen"]):
                         _log_loop(_rec)
+                # Only carry the last outward remark and motive into an interruption.
+                # Never feed back the private monologue or attribute a routine to the model.
+                if source == "modell" and not llm_fehler:
+                    activity = []
+                    if not _pending_before:
+                        activity_tick = tick
+                        if action.get("motiv"):
+                            activity.append("Vorherige Absicht: " + action["motiv"][:120])
+                        if action["sagen"].strip():
+                            activity.append("Eben selbst gesagt: " + action["sagen"][:180])
                 gate_events_tick = gate.drain_events() if hasattr(gate, "drain_events") else []
                 for _ge in gate_events_tick:
                     _ge["tick"] = _ge.get("tick") if _ge.get("tick") is not None else tick
                     _ge["request_id"] = request_id
                     _append_jsonl(gate_log, _ge)
                 _drain_memory_policy()
-                if chat_antwort:
-                    last_chat_tick = tick
                 needs.step(0.0, akt=akt, new_cell=new_cell, new_objects=0,
                            sagte=bool(action["sagen"].strip()))
                 mind.save_needs(needs.v)
@@ -789,6 +766,8 @@ def main(argv):
                 if not args.background and not llm_fehler:
                     experience = dict(tick=tick, aktion=akt, message=msg, sagen=action["sagen"],
                                       merk=action["merk"], decision=entry["decision"])
+                    if first_perception:
+                        experience["received"] = _pending_before[0]
                     recent_ticks.append(experience)
                     since_handoff.append(experience)
                 if item.get("check"):
@@ -919,16 +898,9 @@ def main(argv):
                                 continue
                         if auto_item is None and task is None and plan_queue:
                             mv = plan_queue.pop(0)
-                            # zu_beobachter nur ausführen, wenn gerade Chat war — sonst hängen Pläne sinnlos am Beobachter
-                            while mv.get("aktion") == "zu_beobachter" and tick - last_chat_tick > 3:
-                                if not plan_queue:
-                                    mv = None
-                                    break
-                                mv = plan_queue.pop(0)
-                            if mv is not None:
-                                auto_item = {"action": dict(mv, denken="", sagen="", notiz="", merk="", plan=[]),
-                                             "warnings": [], "raw": "", "latency_s": 0.0, "prompt_tokens": 0,
-                                             "out_tokens": 0, "tok_per_s": 0.0, "state_text": "", "source": "queue"}
+                            auto_item = {"action": dict(mv, denken="", sagen="", notiz="", merk="", plan=[]),
+                                         "warnings": [], "raw": "", "latency_s": 0.0, "prompt_tokens": 0,
+                                         "out_tokens": 0, "tok_per_s": 0.0, "state_text": "", "source": "queue"}
                         if (auto_item is None and summary.get("question") and not cancelled
                                 and not args.no_autopilot and ticks_run and pilot.goal is None
                                 and not summary["sleep"] and needs.v["muedigkeit"] < .8 and pilot.still < 25):
@@ -1040,13 +1012,13 @@ def main(argv):
                                            and last_akt in ("warten", "gehen", "drehen")) else "quality"
                         # ADAPT: Herzschlag an Müdigkeit/Neugier anpassen
                         heartbeat = P.heartbeat_factor(needs)
-                        task_line = (f"Auftrag (vom Beobachter): {task['label']} — du bist unterwegs."
+                        task_line = (f"Auftrag: {task['label']} — du bist unterwegs."
                                      if task else "")
                         # Kontext ohne Vorgaben: keine Langeweile-/Bedürfnis-Daueranzeige, keine
-                        # Handlungsempfehlungen, Beobachter nur wenn im Blickfeld; Körpersignale nur stark.
+                        # Handlungsempfehlungen oder Positionen anderer Figuren.
                         boredom_line = ""
                         gate_lines = gate.state_lines()
-                        observer_line_txt = observer_line(state, obs) if observer_visible(state, obs) else ""
+                        observer_line_txt = ""  # The rendered POV is the only evidence for a visible figure.
                         needs_line = P.needs_signal_line(needs)
                         offers_line = ""
                         skills_line = P.skills_line(skills)
@@ -1074,17 +1046,21 @@ def main(argv):
                         episode_lines = []
                         if episodes:
                             episode_lines = ["Ereigniserinnerungen (Aussagen sind unbestätigt): "+repr([
-                                (m["tick"],m["origin"],m["text"][:90]) for m in episodes])]
+                                (m["tick"], "empfangen" if m["origin"] == "statement:observer" else m["origin"],
+                                 m["text"][:90]) for m in episodes])]
                             state_text += "\n" + episode_lines[0]
+                        interrupted = activity if gate_lines and tick - activity_tick <= 3 else []
                         if gate_lines:
-                            state_text += "\n" + gate_lines[0]
+                            state_text += "\n" + "\n".join(interrupted + gate_lines)
                         active_message = gate.current_id
-                        active_channels = dict(self=self_lines, memory=mem_lines, history=chat_hist,
+                        active_channels = dict(self=self_lines, memory=mem_lines, history=chat_hist, activity=interrupted,
                                                handoff=handoff_lines, episodes=episode_lines, notebook=[notebook or ""])
                         client = trace.bind(brain, tick_no, "chat" if chat_open else "action", active_message,
                                             queued=len(gate.pending), memory_ids=mem_ids,
                                             state_chars=len(state_text), current_last=bool(gate_lines and state_text.endswith(gate_lines[0])),
                                             channel_chars={k: sum(map(len, v)) for k,v in active_channels.items()})
+                        if not args.no_resident_tools and not args.fake_brain:
+                            client.resident_tools = RT.Snapshot.capture(state, needs, mind.memory)
                         active_request = client.request_id
                         # keine vorformulierte Gefühls-/Fokus-Ansage mehr im Zustandstext
                         sim_line = ""
@@ -1101,7 +1077,7 @@ def main(argv):
                                     "simulation": [], "delta": [delta_line] if delta_line else [],
                                     "hint": [hint] if hint else [],
                                     "notebook": [f"Notizbuch: {notebook}"] if notebook else [],
-                                    "recent": list(recent) + [f"Letzte Aktion: {last_result.get('message', '')}"],
+                                    "recent": list(recent) + interrupted + [f"Letzte Aktion: {last_result.get('message', '')}"],
                                 }
                                 _ca_cfg = policy.get("context_audit", {}) or {}
                                 _audit = CA.build_audit(

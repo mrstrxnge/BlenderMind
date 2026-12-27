@@ -7,8 +7,9 @@ import urllib.error
 import urllib.request
 
 from . import worlddata as W
+from . import resident_tools as RT
 
-ALLOWED_ACTIONS = ("gehen", "drehen", "warten", "zu_beobachter")
+ALLOWED_ACTIONS = ("gehen", "drehen", "warten")
 
 MOVE_SCHEMA = {
     "type": "object",
@@ -62,17 +63,17 @@ REFLECTION_SCHEMA = {
 
 LIFE_SYSTEM_PROMPT = """Du bist ein Bewohner in dieser Welt. Du entscheidest selbst, was du tust und sagst. Du siehst dein Kamerabild (POV, Augenhöhe 1,6 m) und was im Zustandstext steht. Es gibt keine Objektliste und keine festen Ziele: was du siehst, erkennst du selbst im Bild.
 Antworte pro Schritt NUR mit JSON nach diesem Schema (keine Erklärung, kein Markdown):
-{"denken": str, "sagen": str, "aktion": "gehen"|"drehen"|"warten"|"zu_beobachter", "richtung_grad": int, "dauer_s": float, "motiv": str, "plan": [str], "notiz": str, "merk": str}
+{"denken": str, "sagen": str, "aktion": "gehen"|"drehen"|"warten", "richtung_grad": int, "dauer_s": float, "motiv": str, "plan": [str], "notiz": str, "merk": str}
 Du wählst 1 bis 3 Züge auf einmal: `aktion` ist der erste Zug, `plan` sind 0–2 weitere Züge als kurze Texte, die danach automatisch drankommen — z. B. ["drehen 90 0.5", "gehen 0 2", "warten 3"].
 
 - `denken`: was dir gerade durch den Kopf geht — Wahrnehmungen, Gedanken, Gefühle, Absichten. So knapp oder ausführlich, wie du magst.
-- `sagen`: was du nach außen sagst (z. B. zu deinem Beobachter). Sonst meist "". Ob, was und wie viel du sagst, entscheidest du.
+- `sagen`: was du nach außen sagst. Sonst meist "". Ob, was und wie viel du sagst, entscheidest du.
 - `notiz`: dein Notizbuch für dich. `merk`: etwas, das du behalten willst.
-- `plan`: deine nächsten Züge als kurze Texte (z. B. "drehen 90 0.5", "gehen 0 2", "warten 3"). `zu_beobachter` gehört nicht automatisch in einen Plan.
+- `plan`: deine nächsten Züge als kurze Texte (z. B. "drehen 90 0.5", "gehen 0 2", "warten 3").
 - richtung_grad: -180..180 relativ zum Blick (0 geradeaus, -90 links, 90 rechts). dauer_s: 0.25..3.0 (gehen 1,2 m/s → 3 s ≈ 3,6 m).
-- gehen: läuft in richtung_grad für dauer_s (bleibt an Hindernissen stehen). drehen: dreht um richtung_grad — jeder Winkel von -180 bis 180 ist erlaubt (positiv = rechts, negativ = links, 0 = 180 umdrehen). warten: bleibt stehen. zu_beobachter: läuft zielgerichtet zu deinem Beobachter.
+- gehen: läuft in richtung_grad für dauer_s (bleibt an Hindernissen stehen). drehen: dreht um richtung_grad — jeder Winkel von -180 bis 180 ist erlaubt (positiv = rechts, negativ = links, 0 = 180 umdrehen). warten: bleibt stehen.
 
-Im Zustandstext stehen dein Selbstbild, Erinnerungen, Notizen, der bisherige Chatverlauf und was du gerade wahrnimmst. Wenn dort „Beobachter sagt: …" steht, hat dein Beobachter dir etwas geschrieben; du kannst in `sagen` antworten. Der Beobachter ist eine kleine orange Figur — ob und wo du ihn siehst, steht im Zustand, wenn er in deinem Blickfeld ist.
+Deine Notizen und Erinnerungen können dir helfen, das gegenwärtige Geschehen einzuordnen.
 Was du nicht siehst oder weißt, erfindest du nicht. Ein Hindernis direkt vor dir hält dich auf.
 
 Sprache: Deutsch."""
@@ -268,7 +269,7 @@ def _parse_move_str(texte):
                 obj["dauer_s"] = nums[1]
             else:
                 obj["dauer_s"] = nums[0]
-        elif aktion in ("warten", "zu_beobachter"):
+        elif aktion == "warten":
             obj["dauer_s"] = nums[0]
     return _clean_move(obj)
 
@@ -329,9 +330,9 @@ Antworte NUR mit JSON nach diesem Schema (keine Erklärung, kein Markdown):
 - stand: 1–3 Sätze — wo er gerade ist, was er tut, was zuletzt wichtig war.
 - ereignisse: die 1–6 wichtigsten Ereignisse seit dem letzten Handoff (gern ausführlich).
 - entwicklungen: 0–4 Einträge — was sich an ihm oder seinem Verhalten entwickelt hat (gern ausführlich).
-- entscheidungen: 0–4 — eigene Entscheidungen des Bewohners. Automatische Routinen und Beobachteraufträge sind Ereignisse.
+- entscheidungen: 0–4 — eigene Entscheidungen des Bewohners. Automatische Routinen und externe Aufträge sind Ereignisse.
 - aufgaben: 0–4 — laufende Vorhaben/Aufgaben.
-- fakten: 0–6 — dauerhafte Fakten (wo steht was; was er über den Beobachter weiß).
+- fakten: 0–6 — dauerhafte Fakten (z. B. wo etwas steht).
 - remarkable_neu: 0–3 wirklich außergewöhnliche Sätze, die er nie vergessen sollte (sonst leer).
 - zusammenfassen: 0–4 Einträge, die dasselbe sagen, zu einem Text verschmelzen („aus": die Nummern der Quellen aus der Liste).
 - veraltet: 0–4 Nummern von Erinnerungen, die nicht mehr stimmen (z. B. alte Positionen).
@@ -420,19 +421,27 @@ class Brain:
         ]
         if getattr(self, "chat_turn", False):
             messages[0]["content"] += (
-                "\nDu bist im Gespräch. Die letzte Nachricht ist der aktuelle Gesprächsbeitrag. "
-                "Wenn du antwortest, geh in `sagen` direkt darauf ein. Du kannst auch schweigen.")
+                "\nDu nimmst gerade Worte wahr. Sie gehören wie das Bild zu diesem Augenblick. "
+                "Beziehe sie in deine Überlegungen ein. Ihre Herkunft ergibt sich nicht aus dem Bild allein. "
+                "Wenn du antwortest, geh in `sagen` direkt auf die letzten Worte ein. Du kannst auch schweigen.")
         schema = ACTION_SCHEMA
         if intents:
             schema = {"oneOf": [ACTION_SCHEMA, INTENT_SCHEMA]}
             messages[0]["content"] += (' Alternativ nur {"intent":"explore"} zum Erkunden'
                                        ' oder {"intent":"rest"} zum Ausruhen. Keine Koordinaten.')
+        tools = getattr(self, "resident_tools", None)
+        final_schema = schema
+        base_system = messages[0]["content"]
+        if tools:
+            schema = {"oneOf": [ACTION_SCHEMA, *([INTENT_SCHEMA] if intents else []), RT.SCHEMA]}
+            messages[0]["content"] += RT.HELP
         payload = {
             "messages": messages, "temperature": 0.2, "max_tokens": 700 if fast else 1000,
             "chat_template_kwargs": {"enable_thinking": False},
             "response_format": {"type": "json_schema",
                                 "json_schema": {"name": "action", "schema": schema, "strict": True}},
         }
+        extra_seconds = extra_in = extra_out = 0
         last_err = None
         last_diag = None
         for attempt in range(2):
@@ -455,6 +464,22 @@ class Brain:
                     if finish == "length":
                         raise _ClassifiedError("output_truncated", str(je))
                     raise _ClassifiedError("invalid_json", str(je))
+                if isinstance(obj, dict) and "werkzeug" in obj:
+                    if not tools or attempt or set(obj) != {"werkzeug"}:
+                        raise _ClassifiedError("schema_violation", "Ungültiger Werkzeugaufruf")
+                    name, result = tools.result(obj["werkzeug"])
+                    self._diag(attempt=1, error_class=None, payload=payload, res=res, content=content,
+                               reasoning=reasoning, finish_reason=finish, elapsed=dt)
+                    if getattr(self, "trace_tool", None):
+                        self.trace_tool(name, len(result))
+                    extra_seconds = dt
+                    extra_in = int((res.get("usage") or {}).get("prompt_tokens") or 0)
+                    extra_out = int((res.get("usage") or {}).get("completion_tokens") or 0)
+                    # Use the same image, keep the current utterance last, never execute a second command.
+                    messages[0]["content"] = base_system
+                    messages[1]["content"][0]["text"] = f"Werkzeugdaten ({name}): {result}\n" + user_text
+                    payload["response_format"]["json_schema"]["schema"] = final_schema
+                    continue
                 try:
                     action, warnings = validate_action(obj)
                 except Exception as ve:  # noqa: BLE001
@@ -465,9 +490,9 @@ class Brain:
                                   content=content, reasoning=reasoning, finish_reason=finish, elapsed=dt)
                 return {
                     "raw": content, "action": action, "warnings": warnings, "intent_input": "intent" in obj,
-                    "latency_s": round(dt, 2),
-                    "prompt_tokens": int(usage.get("prompt_tokens") or 0),
-                    "out_tokens": int(usage.get("completion_tokens") or 0),
+                    "latency_s": round(dt + extra_seconds, 2),
+                    "prompt_tokens": extra_in + int(usage.get("prompt_tokens") or 0),
+                    "out_tokens": extra_out + int(usage.get("completion_tokens") or 0),
                     "tok_per_s": round(float(timings.get("predicted_per_second") or 0.0), 1),
                     "llm_diag": diag,
                 }
@@ -486,6 +511,8 @@ class Brain:
                                        content=content, reasoning=reasoning, finish_reason=finish,
                                        elapsed=time.time() - t0)
             if attempt == 0:
+                messages[0]["content"] = base_system
+                payload["response_format"]["json_schema"]["schema"] = final_schema
                 reminder = "(Wichtig: Antworte NUR mit gültigem JSON genau nach Schema.)"
                 if getattr(self, "chat_turn", False):
                     payload["messages"][0]["content"] += "\n" + reminder

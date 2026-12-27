@@ -1,4 +1,9 @@
-# Live-Freiheit: Weniger Vorgaben im Prompt & Kontext (26.12.2026)
+# Live-Freiheit
+
+**Stand 27.12.** Die Figur wird nur gerendert. Nachrichten erscheinen als „Wahrgenommene Worte“.
+Die Modellaktion `zu_beobachter` ist entfallen. Siehe [Wahrnehmung und Werkzeuge](RESIDENT_AGENCY.md#first-encounter).
+
+## Historischer Stand vom 26.12.2026
 
 Anlass: Lilas erste Antwort auf „Hi" wirkte wie ein Skript („Hihi! Ja, ich habe gerade angekommen, aber
 ich bin noch nicht ganz entspannt. Die Müdigkeit ist noch da, aber die Neugier auf die rote Hütte …").

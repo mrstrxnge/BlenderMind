@@ -63,7 +63,7 @@ Autopilot/Rut-Score, `agent/policy.py` Presets, `agent/provenance.py` Herkunft, 
 `agent/loopmonitor.py`, `agent/contextaudit.py`, `agent/memorypolicy.py` (Write-Time-Dedupe), `agent/runsummary.py`,
 `agent/cognitionreport.py`; `agent/foundation*.py` = neuer Foundation-Strang (s. §6).
 
-Aktionen (JSON-Schema, fix): `gehen`, `drehen`, `warten`, `zu_beobachter`; Felder denken/sagen/aktion/
+Modellaktionen im Live-Modus: `gehen`, `drehen`, `warten`; Felder denken/sagen/aktion/
 richtung_grad/dauer_s/motiv/plan/notiz/merk. Chat: `mind/chat_in.jsonl` → ChatGate → Zustand → `sagen` →
 `mind/chat.jsonl` (rohes Gespräch nur dort, keine `gespraech`-Memories seit Phase 2D).
 
@@ -123,23 +123,17 @@ guides). `docs/TODO.md` listet offene Punkte (Mac-Abnahme Foundation-UI mit echt
    `/opt/homebrew/bin/llama-server` (funktioniert). Also: App hängt am Homebrew-Binary; Bündelungspfad/Crash
    sind offene Technik-Schuld (nicht angefasst, weil Fallback aktuell trägt).
 
-## 5. Live-Freiheit — was jetzt im Prompt/Kontext steht (26.12.)
+## 5. Wahrnehmung und Gespräch (27.12.)
 
-Doku: `docs/LIVE_FREIHEIT.md`. Kern:
-- `brain.LIFE_SYSTEM_PROMPT`: neutrale Rolle („Du bist ein Bewohner in dieser Welt. Du entscheidest selbst, was
-  du tust und sagst."), JSON-Schema + Aktionsmechanik, `denken`/`sagen` ohne Längenvorgaben, Chat als Option
-  („Wenn dort „Beobachter sagt: …" steht … kannst du in `sagen` antworten"), Beobachter nur als kleine orange
-  Figur „wenn er in deinem Blickfeld ist"; kein „neugierig", kein „stärkster Drang", kein „Angebot",
-  kein „Bedürfnisse", keine „Langeweile", kein „200 Wörter", kein „AUFGABE JETZT/MUSS", kein Creek-Village im
-  Systemprompt. `REFLECTION_PROMPT`: Felder gleich, keine Ausführlichkeitsvorgaben.
-- `livecore.ChatGate`: **kein Filter/Retry mehr**; jede nicht-leere Antwort wird sofort veröffentlicht,
-  `kind` (`greeting`/`exact_repeat`/`empty`) nur Diagnose; `state_lines()` = nur `Beobachter sagt: „…"` (eine Nachricht je Zug);
-  nach zwei leeren `sagen` rückt die nächste Nachricht nach (Nachricht bleibt in `chat.jsonl`) → kein Dauerblockieren.
-  `cross_session_filter` (Default false) beeinflusst nur noch die Diagnose, nicht das Veröffentlichen.
-- `live.py`: keine Dauer-Bedürfnis-/Angebots-/Langeweile-Zeile; `pino.needs_signal_line(needs, 0.70)` zeigt
-  nur bei ≥0,70 `Körperzustand: Müdigkeit 0.95 · …` (neutral, keine Deutung); Beobachterposition nur über
-  `observer_visible(state, obs)` (±75°, ≤15 m) und `observer_line` ohne Handlungsaufforderung;
-  `Simulation: Stimmung …`-Zeile aus dem Zustand entfernt; `_hint`/`pino.rut_score` nur noch faktische Sätze.
+- Der Live-Prompt verrät weder die Rolle der Figur noch ihre Position. Sichtkontakt entsteht über das POV-Bild.
+  Der interne Name bleibt für Protokolle und Steuerung erhalten. Explizite Kommandos funktionieren weiter.
+- Freie Nachrichten erscheinen als „Wahrgenommene Worte“. Die letzte eigene Absicht und spontane Äußerung
+  können bei einer Unterbrechung für höchstens drei Schritte den Bezug liefern. Reflexion und Handoff
+  unterscheiden empfangene Worte und eigene Aussagen. Ein leerer Gesprächszug bleibt zulässig.
+- [Interne Werkzeuge](RESIDENT_AGENCY.md#local-queries) · position, koerper, erinnere. Eine Abfrage pro
+  Entscheidung, rein lesend. Über `--no-resident-tools` abschaltbar. Kein Betriebssystemzugriff.
+- Für Erstkontakt ein temporäres leeres Profil benutzen. Frühere Erinnerungen bleiben unverändert.
+  Sichtkontakt, Sprecherzuordnung und Werkzeugnutzung mit realem Modell auf dem Mac prüfen.
 - **Aktueller Live-Stand im Quellcode** · [Architektur und Abnahme](RESIDENT_AGENCY.md).
   Neue Profile starten ohne vorgegebene Charakterzüge. Für Vergleichsläufe in einem leeren Testordner gibt es
   `--legacy-seed`. Bestehende Profile behalten ihr Selbstbild. Explizit leere Saat bleibt leer.

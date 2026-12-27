@@ -120,8 +120,8 @@ class AdaptExploreTests(unittest.TestCase):
 
 class SchemaTests(unittest.TestCase):
     def test_aktionen_ohne_hobby_im_schema_und_prompt(self):
-        self.assertEqual(set(B.ALLOWED_ACTIONS), {"gehen", "drehen", "warten", "zu_beobachter"})
-        self.assertEqual(len(B.ACTION_SCHEMA["properties"]["aktion"]["enum"]), 4)
+        self.assertEqual(set(B.ALLOWED_ACTIONS), {"gehen", "drehen", "warten"})
+        self.assertEqual(len(B.ACTION_SCHEMA["properties"]["aktion"]["enum"]), 3)
         for k in ("motiv", "plan"):
             self.assertIn(k, B.ACTION_SCHEMA["properties"])
             self.assertIn(k, B.ACTION_SCHEMA["required"])
@@ -129,7 +129,7 @@ class SchemaTests(unittest.TestCase):
             self.assertIn(word, B.LIFE_SYSTEM_PROMPT)
         for gone in ("malen", "Bedürfnisse", "Angebot", "stärkster Drang", "Creek Village"):
             self.assertNotIn(gone, B.LIFE_SYSTEM_PROMPT)
-        self.assertIn("zu_beobachter", B.LIFE_SYSTEM_PROMPT)
+        self.assertNotIn("zu_beobachter", B.LIFE_SYSTEM_PROMPT)
 
     def test_validate_plan(self):
         a, w = B.validate_action({"aktion": "warten", "dauer_s": 1.5,

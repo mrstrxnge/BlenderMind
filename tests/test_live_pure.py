@@ -99,7 +99,7 @@ class ChatGateTests(unittest.TestCase):
         self.assertEqual(self.gate.pending, ["Hallo, wie geht es dir?"])
         self.assertTrue(self.gate.force)
         lines = self.gate.state_lines()
-        self.assertEqual(lines, ["Beobachter sagt: „Hallo, wie geht es dir?“"])   # keine Aufgabe, kein Zwang
+        self.assertEqual(lines, ["Wahrgenommene Worte: „Hallo, wie geht es dir?“"])   # keine Aufgabe, kein Zwang
         self.assertEqual(self.mind.chat[-1]["von"], "beobachter")
         # Phase 2D: Chat ist vom Gedächtnis entkoppelt (rohes Gespräch nur in chat.jsonl)
         self.assertEqual([m for m in self.mind.memory if m["art"] == "gespraech"], [])
@@ -137,33 +137,17 @@ class ChatGateTests(unittest.TestCase):
         ev = self.gate.drain_events()[-1]
         self.assertEqual((ev["action"], ev["kind"]), ("published", "exact_repeat"))
 
-    def test_observer_only_when_in_view(self):
-        from agent import live as LIVE
-        s = A.CharState(0.0, 0.0, 0.0)
-        front = {"x": 0.0, "y": 2.0, "yaw": 0.0}
-        behind = {"x": 0.0, "y": -2.0, "yaw": 0.0}
-        far = {"x": 0.0, "y": 40.0, "yaw": 0.0}
-        side_far = {"x": 3.0, "y": 0.0, "yaw": 0.0}
-        self.assertTrue(LIVE.observer_visible(s, front))
-        self.assertFalse(LIVE.observer_visible(s, behind))
-        self.assertFalse(LIVE.observer_visible(s, far))
-        self.assertFalse(LIVE.observer_visible(s, side_far))
-        self.assertTrue(LIVE.observer_visible(s, {"x": 1.0, "y": 1.0, "yaw": 0.0}))   # 45° links, 1.4 m
-        t = LIVE.observer_line(s, front)
-        self.assertIn("2.0 m vor dir", t)
-        self.assertNotIn("zu_beobachter", t)
-
     def test_chat_gate_multiple_messages_have_separate_turns(self):
         self.gate.receive(["eins", "zwei", "drei", "vier"], self.mind, tick=1)
         lines = self.gate.state_lines()
-        self.assertEqual(len([l for l in lines if l.startswith("Beobachter sagt:")]), 1)
-        self.assertTrue(lines[0].startswith("Beobachter sagt: „eins"))
+        self.assertEqual(len([l for l in lines if l.startswith("Wahrgenommene Worte:")]), 1)
+        self.assertTrue(lines[0].startswith("Wahrgenommene Worte: „eins"))
         # Each reply acknowledges only the visible message.
         self.assertTrue(self.gate.answer_with("Antwort", tick=2, mind=self.mind))
         self.assertEqual(self.gate.pending, ["zwei", "drei", "vier"])
         for text in ("zwei", "drei", "vier"):
             self.assertTrue(self.gate.force)
-            self.assertEqual(self.gate.state_lines(), [f"Beobachter sagt: „{text}“"])
+            self.assertEqual(self.gate.state_lines(), [f"Wahrgenommene Worte: „{text}“"])
             self.gate.answer_with("Antwort", tick=3, mind=self.mind)
         self.assertEqual(self.gate.pending, [])
 

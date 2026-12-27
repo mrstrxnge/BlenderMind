@@ -61,5 +61,5 @@ def experience_label(event):
         if d.get("target_by") == "local":
             return "eigene Absicht, Ziel automatisch gewählt"
         return "eigene Entscheidung"
-    return {"observer": "Beobachterauftrag", "fallback": "technische Ersatzaktion"}.get(
+    return {"observer": "externer Auftrag", "fallback": "technische Ersatzaktion"}.get(
         owner, "Herkunft unbekannt")

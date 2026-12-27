@@ -254,7 +254,7 @@ class ChatGate:
 
     def state_lines(self):
         """Nur die Nachrichten selbst — keine Aufgabe, kein Antwortzwang, keine Wortvorgaben."""
-        return [f"Beobachter sagt: „{t}“" for t in self.pending[:1]]
+        return [f"Wahrgenommene Worte: „{t}“" for t in self.pending[:1]]
 
     @staticmethod
     def _norm(text):

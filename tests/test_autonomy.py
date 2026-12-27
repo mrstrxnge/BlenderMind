@@ -241,7 +241,7 @@ class LoopTests(unittest.TestCase):
         for call in (reflection, handoff):
             prompt = call.call_args.args[0]
             self.assertIn("Tick 1 (eigene Entscheidung)", prompt)
-            self.assertIn("Tick 2 (Beobachterauftrag)", prompt)
+            self.assertIn("Tick 2 (externer Auftrag)", prompt)
             self.assertIn("Tick 4 (Autopilot)", prompt)
             self.assertNotIn("Langeweile", prompt)
 
@@ -292,6 +292,19 @@ class LoopTests(unittest.TestCase):
         self.assertIn("Gestoppt", self.chat)
         self.assertGreaterEqual(rows[1]["t"] - rows[0]["t"], 10)
         self.assertLess(abs(rows[1]["beduerfnisse"]["muedigkeit"] - .25), .01)
+
+    def test_words_interrupt_current_activity(self):
+        rows = self.simulate(2, [[], [], ["Wieso?"]],
+                             [dict(aktion="warten", motiv="Bach suchen", sagen="Hier glitzert es.",
+                                   denken="Gedanken bleiben privat"),
+                              dict(aktion="warten", sagen="Wegen der Sonne.")])
+        context = rows[1]["state_text"]
+        self.assertIn("Vorherige Absicht: Bach suchen", context)
+        self.assertIn("Eben selbst gesagt: Hier glitzert es.", context)
+        self.assertNotIn("Gedanken bleiben privat", context)
+        self.assertTrue(context.endswith("Wahrgenommene Worte: „Wieso?“"))
+        self.assertNotIn("Beobachter", context)
+        self.assertNotIn("statement:observer", context)
 
     def test_followup_during_inference_keeps_both_turns(self):
         result = self.simulate(2, [["Was bedrückt dich?"], ["Wie ändern wir das?"]],

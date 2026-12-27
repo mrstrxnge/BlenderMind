@@ -318,12 +318,12 @@ class LiveBlenderTests(unittest.TestCase):
         self.assertEqual(p.returncode, 0, p.stdout[-800:])
         logs = read_lines(os.path.join(run_dir, "log.jsonl"))
         self.assertEqual(len(logs), 2)
-        self.assertIn("Beobachter sagt: „Hallo, wie geht es dir?“", logs[0]["state_text"])
+        self.assertIn("Wahrgenommene Worte: „Hallo, wie geht es dir?“", logs[0]["state_text"])
         self.assertTrue(logs[0]["chat_antwort"])
         chat = read_lines(os.path.join(self.mind_dir, "chat.jsonl"))
         self.assertEqual([c["von"] for c in chat], ["beobachter", "wesen"])
         self.assertEqual(chat[1]["text"], "Mir geht es gut, danke!")
-        self.assertIn("Chatverlauf (zuletzt): Beobachter: Hallo, wie geht es dir? · Ich: Mir geht es gut, danke!",
+        self.assertIn("Chatverlauf (zuletzt): Empfangen: Hallo, wie geht es dir? · Ich: Mir geht es gut, danke!",
                       logs[1]["state_text"])                           # Verlauf im nächsten Kontext
         mem = read_lines(os.path.join(self.mind_dir, "memory.jsonl"))
         # Phase 2D: Chat entkoppelt — keine gespraech-Einträge mehr im Gedächtnis (rohes Gespräch in chat.jsonl)
@@ -345,7 +345,7 @@ class LiveBlenderTests(unittest.TestCase):
         logs = read_lines(os.path.join(run, "log.jsonl"))
         self.assertNotIn(questions[1], logs[0]["state_text"])
         for row, q in zip(logs, questions):
-            self.assertTrue(row["state_text"].endswith("Beobachter sagt: „" + q + "“"))
+            self.assertTrue(row["state_text"].endswith("Wahrgenommene Worte: „" + q + "“"))
             self.assertEqual(row["state_text"].count(q), 1)
         events = read_lines(os.path.join(run, "diagnostics.jsonl"))
         ids = [e["message_id"] for e in events if e["event"] == "received"]
@@ -357,7 +357,7 @@ class LiveBlenderTests(unittest.TestCase):
         self.assertIn("free_speech", [e["stream"] for e in read_lines(os.path.join(run, "loop_events.jsonl"))])
         self.assertEqual(read_json(os.path.join(run, "run_summary.json"))["phase"], "complete")
 
-    def test_observer_visible_in_state(self):
+    def test_observer_not_identified_in_state(self):
         run_dir = os.path.join(self.tmp, "run_obs")
         os.makedirs(run_dir, exist_ok=True)
         with open(os.path.join(run_dir, "observer.json"), "w", encoding="utf-8") as f:
@@ -365,7 +365,8 @@ class LiveBlenderTests(unittest.TestCase):
         p = run_live(self.mind_dir, run_dir, self.fake_path, ["--test-ticks", "1"])
         self.assertEqual(p.returncode, 0, p.stdout[-800:])
         logs = read_lines(os.path.join(run_dir, "log.jsonl"))
-        self.assertIn("Beobachter (zweiter Charakter, orange): 1.5 m vor dir", logs[0]["state_text"])
+        for hint in ("Beobachter", "zweiter Charakter", "orange", "1.5 m vor dir", "observer"):
+            self.assertNotIn(hint, logs[0]["state_text"])
         self.assertNotIn("Traceback", (p.stdout or "") + (p.stderr or ""))
 
     def test_pino_queue_and_autopilot(self):
