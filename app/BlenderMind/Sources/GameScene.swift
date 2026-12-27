@@ -176,7 +176,12 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
             boundsRect = SIMD4(blob.bounds[0], blob.bounds[1], blob.bounds[2], blob.bounds[3])
         }
         groundZ = blob.ground_z ?? 0.0
-        heightmap = blob.heightmap
+        if let hm = blob.heightmap, hm.step > 0, hm.w > 1, hm.h > 1,
+           hm.z.count == hm.h, hm.z.allSatisfy({ $0.count == hm.w }) {
+            heightmap = hm
+        } else {
+            heightmap = nil
+        }
 
         buildObstacles(blob)
         buildPlayerNode()
@@ -264,8 +269,9 @@ final class SceneController: NSObject, ObservableObject, SCNSceneRendererDelegat
         guard let hm = heightmap, hm.w > 1, hm.h > 1 else { return groundZ }
         let fx = (x - hm.x0) / hm.step - 0.5
         let fy = (y - hm.y0) / hm.step - 0.5
-        let i0 = min(max(Int(fx.rounded(.down)), 0), hm.w - 1)
-        let j0 = min(max(Int(fy.rounded(.down)), 0), hm.h - 1)
+        guard fx.isFinite, fy.isFinite else { return groundZ }
+        let i0 = Int(min(max(fx, 0), Double(hm.w - 1)))
+        let j0 = Int(min(max(fy, 0), Double(hm.h - 1)))
         let i1 = min(hm.w - 1, i0 + 1)
         let j1 = min(hm.h - 1, j0 + 1)
         let tx = min(1.0, max(0.0, fx - Double(i0)))

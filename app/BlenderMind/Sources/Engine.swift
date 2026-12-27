@@ -183,14 +183,18 @@ final class Engine: ObservableObject {
             guard modTime(src) > built else { continue }
             let b = Process()
             b.executableURL = blenderURL()
-            b.arguments = ["-b", src.path, "--python-exit-code", "1", "-P", resourceURL("world/build_flatmap.py").path]
+            b.arguments = ["-b", "-Y", src.path, "--python-exit-code", "1", "-P", resourceURL("world/build_flatmap.py").path]
             var env = ProcessInfo.processInfo.environment
             env["BM_PACK_DIR"] = d.path
             b.environment = env
             b.standardOutput = FileHandle.nullDevice
             b.standardError = FileHandle.nullDevice
-            try? b.run()
+            do { try b.run() } catch {
+                status = "Kartenbau konnte nicht starten: " + error.localizedDescription
+                continue
+            }
             b.waitUntilExit()
+            if b.terminationStatus != 0 { status = "Kartenbau fehlgeschlagen: " + d.lastPathComponent }
         }
     }
 
@@ -237,16 +241,29 @@ final class Engine: ObservableObject {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let b = Process()
             b.executableURL = bl
-            b.arguments = ["-b", src.path, "--python-exit-code", "1", "-P", script.path]
+            b.arguments = ["-b", "-Y", src.path, "--python-exit-code", "1", "-P", script.path]
             var env = ProcessInfo.processInfo.environment
             env["BM_PACK_DIR"] = pack.path
             b.environment = env
             b.standardOutput = FileHandle.nullDevice
             b.standardError = FileHandle.nullDevice
-            try? b.run()
-            b.waitUntilExit()
-            DispatchQueue.main.async { self?.finishMapReload() }
+            do {
+                try b.run()
+                b.waitUntilExit()
+            } catch {
+                DispatchQueue.main.async { self?.mapReloadFailed() }
+                return
+            }
+            let ok = b.terminationStatus == 0
+            DispatchQueue.main.async {
+                if ok { self?.finishMapReload() } else { self?.mapReloadFailed() }
+            }
         }
+    }
+
+    private func mapReloadFailed() {
+        reloadingMap = false
+        status = "Kartenbau fehlgeschlagen. Aktuelle Szene bleibt geladen."
     }
 
     private func finishMapReload() {
@@ -344,7 +361,13 @@ final class Engine: ObservableObject {
     /// Karte aus dem Startmenü wählen: gleiche Karte → Menü zu und starten; andere Karte → App startet neu.
     func chooseMap(_ id: String) {
         guard maps.contains(where: { $0.id == id }) else { return }
-        try? id.write(to: activeMapURL, atomically: true, encoding: .utf8)
+        do {
+            try fm.createDirectory(at: supportDir, withIntermediateDirectories: true)
+            try id.write(to: activeMapURL, atomically: true, encoding: .utf8)
+        } catch {
+            status = "Kartenwahl nicht gespeichert: " + error.localizedDescription
+            return
+        }
         if id == activeMapId {
             showMapMenu = false
             if ProcessInfo.processInfo.environment["BM_NO_AUTOSTART"] != "1" { start() }
@@ -354,8 +377,12 @@ final class Engine: ObservableObject {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         p.arguments = ["-n", "-a", Bundle.main.bundlePath, "--env", "BM_SKIP_MENU=1"]
-        try? p.run()
+        do { try p.run() } catch {
+            status = "Neustart fehlgeschlagen: " + error.localizedDescription
+            return
+        }
         p.waitUntilExit()
+        guard p.terminationStatus == 0 else { status = "Neustart fehlgeschlagen."; return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
     }
 
@@ -799,9 +826,11 @@ final class Engine: ObservableObject {
             chatOffset = 0
             return []
         }
-        chatOffset = UInt64(data.count)
+        guard let newline = data.lastIndex(of: 0x0A) else { chatOffset = 0; return [] }
+        let complete = data[...newline]
+        chatOffset = UInt64(complete.count)
         var out: [ChatRow] = []
-        for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
+        for line in String(decoding: complete, as: UTF8.self).split(separator: "\n") {
             if let d = line.data(using: .utf8), let row = try? JSONDecoder().decode(ChatRow.self, from: d) {
                 out.append(row)
             }
@@ -915,14 +944,13 @@ final class Engine: ObservableObject {
         guard let fh = try? FileHandle(forReadingFrom: url) else { return }
         defer { try? fh.close() }
         guard (try? fh.seek(toOffset: offset)) != nil, let data = try? fh.readToEnd(), !data.isEmpty else { return }
-        let text = String(decoding: data, as: UTF8.self)
-        let parts = text.split(separator: "\n", omittingEmptySubsequences: false)
-        var consumed = data.count
-        if let last = parts.last, !last.isEmpty { consumed -= last.utf8.count }
-        for line in parts.dropLast() where !line.isEmpty {
-            handler(String(line))
+        // Only advance past complete records, even across a split UTF-8 scalar.
+        guard let newline = data.lastIndex(of: 0x0A) else { return }
+        let complete = data[...newline]
+        for line in complete.split(separator: 0x0A) {
+            handler(String(decoding: line, as: UTF8.self))
         }
-        offset += UInt64(consumed)
+        offset += UInt64(complete.count)
     }
 
     // MARK: - Prozess-Hygiene

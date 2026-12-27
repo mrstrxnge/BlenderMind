@@ -9,5 +9,5 @@ SRC="$PACK/source.blend"
 BL="${BM_BLENDER:-/Applications/Blender.app/Contents/MacOS/Blender}"
 [ -x "$BL" ] || BL="/Applications/BlenderMind.app/Contents/Resources/Blender.app/Contents/MacOS/Blender"
 echo "Baue $(basename "$PACK") aus source.blend …"
-BM_PACK_DIR="$PACK" "$BL" -b "$SRC" --python-exit-code 1 -P "$REPO/world/build_flatmap.py" 2>&1 | grep -E "^CVF|Error|Traceback" || true
+BM_PACK_DIR="$PACK" "$BL" -b -Y "$SRC" --python-exit-code 1 -P "$REPO/world/build_flatmap.py" 2>&1
 echo "FERTIG: $PACK"

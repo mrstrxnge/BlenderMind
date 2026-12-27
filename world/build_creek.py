@@ -409,14 +409,15 @@ def export_usdz(path, objects):
         except Exception:  # noqa: BLE001
             pass
     bpy.context.view_layer.objects.active = objs_[0]
-    res = bpy.ops.wm.usd_export(filepath=path, export_materials=True, export_animation=False,
-                                export_normals=True, selected_objects_only=True, triangulate_meshes=True)
+    if "FINISHED" not in bpy.ops.wm.usd_export(filepath=path, export_materials=True, export_animation=False,
+                                export_normals=True, selected_objects_only=True, triangulate_meshes=True):
+        raise RuntimeError("Blender export failed: bpy.ops.wm.usd_export")
     for o, p in saved:
         o.parent = p
     bpy.data.objects.remove(exp, do_unlink=True)
     for o in bpy.context.view_layer.objects:
         o.select_set(False)
-    log("USDZ", os.path.basename(path), res, os.path.getsize(path))
+    log("USDZ", os.path.basename(path), os.path.getsize(path))
 
 
 export_usdz(OUT_ROBOT_USDZ, [worker_holder] + worker_parts + list(worker_holder.children_recursive))
@@ -433,5 +434,6 @@ with open(OUT_JSON, "w", encoding="utf-8") as f:
     json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
 log("CITY_JSON", len(blockers), "blockers", os.path.getsize(OUT_JSON), "bytes")
 
-bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND)
+if "FINISHED" not in bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND):
+    raise RuntimeError("Blender export failed: bpy.ops.wm.save_as_mainfile")
 log("SAVED", OUT_BLEND, os.path.getsize(OUT_BLEND), "total_sec", round(time.time() - t_start, 1))

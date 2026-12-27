@@ -135,6 +135,7 @@ for o in bpy.data.objects:
     except Exception:  # noqa: BLE001
         pass
 bpy.context.view_layer.objects.active = objs[0] if objs else exp
-res = bpy.ops.wm.usd_export(filepath=OUT, export_materials=True, export_animation=False, export_normals=True,
-                            selected_objects_only=True, triangulate_meshes=True)
-print("CVG USDZ", res, os.path.getsize(OUT))
+if "FINISHED" not in bpy.ops.wm.usd_export(filepath=OUT, export_materials=True, export_animation=False, export_normals=True,
+                            selected_objects_only=True, triangulate_meshes=True):
+    raise RuntimeError("Blender export failed: bpy.ops.wm.usd_export")
+print("CVG USDZ", os.path.getsize(OUT))

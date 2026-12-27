@@ -489,6 +489,20 @@ class RunSummaryAndReportTests(unittest.TestCase):
             for r in rows:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
 
+    def test_non_object_metadata_and_independent_arrival_indicators(self):
+        self._write("meta.json", [None])
+        self._write("policy_snapshot.json", [["old"]])
+        self._write("log.jsonl", [
+            {"result": {"arrived": True, "collided": True}, "auto_result": "arrived"},
+            {"result": {"arrived": True}, "quelle": "kommando"},
+            {"result": {"arrived": "false"}}, {"result": None}])
+        report = RS.write_run_summary(self.run_dir)
+        self.assertIsNone(report["meta"]["model"])
+        self.assertIsNone(report["policy"]["preset"])
+        self.assertEqual(report["ticks"]["result_arrived"], 2)
+        self.assertEqual(report["ticks"]["result_collided"], 1)
+        self.assertEqual(report["ticks"]["result_arrived_and_collided"], 1)
+
     def test_build_and_write_summary(self):
         self._write("log.jsonl", [
             {"tick": 1, "quelle": "modell", "prompt_tokens": 2600, "out_tokens": 320, "latency_s": 11.2,

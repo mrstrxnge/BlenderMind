@@ -155,10 +155,20 @@ def log_stats(records, *, nonzero=False):
     """Single pass. Retain numeric series for exact quantiles, never whole prompts."""
     counts = dict(total=0, model=0, queue=0, autopilot=0, kommando=0, chat_antworten=0,
                   model_sagen_nonempty=0, model_sagen_ohne_chat_antwort=0, llm_fehler=0,
+                  result_arrived=0, result_collided=0, result_arrived_and_collided=0,
                   llm_fehler_by_class={})
     values = dict(prompt_tokens=[], out_tokens=[], latency_s=[], state_text_chars=[])
     for row in records:
         counts["total"] += 1
+        # Target tolerance and a collision can coincide. Count raw action flags
+        # once per tick, independent of the pilot and decision classification.
+        result = row.get("result")
+        if isinstance(result, dict):
+            arrived = result.get("arrived") is True
+            collided = result.get("collided") is True
+            counts["result_arrived"] += int(arrived)
+            counts["result_collided"] += int(collided)
+            counts["result_arrived_and_collided"] += int(arrived and collided)
         source = row.get("quelle")
         if source in ("queue","autopilot","kommando"):
             counts[source] += 1
@@ -232,6 +242,10 @@ def build_run_summary(run_dir, mind=None, policy=None):
                 snap = json.load(source)
         except Exception:  # noqa: BLE001
             snap = None
+    if not isinstance(meta, dict):
+        meta = {}
+    if not isinstance(snap, dict):
+        snap = {}
     summary = {
         "schema": 1,
         "run": os.path.basename(rd),

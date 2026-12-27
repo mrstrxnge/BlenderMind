@@ -44,10 +44,24 @@ aber noch nicht die Auswahl des Servers durch Swift. Logs mit privaten Chattexte
 ## Optionale GUI-Abnahme
 
 Für eine isolierte Test-DMG nur den frisch erzeugten synthetischen Yard aus RESIDENT_AGENCY.md verwenden.
-Im separaten Checkout mit BM_TEST_YARD="$work/yard" bash packaging/build_app.sh 35-4b bauen.
+Pro Build einen separaten, sauberen Checkout auf dem geprüften Commit und einen frischen,
+absoluten Arbeitsordner verwenden. Im Checkout ausführen:
+
+```sh
+: "${work:?frischer absoluter Arbeitsordner mit synthetischem yard}"
+BM_DIST_DIR="$work/output" BM_TEST_YARD="$work/yard" bash packaging/build_app.sh 35-4b --dmg
+hdiutil verify "$work/output/BlenderMind-35-4b.dmg"
+```
+
+Das Ziel darf vorher nicht existieren. Auch nach einem Fehler ein neues Ziel wählen.
+Ohne BM_DIST_DIR ersetzt ein späterer Build wie bisher die gleichnamigen Ausgaben in dist.
+Die Sperre .bm-build.lock schützt auch xcodegen. Bei verwaister Sperre nach Absturz
+einen neuen Checkout verwenden. Kein --install.
 Vor Start die Bundle-ID com.mrstrxnge.blendermind.yardtest und Foundation Test Yard in
 Resources/world/city.json prüfen. Diese ID aktiviert pro Start ein neues privates
 /private/tmp/bm-yard-<UUID> ohne Übernahme alter Prozess-IDs. Keine BM_RESOURCES-,
 BM_LLAMA_SERVER-, BM_RELOAD_LOG-, BM_FPS_FILE- oder BM_SNAPSHOT-Overrides setzen.
 Das Fixture enthält keine USDZ-Grafik. Die reguläre App benötigt weiterhin einen separaten
-macOS-Testbenutzer. Kein tools/acceptance_app.sh verwenden, da es laufende Prozesse beendet.
+macOS-Testbenutzer. tools/acceptance_app.sh verweigert den Test bei erkannten laufenden App-,
+Blender- oder Serverprozessen. Es prüft die installierte App unter /Applications und
+fordert sie per Namen zum Beenden auf. Für diesen Test deshalb nicht verwenden.

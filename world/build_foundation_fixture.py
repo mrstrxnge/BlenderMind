@@ -49,4 +49,5 @@ city = {"name": "Foundation Test Yard", "bounds": [-6, 6, -6, 6],
         "spawn": [0, 0, 0], "ground_z": 0,
         "blockers": [[-1, 2.25, 1, 2.75], [2.15, 1.15, 2.85, 1.85]]}
 (out / "city.json").write_text(json.dumps(city), encoding="utf-8")
-bpy.ops.wm.save_as_mainfile(filepath=str(out / "world.blend"))
+if "FINISHED" not in bpy.ops.wm.save_as_mainfile(filepath=str(out / "world.blend")):
+    raise RuntimeError("Blender export failed: bpy.ops.wm.save_as_mainfile")

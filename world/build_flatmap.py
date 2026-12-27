@@ -539,14 +539,15 @@ def export_usdz(path, objects):
         except Exception:  # noqa: BLE001
             pass
     bpy.context.view_layer.objects.active = objs_[0]
-    res = bpy.ops.wm.usd_export(filepath=path, export_materials=True, export_animation=False,
-                                export_normals=True, selected_objects_only=True, triangulate_meshes=True)
+    if "FINISHED" not in bpy.ops.wm.usd_export(filepath=path, export_materials=True, export_animation=False,
+                                export_normals=True, selected_objects_only=True, triangulate_meshes=True):
+        raise RuntimeError("Blender export failed: bpy.ops.wm.usd_export")
     for o, p in saved:
         o.parent = p
     bpy.data.objects.remove(exp, do_unlink=True)
     for o in bpy.context.view_layer.objects:
         o.select_set(False)
-    log("USDZ", os.path.basename(path), res, os.path.getsize(path))
+    log("USDZ", os.path.basename(path), os.path.getsize(path))
 
 
 # Anzeige: alle Karten-Meshes (Boden + Objekte), ohne Figuren/Beobachter
@@ -594,7 +595,8 @@ try:
     _txt.from_string(open(os.path.join(ROOT, "world", "blender_live_view.py"), encoding="utf-8").read())
 except Exception as _e:  # noqa: BLE001
     log("LIVE_TEXT_ERR", str(_e)[:80])
-bpy.ops.wm.save_as_mainfile(filepath=OUT_LIVE_BLEND)
+if "FINISHED" not in bpy.ops.wm.save_as_mainfile(filepath=OUT_LIVE_BLEND):
+    raise RuntimeError("Blender export failed: bpy.ops.wm.save_as_mainfile")
 log("SAVED_LIVE", OUT_LIVE_BLEND, os.path.getsize(OUT_LIVE_BLEND))
 
 # world.blend: Beobachter wieder verstecken, POV-Kamera aktiv (KI-Sicht)
@@ -604,5 +606,6 @@ for _o in obs_root.children_recursive:
     _o.hide_render = True
     _o.hide_viewport = True
 sc.camera = cam
-bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND)
+if "FINISHED" not in bpy.ops.wm.save_as_mainfile(filepath=OUT_BLEND):
+    raise RuntimeError("Blender export failed: bpy.ops.wm.save_as_mainfile")
 log("SAVED", OUT_BLEND, os.path.getsize(OUT_BLEND), "total_sec", round(time.time() - t0, 1))

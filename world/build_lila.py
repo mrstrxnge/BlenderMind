@@ -407,12 +407,14 @@ for ob in [root] + parts:
 bpy.context.view_layer.objects.active = root
 
 blend_path = os.path.join(OUT_DIR, "lila.blend")
-bpy.ops.wm.save_as_mainfile(filepath=blend_path)
+if "FINISHED" not in bpy.ops.wm.save_as_mainfile(filepath=blend_path):
+    raise RuntimeError("Blender export failed: bpy.ops.wm.save_as_mainfile")
 print("SAVED", blend_path)
 
 glb_path = os.path.join(OUT_DIR, "lila.glb")
-bpy.ops.export_scene.gltf(filepath=glb_path, export_format="GLB", use_selection=True, export_apply=True,
-                          export_yup=True, export_materials="EXPORT", export_cameras=False, export_lights=False)
+if "FINISHED" not in bpy.ops.export_scene.gltf(filepath=glb_path, export_format="GLB", use_selection=True, export_apply=True,
+                          export_yup=True, export_materials="EXPORT", export_cameras=False, export_lights=False):
+    raise RuntimeError("Blender export failed: bpy.ops.export_scene.gltf")
 print("EXPORTED", glb_path)
 
 # Statistik

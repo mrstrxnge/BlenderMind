@@ -104,6 +104,7 @@ for o in objs + [exp]:
     except Exception:  # noqa: BLE001
         pass
 bpy.context.view_layer.objects.active = meshes[0]
-res = bpy.ops.wm.usd_export(filepath=OUT, export_materials=True, export_animation=False,
-                            export_normals=True, selected_objects_only=True, triangulate_meshes=True)
-print("EPU USDZ", OUT, res, os.path.getsize(OUT))
+if "FINISHED" not in bpy.ops.wm.usd_export(filepath=OUT, export_materials=True, export_animation=False,
+                            export_normals=True, selected_objects_only=True, triangulate_meshes=True):
+    raise RuntimeError("Blender export failed: bpy.ops.wm.usd_export")
+print("EPU USDZ", OUT, os.path.getsize(OUT))

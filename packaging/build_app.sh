@@ -1,6 +1,6 @@
 #!/bin/bash
 # Baut BlenderMind.app (+ DMG) für ein Modell.
-# Aufruf: packaging/build_app.sh <8b|4b> [--dmg] [--install]
+# BM_DIST_DIR: optionaler absoluter, noch nicht vorhandener Ausgabeordner.
 set -euo pipefail
 
 MODEL="${1:-35-4b}"
@@ -14,6 +14,11 @@ for a in "$@"; do
     *) echo "unbekannte Option: $a" >&2; exit 2 ;;
   esac
 done
+
+if [[ -n "${BM_TEST_YARD:-}" && "$DO_INSTALL" == 1 ]]; then
+  echo "Test-Yard darf die installierte App nicht ersetzen." >&2
+  exit 2
+fi
 
 case "$MODEL" in
   35-4b) M_FILE="qwen35-4b-q4.gguf"; MM_FILE="qwen35-4b-mmproj.gguf"; M_LABEL="Qwen3.5 4B" ;;
@@ -42,7 +47,20 @@ OMP_LIB="/opt/homebrew/opt/libomp/lib"
 
 echo "== 1/6 Xcode-Build"
 DD="$WORK/dd"
-mkdir -p "$DIST"
+# xcodegen also writes into the checkout. Lock before touching any shared output.
+LOCK="$ROOT/.bm-build.lock"
+if ! mkdir "$LOCK"; then
+  echo "Build-Sperre nicht verfügbar: $LOCK" >&2
+  exit 1
+fi
+trap 'rmdir "$LOCK"; rm -rf -- "$WORK"' EXIT
+if [[ -n "${BM_DIST_DIR:-}" ]]; then
+  [[ "$BM_DIST_DIR" == /* ]] || { echo "BM_DIST_DIR muss absolut sein." >&2; exit 2; }
+  DIST="$BM_DIST_DIR"
+  mkdir "$DIST" || { echo "Neues Ausgabeverzeichnis erforderlich." >&2; exit 1; }
+else
+  mkdir -p "$DIST"
+fi
 (cd "$ROOT/app/BlenderMind" && xcodegen generate >/dev/null && \
   xcodebuild -project BlenderMind.xcodeproj -scheme BlenderMind -configuration Release \
     -derivedDataPath "$DD" build >/dev/null)
@@ -128,8 +146,15 @@ if [ "$DO_DMG" = "1" ]; then
   ditto "$APP" "$STAGE/$APP_NAME.app"
   ln -s /Applications "$STAGE/Applications"
   echo "Beenden der App (CMD+Q oder Fenster schliessen) beendet auch Welt und Modell-Server." > "$STAGE/LIESMICH.txt"
-  rm -f "$DIST/$APP_NAME-$MODEL.dmg"
-  hdiutil create -volname "$APP_NAME" -srcfolder "$STAGE" -ov -format UDZO "$DIST/$APP_NAME-$MODEL.dmg" >/dev/null
+  # Same filesystem for atomic publication. Preserve the old image on failure.
+  (
+    image_dir="$(mktemp -d "$DIST/.image.XXXXXXXX")"
+    trap 'rm -rf -- "$image_dir"' EXIT
+    image="$image_dir/$APP_NAME-$MODEL.dmg"
+    hdiutil create -volname "$APP_NAME" -srcfolder "$STAGE" -format UDZO "$image" >/dev/null
+    hdiutil verify "$image"
+    mv -f "$image" "$DIST/$APP_NAME-$MODEL.dmg"
+  )
   rm -rf "$STAGE"
   ls -lh "$DIST/$APP_NAME-$MODEL.dmg"
 fi
