@@ -415,16 +415,28 @@ class DeferredEvents:
         self.db = sqlite3.connect("")  # private temporary database, deleted on close
         self.db.execute("CREATE TABLE pending (body TEXT)")
 
+        self._selected = []
+
+    def _store(self, events):
+        self.db.executemany("INSERT INTO pending VALUES (?)", ((json.dumps(e),) for e in events))
+
+    def spill(self, events, frozen):
+        """Keep the dispatched prefix and newest 64 records in RAM."""
+        with self.db:
+            self._store(events[frozen:-64])
+        del events[frozen:-64]
+
     def batch(self, fresh):
-        older = self.db.execute("SELECT body FROM pending ORDER BY rowid LIMIT 32")
-        return [json.loads(row[0]) for row in older] + fresh
+        older = self.db.execute("SELECT rowid, body FROM pending ORDER BY rowid LIMIT 32").fetchall()
+        self._selected = [(key,) for key, _ in older]
+        return [json.loads(body) for _, body in older] + fresh
 
     def finish(self, batch, accepted_ticks):
         with self.db:
-            self.db.execute("DELETE FROM pending WHERE rowid IN "
-                            "(SELECT rowid FROM pending ORDER BY rowid LIMIT 32)")
-            self.db.executemany("INSERT INTO pending VALUES (?)",
-                                ((json.dumps(e),) for e in batch if e["tick"] not in accepted_ticks))
+            # New rows can arrive while a worker is pending. Only acknowledge the snapshot.
+            self.db.executemany("DELETE FROM pending WHERE rowid = ?", self._selected)
+            self._store(e for e in batch if e["tick"] not in accepted_ticks)
+        self._selected = []
 
     def close(self):
         self.db.close()

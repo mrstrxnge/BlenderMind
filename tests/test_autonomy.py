@@ -631,6 +631,20 @@ class LoopTests(unittest.TestCase):
             self.assertNotIn("Tick 2 (", calls.call_args.args[0])
             self.assertIn("Tick 3 (", calls.call_args.args[0])
 
+    def test_blocked_step_skips_only_identical_immediate_retries(self):
+        from unittest.mock import patch
+        for first, second, expected in [
+            ("gehen 0 1", "drehen 90 1", "drehen"),
+            ("gehen 90 1", "drehen 90 1", "gehen"),
+            ("warten 1", "gehen 0 1", "warten"),
+        ]:
+            with patch("agent.act.G.circle_blocked", return_value=True):
+                rows = self.simulate(2, actions=[dict(aktion="gehen", dauer_s=1, plan=[first, second])],
+                                     flags=["--no-autopilot"])
+            self.assertTrue(rows[0]["result"]["collided"])
+            self.assertEqual(rows[0]["result"]["moved_m"], 0)
+            self.assertEqual((rows[1]["quelle"], rows[1]["action"]["aktion"]), ("queue", expected))
+
     def test_limit_then_model(self):
         rows = self.simulate(28)
         self.assertEqual([r["tick"] for r in rows if r["quelle"] == "modell"], [1, 27])

@@ -12,6 +12,8 @@ Unterscheidet:
 
 Lilys Offenheit bleibt unangetastet: es gibt keine Wortverbote, keine Blacklists, keine Eingriffe.
 """
+import re
+
 from . import similarity as SIM
 
 LOOP_TYPES = ("opening_loop", "echo_loop", "theme_fixation")
@@ -27,6 +29,12 @@ def _cfg_sim(policy):
         "echo_window": int(s.get("echo_window", 3)),
         "theme_window": int(s.get("theme_window", 5)), "theme_min": int(s.get("theme_min_count", 3)),
     }
+
+
+def _sentences(text):
+    # Match whole sentences only. A substring can omit a negation or qualifier.
+    return {SIM.fold(part) for part in re.split(r"[.!?;]+", text)
+            if len(SIM.content_tokens(part)) >= 5}
 
 
 class LoopMonitor:
@@ -97,11 +105,20 @@ class LoopMonitor:
             return []
         cfg = self.cfg
         prior = self._stream_answers(stream)
-        window = prior[-max(1, cfg["echo_window"]):]
+        limit = max(1, cfg["echo_window"])
+        window = prior[-limit:]
+        if stream != "chat":
+            for other in ("chat", "self_statement", "free_speech"):
+                if other != stream and other in self.streams:
+                    window.extend(self._stream_answers(other)[-limit:])
+        sentences = _sentences(text)
+        sentence_echo = False
 
-        # --- Echo: Ähnlichkeit zu früheren Antworten desselben Streams
+        # --- Echo: Chat nur mit Chat, sonst auch mit anderen eigenen Aussagen
         best = {"jaccard": 0.0, "trigram": 0.0, "echo": False}
         for a in window:
+            if sentences and not sentence_echo:
+                sentence_echo = bool(sentences & _sentences(a["text"]))
             s = SIM.echo_similarity(text, a["text"], jaccard_min=cfg["echo_j"], trigram_min=cfg["echo_t"])
             if (s["echo"], s["jaccard"] + s["trigram"]) > (best["echo"], best["jaccard"] + best["trigram"]):
                 best = s
@@ -117,7 +134,7 @@ class LoopMonitor:
 
         types = []
         # echo_loop nur bei anderem Anlass; gleicher Anlass → legit_repeat
-        if best["echo"]:
+        if best["echo"] or sentence_echo:
             if stream == "chat" and prompt_similar:
                 types.append("legit_repeat")
             else:
@@ -169,7 +186,7 @@ class LoopMonitor:
                "length": len(text), "opener": opener, "types": types, "classification": classification,
                "is_loop": classification in LOOP_TYPES,
                "scores": {"echo_jaccard": best["jaccard"], "echo_trigram": best["trigram"],
-                          "prompt_jaccard": prompt_j},
+                          "sentence_echo": sentence_echo, "prompt_jaccard": prompt_j},
                "theme_tokens": theme_tokens[:5], "has_prompt": prompt is not None}
         self.records.append(rec)
         if len(self.records) > 1000:

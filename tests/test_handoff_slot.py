@@ -85,6 +85,30 @@ class HandoffSlotTests(unittest.TestCase):
         queue.finish(batch, second.ticks)
         self.assertNotEqual(queue.batch([])[0]["tick"], 0)
 
+    def test_slow_result_cannot_acknowledge_new_spilled_rows(self):
+        q = CM.DeferredEvents()
+        self.addCleanup(q.close)
+        fresh = [dict(tick=1)]
+        dispatched = q.batch(fresh)
+        for tick in range(2, 10002):
+            fresh.append(dict(tick=tick))
+            if len(fresh) - 1 > 128:
+                q.spill(fresh, 1)
+            self.assertLessEqual(len(fresh), 129)
+        q.finish(dispatched, {1})
+        self.assertEqual(fresh.pop(0), {"tick": 1})
+        recovered = []
+        while batch := q.batch([]):
+            self.assertLessEqual(len(batch), 32)
+            recovered.extend(batch)
+            q.finish(batch, {e["tick"] for e in batch})
+        self.assertEqual([e["tick"] for e in recovered + fresh], list(range(2, 10002)))
+        q.finish(fresh, set())
+        q.close()
+        reopened = CM.DeferredEvents()
+        self.addCleanup(reopened.close)
+        self.assertEqual(reopened.batch([]), [])
+
     def test_raw_boundary_and_no_partial_oversize_record(self):
         self.client._chat_raw = Mock(return_value=("{}", "", "stop", {}))
         room = 4096 - 256 - 1200 - len(B.MEMORY_PROMPT.encode())

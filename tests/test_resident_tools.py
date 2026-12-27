@@ -78,6 +78,9 @@ class PerceptionTests(unittest.TestCase):
             self.assertEqual(tools.query(command)[0], "invalid")
 
     def test_reflection_and_handoff_separate_sources(self):
+        self.ask([{"aktion": "warten"}])
+        self.assertIn("Ich der empfangenen Worte", self.payloads[0]["messages"][0]["content"])
+        self.assertIn("Worte anderer", brain.REFLECTION_PROMPT)
         store = MindStore(self.root)
         steps = [dict(aktion="warten", message="gewartet", tick=1, received="Was ist das?", sagen="Ein Bach.")]
         for text in [live.build_reflection_input(store, 1, 0, steps),

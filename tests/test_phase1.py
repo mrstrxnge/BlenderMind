@@ -227,6 +227,21 @@ class LoopMonitorTests(unittest.TestCase):
     def setUp(self):
         self.policy = POL.load_policy(preset="baseline")
 
+    def test_cross_stream_sentence_is_diagnostic_only(self):
+        sentence = "Sieben bunte Schiffe passieren leuchtende Hafenlichter."
+        for bounded in (False, True):
+            mon = LM.LoopMonitor(policy=self.policy, window_only=bounded)
+            mon.on_chat(1, "Welche Farben?", sentence + " Meer und Himmel spiegeln sich im ruhigen Wasser.")
+            rec = mon.on_free_speech(2, sentence)[0]
+            self.assertEqual(rec["classification"], "echo_loop")
+            self.assertTrue(rec["scores"]["sentence_echo"])
+            self.assertTrue(mon.on_self_statement(3, sentence)[0]["is_loop"])
+            other = LM.LoopMonitor(policy=self.policy)
+            other.on_free_speech(1, sentence)
+            self.assertFalse(other.on_chat(2, "Welche Farben?", sentence)[0]["is_loop"])
+            self.assertFalse(LM._sentences("Sehr schön."))
+            self.assertFalse(LM._sentences(sentence) & LM._sentences("Keine " + sentence))
+
     def test_live_windows_preserve_per_stream_results(self):
         full = LM.LoopMonitor(policy=self.policy)
         bounded = LM.LoopMonitor(policy=self.policy, window_only=True)

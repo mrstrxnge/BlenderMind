@@ -133,6 +133,23 @@ class BrainDiagTests(unittest.TestCase):
         self.assertEqual(FakeHandler.requests[1]["max_tokens"], 1600)
         self.assertIn("output_truncated", str(cm.exception))
 
+        self.assertIn("Kürzer", FakeHandler.requests[1]["messages"][1]["content"][0]["text"])
+
+    def test_handoff_retry_also_respects_measured_slot(self):
+        for observed in (3036, 3380):
+            FakeHandler.requests.clear()
+            FakeHandler.script = [
+                (200, _resp('{', finish_reason="length", usage={"prompt_tokens": observed})),
+                (200, _resp('{"stand":"ok"}'))]
+            self.assertEqual(self.brain.memory_update("Test")["stand"], "ok")
+            self.assertEqual(FakeHandler.requests[1]["max_tokens"], 4096 - observed - 256)
+        FakeHandler.requests.clear()
+        FakeHandler.script = [(200, _resp('{', finish_reason="length", usage={"prompt_tokens": 4000}))]
+        with self.assertRaises(B.BrainError) as caught:
+            self.brain.memory_update("Test")
+        self.assertEqual(caught.exception.diag["error_class"], "output_truncated")
+        self.assertEqual(len(FakeHandler.requests), 1)
+
     def test_invalid_json_both_attempts(self):
         FakeHandler.script = [(200, _resp('{"denken": "ab')), (200, _resp('{"denken": "ab'))]
         with self.assertRaises(B.BrainError) as cm:

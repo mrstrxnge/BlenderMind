@@ -321,6 +321,7 @@ def main(argv):
         refl_inflight = False
         mem_inflight = False
         handoff_count = 0
+        fresh_count = 0
         since_handoff = []
         last_tick_start = -1e18
         cooldown_until = 0.0
@@ -667,6 +668,13 @@ def main(argv):
                 prev_cells = set(world.visited_cells)
                 coords_before = (state.x, state.y, state.yaw)
                 res = playback.start(action, now)
+                if (akt == "gehen" and res.get("collided") and res.get("moved_m") == 0
+                        and item.get("source", "modell") in ("modell", "queue")):
+                    # Drop only consecutive identical attempts against the same obstacle.
+                    while plan_queue and all(plan_queue[0].get(k) == action.get(k)
+                                             for k in ("aktion", "richtung_grad", "dauer_s")):
+                        plan_queue.pop(0)
+                        warnings.append("Identischen blockierten Planschritt übersprungen")
                 if trail:
                     trail.begin(playback)
                 active_from, active_until = now, playback.end_t
@@ -795,6 +803,11 @@ def main(argv):
                         experience["received"] = _pending_before[0]
                     recent_ticks.append(experience)
                     since_handoff.append(experience)
+                    fresh_count += 1
+                    if len(since_handoff) - handoff_count > 128:
+                        if deferred is None:
+                            deferred = CM.DeferredEvents()
+                        deferred.spill(since_handoff, handoff_count)
                 if item.get("check"):
                     entry.update(check=item["check"],render_ms=0.,stufe="skip")
                 pose = [state.x, state.y, state.yaw]
@@ -840,8 +853,9 @@ def main(argv):
                                      build_reflection_input(mind, tick, boredom, recent_ticks), refl_q)
 
                 # Handoff + Konsolidierung fällig?
-                if not args.background and len(since_handoff) >= max(1, args.handoff_every) and not mem_inflight:
+                if not args.background and fresh_count >= max(1, args.handoff_every) and not mem_inflight:
                     mem_inflight = True
+                    fresh_count = 0
                     handoff_count = len(since_handoff)
                     if deferred is None:
                         deferred = CM.DeferredEvents()
@@ -896,7 +910,6 @@ def main(argv):
                          "art": _hd.get("error_class") or B.classify_error_text(mitem["error"]),
                          "finish_reason": _hd.get("finish_reason")})
                     cm.fallback_handoff(since_handoff[:handoff_count], tick, (state.x, state.y))
-                    del since_handoff[:handoff_count]
                     deferred.finish(batch, set())
                 else:
                     hres = mitem.get("result") or {}
@@ -905,9 +918,10 @@ def main(argv):
                     applied = cm.apply_llm_consolidation(hres, tick, mem_text.accepted.ids)
                     mind.set_runtime_context(model=trace.model)
                     cstats = cm.consolidate(tick)
-                    del since_handoff[:handoff_count]
                     deferred.finish(batch, mem_text.accepted.ticks)
                     evt({"evt": "handoff", "tick": tick, "consolidate": cstats, "llm": applied})
+                del since_handoff[:handoff_count]
+                handoff_count = 0
             except queue.Empty:
                 pass
 

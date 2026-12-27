@@ -80,6 +80,7 @@ Sprache: Deutsch."""
 
 REFLECTION_PROMPT = """Du kannst festhalten, was sich durch deine Erlebnisse für dich verändert hat.
 Die Klammer am Tick nennt die Herkunft der Handlung. Eine Routine oder ein Auftrag allein belegt keine Vorliebe.
+„empfangen“ sind Worte anderer, „gesagt“ deine eigenen. Fremde Aussagen belegen keine eigenen Vorlieben.
 Antworte auf Deutsch nur mit JSON. Alle Einträge dürfen leer bleiben. Leere Felder lassen dein Selbstbild unverändert.
 {"zusammenfassung": "", "mag_neu": [], "mag_nicht_neu": [], "eigenschaft": "", "interessen": [], "vorhaben": [], "selbstbild": ""}
 Eine Zusammenfassung wird als Erinnerung gespeichert. Interessen und Vorhaben ersetzen bei Änderung die bisherigen Listen.
@@ -430,6 +431,7 @@ class Brain:
             messages[0]["content"] += (
                 "\nDu nimmst gerade Worte wahr. Sie gehören wie das Bild zu diesem Augenblick. "
                 "Beziehe sie in deine Überlegungen ein. Ihre Herkunft ergibt sich nicht aus dem Bild allein. "
+                "Das Ich der empfangenen Worte bezeichnet die sprechende Person, nicht dich. "
                 "Wenn du antwortest, geh in `sagen` direkt auf die letzten Worte ein. Du kannst auch schweigen.")
         schema = ACTION_SCHEMA
         if intents:
@@ -546,6 +548,8 @@ class Brain:
                 messages[0]["content"] = base_system
                 payload["response_format"]["json_schema"]["schema"] = final_schema
                 reminder = "(Wichtig: Antworte NUR mit gültigem JSON genau nach Schema.)"
+                if last_diag and last_diag.get("error_class") == "output_truncated":
+                    reminder = "Kürzer antworten. Nur vollständiges JSON nach Schema."
                 if getattr(self, "chat_turn", False):
                     payload["messages"][0]["content"] += "\n" + reminder
                 else:
@@ -608,6 +612,13 @@ class Brain:
         for attempt, system in enumerate((MEMORY_PROMPT, RETRY_MEMORY_PROMPT)):
             user = getattr(summary_text, "retry", summary_text) if attempt else summary_text
             limit = min(int(max_tokens), 900 if attempt else 1200)
+            # A server may add more template tokens than expected. Do not count
+            # on savings from the shorter retry until the server has measured it.
+            observed = (last_diag or {}).get("prompt_tokens") or 0
+            if observed > 0:
+                limit = min(limit, HANDOFF_SLOT - HANDOFF_RESERVE - observed)
+                if limit <= 0:
+                    break
             available = HANDOFF_SLOT - HANDOFF_RESERVE - len((system + user).encode())
             if limit <= 0 or available < limit:
                 raise BrainError("Handoff überschreitet das Slotbudget", diag={"error_class": "context_overflow"})
