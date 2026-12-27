@@ -43,7 +43,7 @@ class Eyes:
         seen = []
         for u in range(i-1, i+2):
             for v in range(j-1, j+2):
-                for key, o in self.bins[u,v]:
+                for key, o in self.bins.get((u, v), ()):
                     d = math.hypot(o["x"]-x, o["y"]-y)
                     if .1 < d <= 12 and abs((math.degrees(math.atan2(o["x"]-x,o["y"]-y))-yaw+180)%360-180) <= 60 and o.get("r", 0) <= 12:
                         seen.append((d, key, o))

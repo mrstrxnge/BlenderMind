@@ -194,6 +194,11 @@ class MindStoreTests(unittest.TestCase):
         again = M.MindStore(self.mind_dir)
         self.assertEqual(again.read_chat_in(), [])   # Offset persistiert
 
+    def test_unicode_line_separator_is_message_content(self):
+        with open(self.store.chat_in_path, "w", encoding="utf-8") as f:
+            f.write(json.dumps({"text": "A\u2028B"}, ensure_ascii=False) + "\n")
+        self.assertEqual(self.store.read_chat_in(), ["A\u2028B"])
+
     def test_archive_and_reset(self):
         s = self.store
         s.add_memory("erlebnis", "x", 1)

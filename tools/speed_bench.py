@@ -50,25 +50,33 @@ def start_server(model, mmproj, port, extra, log_path):
     args = [llama_server_bin(), "-m", os.path.join(ROOT, model), "--mmproj", os.path.join(ROOT, mmproj),
             "--port", str(port), "-ngl", "99", "-c", "4096", "--no-warmup", "--host", "127.0.0.1",
             "--reasoning", "off"] + extra
-    log = open(log_path, "w", encoding="utf-8")
-    p = subprocess.Popen(args, stdout=log, stderr=log, start_new_session=True)
-    if not wait_health(port, p):
-        raise RuntimeError(f"llama-server nicht bereit: {' '.join(args)}  (log: {log_path})")
-    return p
+    with open(log_path, "w", encoding="utf-8") as log:
+        p = subprocess.Popen(args, stdout=log, stderr=log, start_new_session=True)
+    try:
+        if not wait_health(port, p):
+            raise RuntimeError(f"llama-server nicht bereit (log: {log_path})")
+        return p
+    except BaseException:
+        stop_server(p)
+        raise
 
 
 def stop_server(p):
+    if p.poll() is not None:
+        return
+    # start_new_session=True makes this child the process group leader.
     try:
-        os.killpg(os.getpgid(p.pid), signal.SIGTERM)
-    except Exception:  # noqa: BLE001
-        pass
-    try:
+        os.killpg(p.pid, signal.SIGTERM)
         p.wait(timeout=8)
-    except Exception:  # noqa: BLE001
-        try:
-            os.killpg(os.getpgid(p.pid), signal.SIGKILL)
-        except Exception:  # noqa: BLE001
-            pass
+    except subprocess.TimeoutExpired:
+        if p.poll() is None:
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            p.wait(timeout=8)
+    except ProcessLookupError:
+        p.wait(timeout=8)
 
 
 def bench_candidate(cand, png, state_text, port, runs, extra, out_dir):

@@ -52,9 +52,11 @@ def _deep_merge(base, over, path="policy"):
                 base[k] = copy.deepcopy(v)
                 continue
             raise ValueError(f"{path}.{k}: unbekannter Schlüssel")
-        if isinstance(base[k], dict) and isinstance(v, dict):
+        if isinstance(base[k], dict):
             _deep_merge(base[k], v, f"{path}.{k}")
         else:
+            if isinstance(base[k], bool) and not isinstance(v, bool):
+                raise ValueError(f"{path}.{k}: Boolean erwartet")
             base[k] = copy.deepcopy(v)
     return base
 
@@ -72,7 +74,7 @@ def load_policy(path=None, preset=None):
         p["preset"] = name or "baseline"
         _deep_merge(p, user, "policy")
     if name:
-        if name not in PRESETS:
+        if not isinstance(name, str) or name not in PRESETS:
             raise ValueError(f"unbekanntes Preset: {name!r} (erlaubt: {', '.join(PRESETS)})")
         _deep_merge(p, copy.deepcopy(PRESETS[name]), "preset")
         p["preset"] = name

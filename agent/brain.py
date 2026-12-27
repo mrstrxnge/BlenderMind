@@ -118,7 +118,7 @@ def classify_error_text(text):
 
 def _http_body(e):
     try:
-        return e.read().decode("utf-8", "replace")[:800]
+        return e.read(3200).decode("utf-8", "replace")[:800]
     except Exception:  # noqa: BLE001
         return ""
 
@@ -364,7 +364,10 @@ class Brain:
             self.server + path, data=json.dumps(payload).encode("utf-8"),
             headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=timeout or self.timeout) as resp:
-            return json.loads(resp.read())
+            raw = resp.read(1024 * 1024 + 1)
+        if len(raw) > 1024 * 1024:
+            raise ValueError("Model response too large")
+        return json.loads(raw)
 
     def _chat_raw(self, payload, timeout=None):
         """Rohe Chat-Antwort: (content, reasoning, finish_reason, res). Wirft bei Transport-/HTTP-Fehlern."""

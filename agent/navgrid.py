@@ -30,32 +30,27 @@ class NavGrid:
         """Nächste begehbare Zelle (Ring-Suche) oder None."""
         if self.ok(i, j):
             return i, j
-        rmax = int(math.ceil(max_r / self.step))
-        for r in range(1, rmax + 1):
-            best = None
+        return self._closest(*self.center(i, j), max_r)
+
+    def _closest(self, x, y, max_r):
+        i, j = self.ij(x, y)
+        best = None
+        # A corner of one ring can be farther than the next ring's edge.
+        for r in range(int(math.ceil(max_r / self.step)) + 1):
+            if (r - .5) * self.step > (best[0] if best else max_r) + 1e-6:
+                break
             for di in range(-r, r + 1):
                 for dj in (-r, r) if abs(di) != r else range(-r, r + 1):
-                    ii, jj = i + di, j + dj
-                    if self.ok(ii, jj):
-                        cx, cy = self.center(ii, jj)
-                        tx, ty = self.center(i, j)
-                        d = (cx - tx) ** 2 + (cy - ty) ** 2
-                        if best is None or d < best[0]:
-                            best = (d, ii, jj)
-            if best is not None:
-                return best[1], best[2]
-        return None
+                    if self.ok(i + di, j + dj):
+                        d = math.dist((x, y), self.center(i + di, j + dj))
+                        if d <= max_r + 1e-6 and (best is None or d < best[0]):
+                            best = (d, i + di, j + dj)
+        return best[1:] if best else None
 
     def nearest(self, x, y, max_r=6.0):
-        """Begehbares Plätzchen (Zellmitte) nahe (x, y) innerhalb max_r oder None."""
-        i, j = self.ij(x, y)
-        c = self.nearest_cell(i, j, max_r=max_r + self.step)
-        if c is None:
-            return None
-        cx, cy = self.center(*c)
-        if math.hypot(cx - x, cy - y) > max_r + 1e-6:
-            return None
-        return cx, cy
+        """Nearest walkable center within the requested Euclidean radius."""
+        cell = self._closest(x, y, max_r)
+        return self.center(*cell) if cell is not None else None
 
     # --- A* ---
     def path(self, sx, sy, tx, ty, max_nodes=150000):

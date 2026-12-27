@@ -89,6 +89,22 @@ class ChatTraceTests(unittest.TestCase):
         self.assertNotIn("Hallo", str(result))
         self.assertEqual(runsummary.write_run_summary(self.root)["dialogue"]["counts"]["free_speech"], 1)
 
+    def test_report_cli_handles_partial_records_and_unknown_fields(self):
+        import subprocess
+        import sys
+        rows = [{"event":"received","message_id":"m"},
+                {"event":"received","message_id":"m","ms":3,"route":"chat"},
+                {"event":"request","message_id":"m","ms":4},
+                {"event":"tool","tool":"position","text":"PRIVATE"},
+                {"event":"stop","ms":9,"answer":"PRIVATE"}]
+        self.trace.path.write_text("".join(json.dumps(row)+"\n" for row in rows))
+        cli = Path(__file__).resolve().parents[1] / "tools/chat_report.py"
+        out = subprocess.check_output([sys.executable, cli, self.root, "--json"], text=True)
+        report = json.loads(out)
+        self.assertEqual(report["malformed"]["diagnostics.jsonl"], 2)
+        self.assertEqual(report["tools"]["position"], 1)
+        self.assertNotIn("PRIVATE", out)
+
     def test_handoff_attempts(self):
         client = self.trace.bind(brain.Brain("local"), 3, "handoff")
         with patch.object(client, "_post", side_effect=[response('{"a":\n"secret'), response("{}")]):

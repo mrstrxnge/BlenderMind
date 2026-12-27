@@ -29,7 +29,8 @@ APP_NAME="BlenderMind"
 DIST="$ROOT/dist"
 # Bauen/Signieren in $TMPDIR, nicht auf dem Desktop: dort setzt macOS FinderInfo-
 # /fileprovider-Attribute, die codesign ablehnt ("detritus not allowed").
-WORK="${TMPDIR:-/tmp}/blendermind_build"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/blendermind_build.XXXXXXXX")"
+trap 'rm -rf -- "$WORK"' EXIT
 APP="$WORK/$APP_NAME.app"
 RES="$APP/Contents/Resources"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
@@ -41,8 +42,7 @@ OMP_LIB="/opt/homebrew/opt/libomp/lib"
 
 echo "== 1/6 Xcode-Build"
 DD="$WORK/dd"
-rm -rf "$WORK"
-mkdir -p "$WORK" "$DIST"
+mkdir -p "$DIST"
 (cd "$ROOT/app/BlenderMind" && xcodegen generate >/dev/null && \
   xcodebuild -project BlenderMind.xcodeproj -scheme BlenderMind -configuration Release \
     -derivedDataPath "$DD" build >/dev/null)

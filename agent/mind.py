@@ -431,7 +431,7 @@ class MindStore:
         self._chat_in_offset += len(chunk)
         _atomic_write(self.chat_in_offset_path, str(self._chat_in_offset))
         out = []
-        for line in chunk.decode("utf-8", "replace").splitlines():
+        for line in chunk.decode("utf-8", "replace").split("\n"):
             line = line.strip()
             if not line:
                 continue

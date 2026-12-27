@@ -95,6 +95,7 @@ final class Engine: ObservableObject {
     /// Aufgelöste Dateipfade je Modell-ID (bundled oder Benutzerordner)
     private var modelPaths: [String: (model: URL, mmproj: URL)] = [:]
     private var switchingModel = false
+    private var serverGeneration = UUID()
     @Published var finishText = ""
     @Published var maps: [MapInfo] = []
     @Published var activeMapId = "builtin"
@@ -258,10 +259,6 @@ final class Engine: ObservableObject {
         if running, serverPort > 0, let bl = blender, bl.isRunning {
             expectedBlenderRestart = true
             bl.terminate()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-                guard let self, self.running, self.serverPort > 0, let rd = self.runDir else { return }
-                self.startBlender(port: self.serverPort, dir: rd)
-            }
         }
         status = "Karte neu geladen — Änderungen aktiv."
         if let p = ProcessInfo.processInfo.environment["BM_RELOAD_LOG"], !p.isEmpty {
@@ -469,6 +466,8 @@ final class Engine: ObservableObject {
             return
         }
         modelId = id
+        serverGeneration = UUID()
+        let generation = serverGeneration
         switchingModel = true
         serverRestarts = 0
         status = "Wechsle Modell auf \(m.label) …"
@@ -478,9 +477,10 @@ final class Engine: ObservableObject {
         old?.terminate()
         let port = serverPort
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
-            guard let self, self.running, !self.shuttingDown else { return }
+            guard let self, self.running, !self.shuttingDown, self.serverGeneration == generation else { return }
             self.startServer(model: m, port: port, dir: dir) { ok in
                 self.switchingModel = false
+                if ok && self.blender == nil { self.startBlender(port: port, dir: dir) }
                 self.status = ok ? "Modell gewechselt: \(m.label)." : "Modellwechsel fehlgeschlagen."
             }
         }
@@ -494,6 +494,8 @@ final class Engine: ObservableObject {
             status = "Kein Modell gefunden. Modelldateien in Resources/models/ fehlen."
             return
         }
+        serverGeneration = UUID()
+        switchingModel = false
         shuttingDown = false
         serverRestarts = 0
         rows = []
@@ -561,7 +563,7 @@ final class Engine: ObservableObject {
         status = "Modell lädt …"
         startTimers()
         writePids()
-        waitForServer(port: port, attempts: 240, done: done)
+        waitForServer(process: p, port: port, attempts: 240, done: done)
     }
 
     /// Server-Watchdog: unerwarteter Abgang → gleicher Port, bis 3× in Folge.
@@ -572,8 +574,9 @@ final class Engine: ObservableObject {
             status = "Modell-Server abgestürzt — Neustart \(serverRestarts)/3 …"
             let port = serverPort
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
-                guard let self, self.running, !self.shuttingDown else { return }
+                guard let self, self.running, !self.shuttingDown, self.server === proc else { return }
                 self.startServer(model: model, port: port, dir: dir) { ok in
+                    if ok && self.blender == nil { self.startBlender(port: port, dir: dir) }
                     self.status = ok ? "Modell-Server läuft wieder." : "Modell-Server ließ sich nicht neu starten."
                 }
             }
@@ -583,8 +586,9 @@ final class Engine: ObservableObject {
         }
     }
 
-    private func waitForServer(port: Int, attempts: Int, done: @escaping (Bool) -> Void) {
-        guard attempts > 0, running else { done(false); return }
+    private func waitForServer(process: Process, port: Int, attempts: Int, done: @escaping (Bool) -> Void) {
+        guard server === process, running, !shuttingDown else { return }
+        guard attempts > 0 else { done(false); return }
         if let s = server, !s.isRunning {
             done(false)
             return
@@ -595,12 +599,13 @@ final class Engine: ObservableObject {
         URLSession.shared.dataTask(with: req) { [weak self] _, resp, _ in
             let ok = (resp as? HTTPURLResponse)?.statusCode == 200
             DispatchQueue.main.async {
-                if ok {
-                    self?.serverRestarts = 0
+                guard let self, self.server === process, self.running, !self.shuttingDown else { return }
+                if ok && process.isRunning {
+                    self.serverRestarts = 0
                     done(true)
                 } else {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                        self?.waitForServer(port: port, attempts: attempts - 1, done: done)
+                        self.waitForServer(process: process, port: port, attempts: attempts - 1, done: done)
                     }
                 }
             }
@@ -649,8 +654,12 @@ final class Engine: ObservableObject {
     }
 
     private func blenderFinished(_ proc: Process) {
+        guard blender === proc else { return }
         if expectedBlenderRestart {       // geplanter Neustart nach Karten-Reload
             expectedBlenderRestart = false
+            if running, !shuttingDown, let dir = runDir {
+                startBlender(port: serverPort, dir: dir)
+            }
             return
         }
         let code = proc.terminationStatus
@@ -674,6 +683,7 @@ final class Engine: ObservableObject {
 
     func stop() {
         guard running else { return }
+        expectedBlenderRestart = false
         shuttingDown = true
         writeControl("stop")
         let exited = waitBlenderExit(timeout: 32.0)
@@ -737,9 +747,19 @@ final class Engine: ObservableObject {
                 n += 1
                 alt = supportDir.appendingPathComponent("mind_alt_\(ts)_\(n)", isDirectory: true)
             }
-            try? fm.moveItem(at: mindDir, to: alt)
+            do {
+                try fm.moveItem(at: mindDir, to: alt)
+            } catch {
+                status = "Archivierung fehlgeschlagen: " + error.localizedDescription
+                return
+            }
         }
-        try? fm.createDirectory(at: mindDir, withIntermediateDirectories: true)
+        do {
+            try fm.createDirectory(at: mindDir, withIntermediateDirectories: true)
+        } catch {
+            status = "Neues Profil nicht anlegbar: " + error.localizedDescription
+            return
+        }
         chat = []
         rows = []
         chatOffset = 0
@@ -927,31 +947,48 @@ final class Engine: ObservableObject {
         return port == 0 ? 8099 : port
     }
 
+    // Keep numeric PID keys compatible with existing diagnostics. Never signal
+    // a legacy entry without a matching launch identity and orphan parent.
+    private func processIdentity(_ pid: pid_t, parent: pid_t) -> String? {
+        guard pid > 1 else { return nil }
+        let ps = Process()
+        ps.executableURL = URL(fileURLWithPath: "/bin/ps")
+        ps.arguments = ["-ww", "-p", String(pid), "-o", "ppid=,lstart=,comm="]
+        let pipe = Pipe()
+        ps.standardOutput = pipe
+        do { try ps.run() } catch { return nil }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        ps.waitUntilExit()
+        let fields = String(decoding: data, as: UTF8.self).split(whereSeparator: { $0.isWhitespace })
+        guard ps.terminationStatus == 0, fields.count >= 7, String(fields[0]) == String(parent) else { return nil }
+        return String(pid) + " " + fields.dropFirst().joined(separator: " ")
+    }
+
     private func writePids() {
         var d: [String: Int] = [:]
-        if let s = server, s.isRunning { d["server"] = Int(s.processIdentifier) }
-        if let b = blender, b.isRunning { d["blender"] = Int(b.processIdentifier) }
-        if let data = try? JSONSerialization.data(withJSONObject: d) {
-            try? fm.createDirectory(at: supportDir, withIntermediateDirectories: true)
-            try? data.write(to: pidsURL)
+        var identities: [String: String] = [:]
+        for (role, child) in [("server", server), ("blender", blender)] {
+            guard let child, child.isRunning else { continue }
+            let pid = child.processIdentifier
+            d[role] = Int(pid)
+            identities[role] = processIdentity(pid, parent: getpid())
         }
+        let identityURL = supportDir.appendingPathComponent("process-identity.json")
+        try? fm.createDirectory(at: supportDir, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(identities).write(to: identityURL, options: .atomic)
+        try? JSONEncoder().encode(d).write(to: pidsURL, options: .atomic)
     }
 
     private func cleanupOrphans() {
+        let identityURL = supportDir.appendingPathComponent("process-identity.json")
         guard let data = try? Data(contentsOf: pidsURL),
-              let d = try? JSONSerialization.jsonObject(with: data) as? [String: Int] else { return }
-        for (_, pid) in d where kill(pid_t(pid), 0) == 0 {
-            let ps = Process()
-            ps.executableURL = URL(fileURLWithPath: "/bin/ps")
-            ps.arguments = ["-p", "\(pid)", "-o", "command="]
-            let pipe = Pipe()
-            ps.standardOutput = pipe
-            try? ps.run()
-            ps.waitUntilExit()
-            let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            if out.contains("llama-server") || out.contains("Blender") {
-                kill(pid_t(pid), SIGTERM)
-            }
+              let ids = try? JSONDecoder().decode([String: pid_t].self, from: data),
+              let saved = try? Data(contentsOf: identityURL),
+              let identities = try? JSONDecoder().decode([String: String].self, from: saved) else { return }
+        for role in ["server", "blender"] {
+            guard let pid = ids[role], pid > 1, let expected = identities[role],
+                  processIdentity(pid, parent: 1) == expected else { continue }
+            kill(pid, SIGTERM)
         }
         try? fm.removeItem(at: pidsURL)
     }

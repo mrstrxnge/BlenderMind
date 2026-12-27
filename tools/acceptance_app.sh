@@ -25,13 +25,12 @@ check_clean() {
 }
 
 # Vorbedingung: saubere Ausgangslage
-pkill -f "$APP" 2>/dev/null
-pkill -f "llama-server" 2>/dev/null
-pkill -f "Blender.app/Contents/MacOS/Blender" 2>/dev/null
-sleep 1
-if [ -n "$(leftover "$APP")" ] || [ -n "$(leftover "llama-server")" ]; then
-  echo "FAIL Vorbedingung: Prozesse laufen noch"; exit 1
-fi
+for pattern in "$APP" "llama-server" "Blender.app/Contents/MacOS/Blender"; do
+  if [ -n "$(leftover "$pattern")" ]; then
+    echo "FAIL Vorbedingung: $pattern läuft bereits"
+    exit 1
+  fi
+done
 
 for i in 1 2 3; do
   BEFORE=$(ls "$RUNS" 2>/dev/null | wc -l | tr -d ' ')

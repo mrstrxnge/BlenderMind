@@ -6,7 +6,8 @@ import time
 from pathlib import Path
 from .cognition import initial, reduce_event
 
-REDUCER_VERSION = 3
+# Earlier snapshots may omit another writer’s committed events.
+REDUCER_VERSION = 4
 EVENT_VERSION = 1
 
 
@@ -87,6 +88,7 @@ class Journal:
                     p = Path(path).parent/name
                     if p.exists() and not self.db.execute("SELECT 1 FROM legacy WHERE name=?", (name,)).fetchone():
                         self.db.execute("INSERT INTO legacy VALUES (?,?)", (name,p.read_bytes()))
+        self._version = self.db.execute("PRAGMA data_version").fetchone()[0]
         self.state = self.replay()
 
     def replay(self, until=2**63-1, *, use_snapshots=True):
@@ -109,6 +111,12 @@ class Journal:
         try:
             with self.db:
                 self.db.execute("BEGIN IMMEDIATE")
+                # Another connection may have committed since this instance loaded.
+                # Check under the write lock so replay and the next insert agree.
+                version = self.db.execute("PRAGMA data_version").fetchone()[0]
+                if version != self._version:
+                    self.state = self.replay()
+                    self._version = version
                 tick = event.get("tick")
                 if tick is not None:
                     if self.db.execute("SELECT 1 FROM events WHERE stream=? AND tick=?",

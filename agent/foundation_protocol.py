@@ -96,7 +96,7 @@ class Mailbox:
             self.last_sequence = seq
             try:
                 value = validate_command(read_json(path), self.session, seq)
-            except (OSError, ValueError, TypeError) as e:
+            except (OSError, ValueError, TypeError, RecursionError) as e:
                 self.ack(seq, False, str(e))
             else:
                 rows.append(value)
