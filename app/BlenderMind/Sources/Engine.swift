@@ -136,8 +136,21 @@ final class Engine: ObservableObject {
     private var serverPort = 0
     private let fm = FileManager.default
 
-    let supportDir: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    // Only the explicitly packaged synthetic test app uses a disposable profile.
+    static let isTestBundle = Bundle.main.bundleIdentifier == "com.mrstrxnge.blendermind.yardtest"
+    let supportDir: URL = {
+        if Engine.isTestBundle {
+            let root = URL(fileURLWithPath: "/private/tmp", isDirectory: true)
+                .appendingPathComponent("bm-yard-" + UUID().uuidString, isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false,
+                                                        attributes: [.posixPermissions: 0o700])
+            } catch { fatalError("Cannot isolate test profile") }
+            return root
+        }
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("BlenderMind", isDirectory: true)
+    }()
     var mindDir: URL { supportDir.appendingPathComponent("mind", isDirectory: true) }
     private var pidsURL: URL { supportDir.appendingPathComponent("pids.json") }
 
@@ -148,7 +161,7 @@ final class Engine: ObservableObject {
         loadActiveMap()
         startMapWatcher()
         writeLiveView()
-        cleanupOrphans()
+        if !Self.isTestBundle { cleanupOrphans() }
     }
 
     // MARK: - Karten (Startmenü)
@@ -363,8 +376,12 @@ final class Engine: ObservableObject {
         if let v = ProcessInfo.processInfo.environment["BM_LLAMA_SERVER"], !v.isEmpty {
             return URL(fileURLWithPath: v)
         }
-        let bundled = resourceURL("bin/llama-server")
-        return fm.fileExists(atPath: bundled.path) ? bundled : URL(fileURLWithPath: "/opt/homebrew/bin/llama-server")
+        for candidate in [resourceURL("llama/bin/llama-server"), resourceURL("bin/llama-server")] {
+            var directory: ObjCBool = false
+            if fm.fileExists(atPath: candidate.path, isDirectory: &directory),
+               !directory.boolValue, fm.isExecutableFile(atPath: candidate.path) { return candidate }
+        }
+        return URL(fileURLWithPath: "/opt/homebrew/bin/llama-server")
     }
 
     private func blenderURL() -> URL {
@@ -608,6 +625,10 @@ final class Engine: ObservableObject {
         ]
         var env = ProcessInfo.processInfo.environment
         env["BM_WORLD_DIR"] = worldDir.path
+        if Self.isTestBundle {
+            env["BLENDER_USER_RESOURCES"] = supportDir.appendingPathComponent("blender").path
+            b.arguments?.insert("--factory-startup", at: 1)
+        }
         b.environment = env
         let fh = try? FileHandle(forWritingTo: logURL)
         b.standardOutput = fh

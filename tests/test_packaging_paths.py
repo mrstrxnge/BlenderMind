@@ -56,8 +56,19 @@ class PackagingPathContractTests(unittest.TestCase):
             (root / "app/BlenderMind/Sources/Engine.swift").read_text(),
         )
         self.assertEqual(report["builder_path"], "llama/bin/llama-server")
-        self.assertIn(report["engine_path"], ("bin/llama-server", "llama/bin/llama-server"))
-        self.assertEqual(report["ok"], report["paths_match"])
+        self.assertEqual(report["engine_path"], "llama/bin/llama-server")
+        self.assertTrue(report["ok"])
+
+    def test_test_bundle_uses_own_profile_and_domain(self):
+        root = Path(__file__).resolve().parents[1]
+        swift = (root / "app/BlenderMind/Sources/Engine.swift").read_text()
+        build = (root / "packaging/build_app.sh").read_text()
+        for source in (swift, build):
+            self.assertIn("com.mrstrxnge.blendermind.yardtest", source)
+        self.assertIn("if !Self.isTestBundle { cleanupOrphans() }", swift)
+        self.assertIn("UUID().uuidString", swift)
+        self.assertIn('cp "$BM_TEST_YARD/world.blend" "$BM_TEST_YARD/city.json"', build)
+
 
 
 if __name__ == "__main__":

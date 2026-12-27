@@ -11,10 +11,8 @@ python3 tools/check_packaging_paths.py
 python3 tools/check_packaging_paths.py /path/to/BlenderMind.app/Contents/Resources
 ```
 
-Der aktuelle Quellstand meldet den Pfadunterschied: Builder `llama/bin/llama-server`,
-Engine `bin/llama-server`. Die Engine bleibt unverändert beim bisherigen Homebrew-Fallback,
-bis der gebündelte Server einen echten Bildtest bestanden hat. Ein passender Pfad und eine
-als ausführbar markierte Datei sind noch kein Beleg für einen funktionsfähigen Server.
+Die Engine prüft nach BM_LLAMA_SERVER zuerst llama/bin/llama-server, dann bin/llama-server
+und zuletzt Homebrew. Ein ausführbarer Server braucht weiterhin einen echten Bildtest.
 
 ## Sichere Standardabnahme: isolierter CLI-Test
 
@@ -45,14 +43,11 @@ aber noch nicht die Auswahl des Servers durch Swift. Logs mit privaten Chattexte
 
 ## Optionale GUI-Abnahme
 
-Nur in einem bereits getrennten macOS-Testbenutzer ausführen. Vor Start ausdrücklich prüfen, dass
-`~/Library/Application Support/BlenderMind` des Testbenutzers ein eigenes Verzeichnis ist, nicht das
-Produktivprofil. `Engine.swift` leitet `supportDir` über `FileManager` und `.userDomainMask` ab;
-eine App-Kopie allein isoliert die Profildaten nicht. Keine produktiven Prozesse beenden.
-`tools/acceptance_app.sh` ist dafür ungeeignet, weil es vorhandene BlenderMind-/llama-Prozesse
-beendet und auf das aktuelle Application-Support-Profil zugreift.
-
-Bei einem Crash des gebündelten Servers abbrechen. Zuerst seine Multimodal-Kompatibilität prüfen;
-die Engine erst nach erfolgreichem Bildtest auf `llama/bin/llama-server` umstellen und die Abnahme
-wiederholen. In dieser Cloud wurde kein Mac und kein echtes Modell verwendet; der frühere
-multimodale Crash bleibt ungeprüft.
+Für eine isolierte Test-DMG nur den frisch erzeugten synthetischen Yard aus RESIDENT_AGENCY.md verwenden.
+Im separaten Checkout mit BM_TEST_YARD="$work/yard" bash packaging/build_app.sh 35-4b bauen.
+Vor Start die Bundle-ID com.mrstrxnge.blendermind.yardtest und Foundation Test Yard in
+Resources/world/city.json prüfen. Diese ID aktiviert pro Start ein neues privates
+/private/tmp/bm-yard-<UUID> ohne Übernahme alter Prozess-IDs. Keine BM_RESOURCES-,
+BM_LLAMA_SERVER-, BM_RELOAD_LOG-, BM_FPS_FILE- oder BM_SNAPSHOT-Overrides setzen.
+Das Fixture enthält keine USDZ-Grafik. Die reguläre App benötigt weiterhin einen separaten
+macOS-Testbenutzer. Kein tools/acceptance_app.sh verwenden, da es laufende Prozesse beendet.

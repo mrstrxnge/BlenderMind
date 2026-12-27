@@ -91,13 +91,20 @@ mkdir -p "$RES/models"
 cp "$ROOT/models/$M_FILE" "$ROOT/models/$MM_FILE" "$RES/models/"
 printf '[{"id":"%s","label":"%s","model":"%s","mmproj":"%s"}]\n' "$MODEL" "$M_LABEL" "$M_FILE" "$MM_FILE" > "$RES/models/manifest.json"
 mkdir -p "$RES/world" "$RES/agent"
-cp "$ROOT/world/world.blend" "$RES/world/world.blend"
+
 cp "$ROOT"/agent/*.py "$RES/agent/"
+if [ -n "${BM_TEST_YARD:-}" ]; then
+  # Distinct preferences domain and disposable profiles even after Finder relaunch.
+  /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.mrstrxnge.blendermind.yardtest' "$APP/Contents/Info.plist"
+  cp "$BM_TEST_YARD/world.blend" "$BM_TEST_YARD/city.json" "$RES/world/"
+else
+cp "$ROOT/world/world.blend" "$RES/world/world.blend"
 cp "$ROOT/world/city.json" "$RES/world/city.json"
 cp "$ROOT/world/city.usdz" "$RES/world/city.usdz"
 cp "$ROOT/world/char_robot.usdz" "$RES/world/char_robot.usdz"
+fi
 cp "$ROOT"/world/*.py "$RES/world/"          # Builder-Skripte (Auto-Neubau bearbeiteter Karten)
-[ -f "$ROOT/world/objekte.json" ] && cp "$ROOT/world/objekte.json" "$RES/world/objekte.json"   # Namen für "geh zu <Name>"
+[ -z "${BM_TEST_YARD:-}" ] && [ -f "$ROOT/world/objekte.json" ] && cp "$ROOT/world/objekte.json" "$RES/world/objekte.json"   # Namen für "geh zu <Name>"
 mkdir -p "$RES/assets/chars"                 # Figuren für den Auto-Neubau (Worker + Ritter)
 cp "$ROOT/assets/chars/worker.fbx" "$ROOT/assets/chars/character-knight.glb" "$RES/assets/chars/"
 
