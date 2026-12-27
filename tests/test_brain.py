@@ -10,10 +10,12 @@ from agent import worlddata as W  # noqa: E402
 
 class ValidateTests(unittest.TestCase):
     def test_validate_clamps_ranges(self):
-        a, w = B.validate_action({"aktion": "gehen", "richtung_grad": 250, "dauer_s": 9})
+        a, w = B.validate_action({"aktion": "gehen", "richtung_grad": 250, "dauer_s": 12})
         self.assertEqual(a["richtung_grad"], 180)
-        self.assertEqual(a["dauer_s"], 3.0)
+        self.assertEqual(a["dauer_s"], 10.0)
         self.assertTrue(w)
+        a8, _ = B.validate_action({"aktion": "gehen", "richtung_grad": 0, "dauer_s": 8})
+        self.assertEqual(a8["dauer_s"], 8.0)
         a, w = B.validate_action({"aktion": "gehen", "richtung_grad": -999, "dauer_s": 0.01})
         self.assertEqual(a["richtung_grad"], -180)
         self.assertEqual(a["dauer_s"], 0.25)
@@ -110,6 +112,12 @@ class SchemaTests(unittest.TestCase):
         self.assertIn("nicht deine eigenen", B.LIFE_SYSTEM_PROMPT)
         self.assertIn("eigene Worte", B.MEMORY_PROMPT)
         self.assertIn("keine eigenen Vorlieben", B.REFLECTION_PROMPT)
+
+    def test_prompt_allows_longer_walks(self):
+        self.assertIn("0.25..10.0", B.LIFE_SYSTEM_PROMPT)
+        self.assertIn("12 m", B.LIFE_SYSTEM_PROMPT)
+        a, _ = B.validate_action({"aktion": "warten", "plan": ["gehen 0 12"]})
+        self.assertEqual(a["plan"][0]["dauer_s"], 10.0)
 
     def test_reflection_schema_keys(self):
         for k in ("zusammenfassung", "mag_neu", "mag_nicht_neu", "eigenschaft", "interessen", "vorhaben", "selbstbild"):

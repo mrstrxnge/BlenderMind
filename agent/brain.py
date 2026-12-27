@@ -10,6 +10,7 @@ from . import worlddata as W
 from . import resident_tools as RT
 
 ALLOWED_ACTIONS = ("gehen", "drehen", "warten")
+MAX_DURATION_S = 10.0
 
 MOVE_SCHEMA = {
     "type": "object",
@@ -70,7 +71,7 @@ Du wählst 1 bis 3 Züge auf einmal: `aktion` ist der erste Zug, `plan` sind 0�
 - `sagen`: was du nach außen sagst. Sonst meist "". Ob, was und wie viel du sagst, entscheidest du.
 - `notiz`: dein Notizbuch für dich. `merk`: etwas, das du behalten willst.
 - `plan`: deine nächsten Züge als kurze Texte (z. B. "drehen 90 0.5", "gehen 0 2", "warten 3").
-- richtung_grad: -180..180 relativ zum Blick (0 geradeaus, -90 links, 90 rechts). dauer_s: 0.25..3.0 (gehen 1,2 m/s → 3 s ≈ 3,6 m).
+- richtung_grad: -180..180 relativ zum Blick (0 geradeaus, -90 links, 90 rechts). dauer_s: 0.25..10.0 (gehen 1,2 m/s → 10 s ≈ 12 m; längere Wege sind ausdrücklich erlaubt).
 - gehen: läuft in richtung_grad für dauer_s (bleibt an Hindernissen stehen). drehen: dreht um richtung_grad — jeder Winkel von -180 bis 180 ist erlaubt (positiv = rechts, negativ = links, 0 = 180 umdrehen). warten: bleibt stehen.
 
 Deine Notizen und Erinnerungen können dir helfen, das gegenwärtige Geschehen einzuordnen.
@@ -207,9 +208,9 @@ def validate_action(obj):
     if d < 0.25:
         warnings.append(f"dauer_s {d} < 0.25 → 0.25")
         d = 0.25
-    elif d > 3.0:
-        warnings.append(f"dauer_s {d} > 3.0 → 3.0")
-        d = 3.0
+    elif d > MAX_DURATION_S:
+        warnings.append(f"dauer_s {d} > {MAX_DURATION_S:.1f} → {MAX_DURATION_S:.1f}")
+        d = MAX_DURATION_S
     d = round(d, 2)
 
     if aktion == "drehen" and ri == 0:
@@ -292,7 +293,7 @@ def _clean_move(obj):
         d = float(obj.get("dauer_s") if obj.get("dauer_s") is not None else 1.0)
     except (TypeError, ValueError):
         d = 1.0
-    d = round(max(0.25, min(3.0, d)), 2)
+    d = round(max(0.25, min(MAX_DURATION_S, d)), 2)
     if aktion == "drehen" and ri == 0:
         ri = 180
     return {"aktion": aktion, "richtung_grad": ri, "dauer_s": d,

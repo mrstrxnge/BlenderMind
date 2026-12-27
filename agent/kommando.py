@@ -16,6 +16,28 @@ GEH_RE = re.compile(
 GEH_SIMPLE_RE = re.compile(
     r"\b(?:geh|gehe|lauf|laufe)\s+(?:mal\s+|bitte\s+)?(?:zu\s+|nach\s+)?"
     r"(?:dem\s+|der\s+|die\s+|das\s+|den\s+|einem\s+|einer\s+|einen\s+)?([a-zäöüß][a-zäöüß\s-]{2,40})$")
+POLITE_GEH_RE = re.compile(
+    r"^(?:kannst|könntest|koenntest|würdest|wuerdest|magst|willst)\s+du\s+"
+    r"(?:(?:bitte|mal|doch)\s+)*"
+    r"(.+?)\s+(?:gehen|laufen|hin(?:gehen)?)\s*[?.!]*$")
+_PREP_RE = re.compile(r"\b(?:zu|zum|zur|nach|an|auf|bei|beim|vor)\b")
+
+_ALIASES = {
+    "buch": "book", "buche": "book", "bücher": "book", "buecher": "book",
+    "büchern": "book", "buechern": "book", "büche": "book", "bueche": "book",
+    "hütte": "house", "huette": "house", "hütten": "house", "huetten": "house",
+    "haus": "house", "hauses": "house", "häuser": "house", "haeuser": "house", "häusern": "house",
+    "windmühle": "windmill", "windmuehle": "windmill", "mühle": "windmill", "muehle": "windmill",
+    "zelt": "tent", "zelte": "tent", "zelten": "tent", "campingzelt": "tent",
+    "baum": "tree", "bäume": "tree", "baeume": "tree", "bäumen": "tree",
+    "tisch": "table", "tische": "table", "tischen": "table",
+    "apfel": "apple", "äpfel": "apple", "aepfel": "apple", "äpfeln": "apple",
+    "kuchen": "cake", "torte": "cake",
+    "pferd": "horse", "pferde": "horse", "pferden": "horse",
+    "huhn": "chicken", "hühner": "chicken", "huehner": "chicken", "hühnern": "chicken",
+    "fisch": "fish", "fische": "fish", "fischen": "fish",
+    "katze": "cat", "katzen": "cat",
+}
 
 _ART = ("dem", "der", "die", "das", "den", "einem", "einer", "einen", "ein", "eine", "beim", "am", "im", "zum", "zur")
 
@@ -61,6 +83,10 @@ def parse_command(text):
         return {"typ": "kommen"}
     if WARTE_RE.search(t):
         return {"typ": "warten", "dauer_s": parse_wait_seconds(t)}
+    # Höfliche Bitte ("Kannst du zu den Büchern gehen?") in Imperativ umschreiben.
+    mp = POLITE_GEH_RE.match(t)
+    if mp and _PREP_RE.search(mp.group(1)):
+        t = "geh " + mp.group(1).strip()
     m = GEH_RE.search(t) or GEH_SIMPLE_RE.search(t)
     if m:
         name = _clean_name(m.group(1))
@@ -77,6 +103,14 @@ def resolve_object(query, x=None, y=None, objects=None):
         return None
     src = W.OBJECTS if objects is None else objects
     tokens = [w for w in q.split() if len(w) >= 3] or [q]
+    # Deutsche Alltagsnamen auf englische Assetnamen erweitern ("Bücher" → book), ohne
+    # den Original-Token zu verlieren (deutsche Objektnamen wie "Alter Baum" bleiben gültig).
+    expanded = list(tokens)
+    for tok in tokens:
+        alias = _ALIASES.get(tok)
+        if alias and alias not in expanded:
+            expanded.append(alias)
+    tokens = expanded
     best = None
     for o in src or []:
         nm = str(o.get("name", "")).lower()

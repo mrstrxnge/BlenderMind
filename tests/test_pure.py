@@ -85,6 +85,15 @@ class KinematikTests(unittest.TestCase):
         r2 = A.apply_action(s, w, {"aktion": "zu_beobachter", "dauer_s": 2.0})
         self.assertEqual(r2["moved_m"], 0.0)                          # ohne Beobachter kein Lauf
 
+    def test_long_walk_is_not_capped_at_three_seconds(self):
+        from unittest.mock import patch
+        s = A.CharState(W.SPAWN[0], W.SPAWN[1], 0.0)
+        w = W.World()
+        with patch.object(W, "all_colliders", return_value=[]), patch.object(W, "in_bounds", return_value=True):
+            r = A.apply_action(s, w, {"aktion": "gehen", "richtung_grad": 0, "dauer_s": 12.0})
+        self.assertGreater(r["moved_m"], 10.0)   # 10 s * 1.2 m/s = 12 m, nicht 3 s / 3,6 m
+        self.assertFalse(r["collided"])
+
     def test_wait_only(self):
         r = A.apply_action(self.s, self.w, {"aktion": "warten", "dauer_s": 1.0})
         self.assertEqual(r["moved_m"], 0.0)

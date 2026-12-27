@@ -57,7 +57,7 @@ def apply_action(state, world, action):
     """Eine validierte Aktion ausführen. Rückgabe: {moved_m, collided, message}."""
     akt = action.get("aktion", "warten")
     richtung = float(action.get("richtung_grad") or 0)
-    dauer = min(3.0, max(0.25, float(action.get("dauer_s") or 1.0)))
+    dauer = min(10.0, max(0.25, float(action.get("dauer_s") or 1.0)))
 
     if akt == "gehen":
         return _walk(state, world, richtung, dauer)

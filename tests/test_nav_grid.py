@@ -76,6 +76,9 @@ class CommandTests(unittest.TestCase):
             "stop": "stop", "hör auf": "stop",
             "wo bist du?": "wo",
             "geh zum haus": "gehen_zu", "gehe zu dem baum": "gehen_zu", "lauf zur brücke": "gehen_zu",
+            "kannst du zu den büchern gehen": "gehen_zu",
+            "kannst du bitte zu den büchern gehen?": "gehen_zu",
+            "könntest du zu den books laufen": "gehen_zu",
             "wie geht es dir?": None, "schöne grüße an alle": None, "erzähl mir was": None,
         }
         for text, typ in cases.items():
@@ -86,9 +89,13 @@ class CommandTests(unittest.TestCase):
 
     def test_resolve_object(self):
         objs = [{"name": "Haus am Bach", "x": 10, "y": 5, "r": 2, "h": 3},
-                {"name": "Alter Baum", "x": 0, "y": 0, "r": 1, "h": 5}]
+                {"name": "Alter Baum", "x": 0, "y": 0, "r": 1, "h": 5},
+                {"name": "books", "x": 1, "y": -6, "r": 0.1, "h": 0.1},
+                {"name": "House1", "x": 0, "y": -6, "r": 3, "h": 3}]
         self.assertEqual(K.resolve_object("baum", 0, 0, objs)["name"], "Alter Baum")
         self.assertEqual(K.resolve_object("zum haus", 9, 5, objs)["name"], "Haus am Bach")
+        self.assertEqual(K.resolve_object("büchern", 1, -5, objs)["name"], "books")
+        self.assertEqual(K.resolve_object("hütte", 0, -5, objs)["name"], "House1")
         self.assertIsNone(K.resolve_object("rakete", 0, 0, objs))
 
 
