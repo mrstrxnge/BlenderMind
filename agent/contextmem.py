@@ -331,12 +331,12 @@ class ContextMemory:
         def ids_of(nums):
             out = []
             for n in nums if isinstance(nums, (list, tuple)) else []:
-                try:
-                    k = int(n) - 1
-                except Exception:  # noqa: BLE001
-                    continue
-                if 0 <= k < len(id_map) and id_map[k] is not None:
-                    out.append(id_map[k])
+                if type(n) is not int or not 1 <= n <= len(id_map):
+                    return []
+                key = id_map[n - 1]
+                if key is None or key in out:
+                    return []
+                out.append(key)
             return out
 
         def is_confirmed(e):
@@ -349,11 +349,16 @@ class ContextMemory:
         stale = 0
         relations = 0
 
-        for item in res.get("zusammenfassen") or []:
+        def entries(key):
+            value = res.get(key)
+            return value if isinstance(value, list) else []
+
+        for item in entries("zusammenfassen"):
             if not isinstance(item, dict):
                 continue
             txt = " ".join(str(item.get("text") or "").split())[:240]
-            src = [i for i in ids_of(item.get("aus"))
+            requested = ids_of(item.get("aus"))
+            src = [i for i in requested
                    if i in by_id and not by_id[i].get("superseded_by") and not is_confirmed(by_id[i])
                    and i not in superseded_ids]
             if len(txt) < 4 or not src:
@@ -370,7 +375,7 @@ class ContextMemory:
                 superseded_ids.add(i)
             merged += 1
 
-        for n in res.get("veraltet") or []:
+        for n in entries("veraltet"):
             for i in ids_of([n]):
                 e = by_id.get(i)
                 if e is not None and not e.get("superseded_by") and not is_confirmed(e) and i not in superseded_ids:
@@ -380,7 +385,7 @@ class ContextMemory:
                     superseded_ids.add(i)
                     stale += 1
 
-        for rel in res.get("beziehungen") or []:
+        for rel in entries("beziehungen"):
             if not isinstance(rel, dict):
                 continue
             txt = " ".join(str(rel.get("text") or "").split())[:200]
@@ -403,39 +408,93 @@ class ContextMemory:
         return {"merged": merged, "stale": stale, "relations": relations}
 
 
+class DeferredEvents:
+    """Session-only FIFO. Bound reads and rotate oversized records without extra model calls."""
+    def __init__(self):
+        import sqlite3
+        self.db = sqlite3.connect("")  # private temporary database, deleted on close
+        self.db.execute("CREATE TABLE pending (body TEXT)")
+
+    def batch(self, fresh):
+        older = self.db.execute("SELECT body FROM pending ORDER BY rowid LIMIT 32")
+        return [json.loads(row[0]) for row in older] + fresh
+
+    def finish(self, batch, accepted_ticks):
+        with self.db:
+            self.db.execute("DELETE FROM pending WHERE rowid IN "
+                            "(SELECT rowid FROM pending ORDER BY rowid LIMIT 32)")
+            self.db.executemany("INSERT INTO pending VALUES (?)",
+                                ((json.dumps(e),) for e in batch if e["tick"] not in accepted_ticks))
+
+    def close(self):
+        self.db.close()
+
+
+class HandoffText(str):
+    """Keep the exact evidence selection with the request, never on a shared client."""
+    def __new__(cls, text, ids, ticks):
+        obj = super().__new__(cls, text)
+        obj.ids = ids
+        obj.ticks = ticks
+        obj.accepted = obj
+        return obj
+
+
 def build_memory_input(mind, cm, tick, since_handoff, boredom, max_items=25, pos=None):
-    """Text für den Memory-Agent (Handoff + Konsolidierung). Rückgabe: (text, id_map)."""
-    lines = mind.format_self_lines()
-    if cm.handoff:
-        lines.append(f"Letzter Handoff (Tick {cm.handoff.get('tick')}): {cm.handoff.get('stand', '')}")
-        if cm.handoff.get("aufgaben"):
-            lines.append("Damals laufende Aufgaben: " + " · ".join(cm.handoff["aufgaben"][:3]))
-    lines.append("Erlebnisse seit dem letzten Handoff:")
-    ev = list(since_handoff or [])[-45:]
-    for t in ev:
-        s = f"- Tick {t['tick']} ({experience_label(t)}): {t['aktion']} → {t['message']}"
-        if t.get("received"):
-            s += f" | empfangen: {t['received'][:80]}"
-        if t.get("sagen"):
-            s += f" | gesagt: {t['sagen'][:80]}"
-        if t.get("merk"):
-            s += f" | gemerkt: {t['merk'][:80]}"
-        lines.append(s[:260])
-    if not ev:
-        lines.append("- (noch keine)")
-    if cm.remarkable:
-        lines.append("Unverlierbare Erinnerungen (bisher):")
-        for e in cm.remarkable[-8:]:
-            lines.append(f"- {e.get('text', '')[:160]}")
-    items = [e for e in mind.memory if not e.get("superseded_by")][-max_items:]   # nur aktive Repräsentationen
-    id_map = []
-    lines.append("Erinnerungen (nummeriert, aus dem Langzeitgedächtnis):")
-    for i, e in enumerate(items):
-        id_map.append(e.get("id"))
-        lines.append(f"{i + 1}. [{e.get('art', '?')} · Tick {e.get('tick', '?')}] {str(e.get('text', ''))[:140]}")
-    if not items:
-        lines.append("(noch keine)")
+    from .brain import HANDOFF_SLOT, HANDOFF_RESERVE, MEMORY_PROMPT
+
     pos_txt = f", Position (x={float(pos[0]):.1f}, y={float(pos[1]):.1f})" if pos else ""
-    lines.append(f"Jetzt: Tick {tick}{pos_txt}.")
-    lines.append("Schreibe jetzt den Handoff und die Konsolidierung als JSON.")
-    return "\n".join(lines), id_map
+    now = f"Jetzt: Tick {tick}{pos_txt}."
+    remaining = HANDOFF_SLOT - HANDOFF_RESERVE - 1200 - len((MEMORY_PROMPT + now).encode())
+    rows = []
+
+    def take(line, *, event=None, memory=None):
+        nonlocal remaining
+        # One logical record per line, including embedded line breaks.
+        line = " ".join(line.splitlines())
+        cost = len(line.encode()) + 1
+        if cost <= remaining:
+            rows.append((line, event, memory))
+            remaining -= cost
+            return True
+        return False
+
+    def event_line(t):
+        line = f"- Tick {t['tick']} ({experience_label(t)}): {t['aktion']} → {t['message']}"
+        for key, label in (("received", "empfangen"), ("sagen", "gesagt"), ("merk", "gemerkt")):
+            if t.get(key):
+                line += f" | {label}: {t[key]}"
+        return line
+
+    events = list(since_handoff or [])
+    if events:
+        take(event_line(events[-1]), event=events[-1]["tick"])
+    if cm.handoff:
+        take(f"Letzter Handoff (Tick {cm.handoff.get('tick')}): {cm.handoff.get('stand', '')}")
+    # Alternate older pending events and recent memories. IDs remain stable on retry.
+    items = [e for e in mind.memory if not e.get("superseded_by") and e.get("id") is not None]
+    items = items[-max_items:] if max_items > 0 else []
+    number = 1
+    for i in range(max(len(events) - 1, len(items))):
+        if i < len(events) - 1:
+            take(event_line(events[i]), event=events[i]["tick"])
+        if i < len(items):
+            e = items[i]
+            if take(f"{number}. [{e.get('art', '?')} · Tick {e.get('tick', '?')}] {e.get('text', '')}",
+                    memory=e["id"]):
+                number += 1
+    for line in mind.format_self_lines():
+        take(line)
+    if cm.handoff and cm.handoff.get("aufgaben"):
+        take("Damals laufende Aufgaben: " + " · ".join(cm.handoff["aufgaben"][:3]))
+    for e in reversed(cm.remarkable[-8:]):
+        take(f"Unverlierbare Erinnerung: {e.get('text', '')}")
+
+    def render(records):
+        return HandoffText("\n".join([r[0] for r in records] + [now]),
+                           [r[2] for r in records if r[2] is not None],
+                           {r[1] for r in records if r[1] is not None})
+
+    text = render(rows)
+    text.retry = render(rows[:(len(rows) + 1) // 2])
+    return text, text.ids

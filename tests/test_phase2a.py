@@ -182,7 +182,7 @@ class BrainDiagTests(unittest.TestCase):
         with self.assertRaises(B.BrainError) as cm:
             self.brain.memory_update("Text")
         self.assertEqual(cm.exception.diag["error_class"], "output_truncated")
-        self.assertEqual(cm.exception.diag["max_tokens"], 1800)   # 2. Versuch nutzt wie bisher 1800
+        self.assertEqual(cm.exception.diag["max_tokens"], 900)
 
 
 class ErrorAggregationTests(unittest.TestCase):

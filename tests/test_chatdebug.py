@@ -110,7 +110,7 @@ class ChatTraceTests(unittest.TestCase):
         with patch.object(client, "_post", side_effect=[response('{"a":\n"secret'), response("{}")]):
             client.memory_update("Private Erinnerung")
         attempts = chatreport.analyze(self.root)["attempts"]
-        self.assertEqual([d["max_tokens"] for d in attempts], [1200, 1800])
+        self.assertEqual([d["max_tokens"] for d in attempts], [1200, 900])
         self.assertEqual(attempts[0]["line"], 2)
         self.assertNotIn("secret", str(attempts))
 

@@ -247,6 +247,7 @@ def main(argv):
         live_log.write(json.dumps(d, ensure_ascii=False) + "\n")
         live_log.flush()
 
+    deferred = None
     trace = CD.Trace(run_dir, args.model_label)
     active_request = None
     active_message = None
@@ -319,7 +320,6 @@ def main(argv):
         inflight = False
         refl_inflight = False
         mem_inflight = False
-        mem_pending_ids = []
         handoff_count = 0
         since_handoff = []
         last_tick_start = -1e18
@@ -843,8 +843,11 @@ def main(argv):
                 if not args.background and len(since_handoff) >= max(1, args.handoff_every) and not mem_inflight:
                     mem_inflight = True
                     handoff_count = len(since_handoff)
-                    mem_text, mem_pending_ids = CM.build_memory_input(
-                        mind, cm, tick, since_handoff, boredom, pos=(state.x, state.y))
+                    if deferred is None:
+                        deferred = CM.DeferredEvents()
+                    batch = deferred.batch(since_handoff)
+                    mem_text, _ = CM.build_memory_input(
+                        mind, cm, tick, batch, boredom, pos=(state.x, state.y))
                     scheduler.submit(15, _memory_worker, trace.bind(brain, tick, "handoff"), mem_text, mem_q)
                 if tick % CM.CONSOLIDATE_TICKS == 0:
                     try:
@@ -894,16 +897,16 @@ def main(argv):
                          "finish_reason": _hd.get("finish_reason")})
                     cm.fallback_handoff(since_handoff[:handoff_count], tick, (state.x, state.y))
                     del since_handoff[:handoff_count]
-                    mem_pending_ids = []
+                    deferred.finish(batch, set())
                 else:
                     hres = mitem.get("result") or {}
                     mind.set_runtime_context(model=mitem.get("model") or trace.model)
                     cm.add_handoff(hres, tick)
-                    applied = cm.apply_llm_consolidation(hres, tick, mem_pending_ids)
+                    applied = cm.apply_llm_consolidation(hres, tick, mem_text.accepted.ids)
                     mind.set_runtime_context(model=trace.model)
                     cstats = cm.consolidate(tick)
                     del since_handoff[:handoff_count]
-                    mem_pending_ids = []
+                    deferred.finish(batch, mem_text.accepted.ticks)
                     evt({"evt": "handoff", "tick": tick, "consolidate": cstats, "llm": applied})
             except queue.Empty:
                 pass
@@ -1163,15 +1166,17 @@ def main(argv):
         scheduler.close()
         scheduler = None
         # --- Abschluss (stop): erst Handoff, dann Reflexion — seriell (GPU: parallel wäre langsamer) ---
+        if deferred is not None:
+            since_handoff = deferred.batch(since_handoff)
         if not args.background and len(since_handoff) > 0:
             cm.fallback_handoff(since_handoff, tick, (state.x, state.y))   # Not-Handoff schreiben, gleich ggf. überschreiben
             try:
-                mt, id_map = CM.build_memory_input(mind, cm, tick, since_handoff, boredom, pos=(state.x, state.y))
+                mt, _ = CM.build_memory_input(mind, cm, tick, since_handoff, boredom, pos=(state.x, state.y))
                 final_client = trace.bind(brain, tick, "handoff", final=True)
                 hres = final_client.memory_update(mt)
                 mind.set_runtime_context(model=final_client.response_model or trace.model)
                 cm.add_handoff(hres, tick)
-                applied = cm.apply_llm_consolidation(hres, tick, id_map)
+                applied = cm.apply_llm_consolidation(hres, tick, mt.accepted.ids)
                 cstats = cm.consolidate(tick)
                 evt({"evt": "handoff", "tick": tick, "final": True, "consolidate": cstats, "llm": applied})
             except Exception as e:  # noqa: BLE001
@@ -1223,7 +1228,7 @@ def main(argv):
             pass
         return 1
     finally:
-        for _fh in (loop_log, gate_log, audit_log, policy_log):
+        for _fh in (deferred, loop_log, gate_log, audit_log, policy_log):
             try:
                 if _fh:
                     _fh.close()
