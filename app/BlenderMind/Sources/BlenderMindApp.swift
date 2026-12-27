@@ -8,10 +8,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if ProcessInfo.processInfo.environment["BM_NO_FOREGROUND"] != "1" {
             NSApp.activate(ignoringOtherApps: true)
         }
+        if Engine.shared.nativeMode { return }
         // Das Wesen lebt ab dem Start: automatisch starten (Fortsetzung aus mind/).
         // Ohne BM_SKIP_MENU öffnet sich zuerst das Karten-Startmenü; Start erst nach Kartenwahl.
         if ProcessInfo.processInfo.environment["BM_NO_AUTOSTART"] != "1" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                guard !Engine.shared.nativeMode else { return }
                 if ProcessInfo.processInfo.environment["BM_SKIP_MENU"] == "1" {
                     Engine.shared.start()
                 } else {

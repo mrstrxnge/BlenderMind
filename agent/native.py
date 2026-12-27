@@ -1,0 +1,191 @@
+"""Run with Blender --factory-startup -Y -P agent/native.py -- --help."""
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+from uuid import uuid4
+from urllib.parse import urlsplit
+
+import bpy
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from agent import native_map as maps
+from agent.native_link import atomic, read
+
+
+def options(argv):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--map", required=True, type=Path)
+    parser.add_argument("--root", required=True, type=Path)
+    parser.add_argument("--model-label", default="unknown")
+    parser.add_argument("--test-ticks", type=int, default=0)
+    parser.add_argument("--no-resident-tools", action="store_true")
+    group = parser.add_mutually_exclusive_group(required=True)
+    group.add_argument("--server")
+    group.add_argument("--fake-brain", type=Path)
+    args = parser.parse_args(argv)
+    if args.server:
+        url = urlsplit(args.server)
+        if (url.scheme != 'http' or url.hostname != '127.0.0.1' or not url.port
+                or url.username or url.password or url.path or url.query or url.fragment):
+            parser.error("Use http://127.0.0.1:PORT")
+    if args.test_ticks < 0 or (bpy.app.background and not args.test_ticks):
+        parser.error("Background tests require a positive --test-ticks")
+    if args.fake_brain and not args.test_ticks:
+        parser.error("Synthetic input requires --test-ticks")
+    args.map = args.map.resolve(strict=True)
+    args.root = args.root.resolve()
+    return args
+
+
+class Session:
+    """One process lock and private storage per native source and profile root."""
+    def __init__(self, args):
+        self.args = args
+        key = hashlib.sha256(os.fsencode(args.map)).hexdigest()
+        self.home = args.root / ('test' if args.test_ticks else 'maps') / key
+        self.home.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.lock = (self.home / 'session.lock').open('a')
+        fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.mind = self.home / 'mind'
+        self.mind.mkdir(exist_ok=True, mode=0o700)
+        self.scene = maps.load(args.map)
+        self.worker = None
+        self.run = None
+        self.status = {}
+        self.revision = None
+        self.times = {}
+
+    def start(self):
+        if self.worker is not None and self.worker.poll() is None:
+            raise RuntimeError("Live is still running")
+        start = time.monotonic()
+        revision = uuid4().hex
+        city = maps.project(self.scene, revision)
+        pose = city["spawn"]
+        saved = read(self.mind / "world.json")
+        if saved:
+            pose = [saved[k] for k in ("x","y","yaw")]
+        if not maps.valid_pose(city, pose):
+            raise ValueError("Standort blockiert oder kein Boden. Karte korrigieren.")
+        self.city, self.revision = city, revision
+        self.status = dict(zip(("x","y","yaw"),pose))
+        self.run = self.home / revision
+        self.run.mkdir(mode=0o700)
+        self.times = {"projection_ms": round((time.monotonic()-start)*1000, 2)}
+        atomic(self.run / "city.json", city)
+        args = self.args
+        cmd = [sys.executable, "-I", "-B", str(ROOT/"agent/live.py"),
+               "--native-revision", revision, "--native-parent", str(os.getpid()),
+               "--run-dir", str(self.run), "--mind-dir", str(self.mind),
+               "--test-ticks", str(args.test_ticks), "--model-label", args.model_label]
+        if args.fake_brain:
+            cmd.extend(["--fake-brain", str(args.fake_brain.resolve())])
+        else:
+            cmd.extend(["--server", args.server])
+        if args.no_resident_tools:
+            cmd.append("--no-resident-tools")
+        env = dict(os.environ, BM_WORLD_DIR=str(self.run), NO_PROXY="127.0.0.1", no_proxy="127.0.0.1")
+        with (self.run / "worker.log").open("xb") as log:
+            self.worker = subprocess.Popen(cmd, cwd=self.run, stdout=log, stderr=log,
+                                           env=env, pass_fds=(self.lock.fileno(),))
+        print("NATIVE_RUN", self.run, flush=True)
+
+    def command(self, text):
+        if text not in ("stop","edit","pause","resume"):
+            raise ValueError(text)
+        tmp = self.run / 'control.tmp'
+        tmp.write_text(text, encoding='utf8')
+        os.replace(tmp, self.run / "CONTROL")
+
+    def chat(self, text):
+        if text.strip():
+            with (self.mind/"chat_in.jsonl").open("a", encoding="utf8") as fh:
+                fh.write(json.dumps(dict(text=text.strip()[:2000]))+"\n")
+
+    def ready(self, request):
+        hits = [] if self.args.no_resident_tools else maps.sight(
+            self.scene, request["pose"], self.city["ground_z"])
+        atomic(self.run / "ready.json", dict(request=request, hits=hits))
+
+    def poll(self, render):
+        if self.worker is None:
+            return None
+        data = read(self.run / "live.json")
+        if data.get("revision") == self.revision:
+            self.status = data
+        code = self.worker.poll()
+        if code is not None:
+            return code
+        request = read(self.run / "request.json")
+        if request and request != read(self.run / "ready.json").get("request"):
+            if request.get("revision") != self.revision or not maps.valid_pose(self.city, request["pose"]):
+                raise ValueError("Invalid POV request")
+            start = time.monotonic()
+            self.request = request
+            if render(self, request["pose"], self.run / "pov.png") is False:
+                return None
+            self.times["last_pov_ms"] = round((time.monotonic() - start)*1000, 2)
+            self.ready(request)
+        return None
+
+
+def background_frame(session, pose, path):
+    """Only used by background smoke tests. Restore every setting touched."""
+    from math import radians
+    scene = session.scene
+    r = scene.render
+    data = bpy.data.cameras.new("Temporary test eye")
+    eye = bpy.data.objects.new("Temporary test eye", data)
+    scene.collection.objects.link(eye)
+    x,y,yaw = pose
+    eye.location = (x,y,session.city["ground_z"]+1.6)
+    eye.rotation_euler = (radians(82),0,-radians(yaw))
+    data.angle = radians(100)
+    settings = [(scene,'camera',eye), (r,'resolution_x',448), (r,'resolution_y',336),
+                (r,'resolution_percentage',100), (r,'use_compositing',False), (r,'use_sequencer',False),
+                (r,'use_border',False), (r,'use_multiview',False),
+                (r.image_settings,'file_format','PNG'), (r,'filepath',str(path))]
+    if scene.render.engine.startswith("BLENDER_EEVEE") and hasattr(scene, "eevee"):
+        settings.append((scene.eevee,'taa_render_samples',1))
+    previous = []
+    try:
+        for owner,key,value in settings:
+            previous.append((owner,key,getattr(owner,key)))
+            setattr(owner,key,value)
+        if 'FINISHED' not in bpy.ops.render.render(write_still=True):
+            raise RuntimeError("POV cancelled")
+    finally:
+        for owner,key,value in reversed(previous):
+            setattr(owner,key,value)
+        bpy.data.objects.remove(eye, do_unlink=True)
+        bpy.data.cameras.remove(data)
+
+
+def main(argv):
+    args = options(argv)
+    session = Session(args)
+    if not bpy.app.background:
+        from agent import native_view
+        native_view.install(session)
+        return
+    session.start()
+    try:
+        while (code := session.poll(background_frame)) is None:
+            time.sleep(.02)
+        if code:
+            raise RuntimeError(f"Live failed ({code}), see worker.log")
+        print("NATIVE_OK", session.times)
+    finally:
+        if session.worker.poll() is None:
+            session.command("stop")
+
+
+if __name__ == "__main__":
+    main(sys.argv[sys.argv.index("--")+1:])

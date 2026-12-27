@@ -68,6 +68,8 @@ def parse_args(argv):
     p.add_argument("--policy", default=None, help="Cognitive-Policy JSON (Phase 1: nur Telemetrie-Schalter wirksam)")
     p.add_argument("--preset", default=None, choices=["baseline", "dedupe", "homeostasis", "active"],
                    help="Policy-Preset (Standard: baseline)")
+    p.add_argument("--native-revision")
+    p.add_argument("--native-parent", type=int)
     return p.parse_args(argv)
 
 
@@ -227,6 +229,10 @@ def _hint(act_hist, pos_hist, last_collided, boredom, last_msg=""):
 def main(argv):
     args = parse_args(argv)
     run_dir = os.path.abspath(args.run_dir or os.path.join(ROOT, "runs", time.strftime("%Y%m%d-%H%M%S") + "-leben"))
+    native = None
+    if args.native_revision:
+        from agent.native_link import Link
+        native = Link(run_dir, W.CITY, args.native_revision, args.native_parent)
     logger = L.EpisodeLogger(run_dir)
     policy = POL.load_policy(path=args.policy, preset=args.preset)
     try:
@@ -270,7 +276,7 @@ def main(argv):
         else:
             tick = 0
         boredom = float(mind.boredom)
-        if not args.background:
+        if not args.background and not native:
             S.ensure_observer()
         obs = None
         obs_read_at = -1e9
@@ -355,7 +361,11 @@ def main(argv):
             tick = saved["last_tick"]
             state.x, state.y, state.yaw = saved["pose"]
             needs = P.Needs(saved["last_needs"])
-        pack = os.path.realpath(W._WORLD_DIR)
+        if native:
+            from agent.native_map import valid_pose
+            if not valid_pose(W.CITY, (state.x, state.y, state.yaw)):
+                raise ValueError("Native pose obstructed")
+        pack = os.path.realpath(mind.dir if native else W._WORLD_DIR)
         trail = None if args.no_resident_tools else paths.Trail(engine.call("load_paths", pack=pack))
         notes_enabled = not (args.no_resident_tools or args.fake_brain or args.background)
         history = engine.call("note_history", pack=pack) if notes_enabled else []
@@ -402,12 +412,17 @@ def main(argv):
             })
             mind.world = {"tick": tick, "boredom": boredom}
 
+        native_thought = native_speech = ""
         def write_live(now):
             dx, dy, dyaw = playback.visual_pose(now)
             write_atomic(live_path, {
                 "tick": tick, "x": round(dx, 3), "y": round(dy, 3), "yaw": round(dyaw, 1),
                 "boredom": boredom, "aktion": current_action,
                 "aktion_bis": round(playback.end_t, 2) if playback.busy else 0,
+                **({"revision": native.revision, "needs": needs.to_dict(), "thought": native_thought,
+                    "speech": native_speech,
+                    "dialogue": [[m.get("von",""), m.get("text","")[:120]] for m in mind.chat[-2:]]}
+                   if native else {}),
                 "mind": summary, "scores": last_scores,
                 "body": playback.body(now, needs.v["muedigkeit"], summary["arousal"]),
                 "pause": paused, "ts": round(now, 2),
@@ -532,7 +547,10 @@ def main(argv):
                 last_needs_t = now
 
             # --- Steuerung ---
-            cmd = read_control(control_path)
+            cmd = native.command() if native else read_control(control_path)
+            if native and cmd == "edit":
+                pending_stop = True
+                stale_decision = True
             if cmd == "pause" and not paused:
                 paused = True
                 pause_started = now
@@ -564,7 +582,7 @@ def main(argv):
                 obs = read_observer(run_dir)
 
             # --- Chat-Eingang: Kommandos (Parser) → Aufgabe, Rest → freier Chat (LLM) ---
-            new_msgs = [] if paused else mind.read_chat_in()
+            new_msgs = [] if paused or (native and pending_stop) else mind.read_chat_in()
             if new_msgs:
                 # A follow-up waits its turn. An unrelated action can still be interrupted.
                 if inflight and active_message is None:
@@ -659,8 +677,9 @@ def main(argv):
                     else:
                         action = AU.action(goal[:2] if goal else None)
 
-                tick += 1
-                ticks_run += 1
+                if not native:
+                    tick += 1
+                    ticks_run += 1
                 akt = action["aktion"]
                 plan_queue.extend(action.get("plan") or [])
 
@@ -677,7 +696,24 @@ def main(argv):
                         warnings.append("Identischen blockierten Planschritt übersprungen")
                 if trail:
                     trail.begin(playback)
-                active_from, active_until = now, playback.end_t
+                if native:
+                    current_action = akt
+                    if playback.active:
+                        completed = native.animate(playback, write_live, save_world_now)
+                        # animate shifts playback by the time paused. Charge only active time.
+                        last_needs_t += max(0., playback.t0 - now)
+                        now = time.time()
+                        if not completed:
+                            active_from, active_until = playback.t0, playback.end_t
+                            last_akt = akt
+                            pending_stop = cancelled = True
+                            continue
+                    native_thought, native_speech = action["denken"], action["sagen"]
+                    # A native pause/abort must not checkpoint an uncommitted tick.
+                    tick += 1
+                    ticks_run += 1
+                active_from = playback.t0 if native and playback.active else now
+                active_until = playback.end_t
                 if akt == "warten":
                     active_until = now + action["dauer_s"]
                     if item.get("source") == "kommando" and task and task["typ"] == "warten":
@@ -1020,15 +1056,19 @@ def main(argv):
                                 continue
                             server_dead_logged = False
                         tick_no = tick + 1
-                        S.setup_world_objects(state, world)
-                        if obs:
-                            S.set_observer(obs["x"], obs["y"], obs["yaw"])
-                        else:
-                            S.set_observer(None)
-                        S.use_char_camera()
                         frame = logger.frame_path(tick_no)
                         t0 = time.time()
-                        O.render_pov(frame)
+                        if native:
+                            if not native.frame(state, frame):
+                                continue
+                        else:
+                            S.setup_world_objects(state, world)
+                            if obs:
+                                S.set_observer(obs["x"], obs["y"], obs["yaw"])
+                            else:
+                                S.set_observer(None)
+                            S.use_char_camera()
+                            O.render_pov(frame)
                         render_ms_last = (time.time() - t0) * 1000.0
                         logger.copy_current(frame)
                         kw = mind.keywords(" ".join(gate.pending[:1])) if gate.pending else []
@@ -1112,7 +1152,10 @@ def main(argv):
                                             channel_chars={k: sum(map(len, v)) for k,v in active_channels.items()})
                         if not args.no_resident_tools and not args.fake_brain:
                             current_pose = [state.x, state.y, state.yaw]
-                            visible, _ = eyes.scan(current_pose, {}) if W.OBJECTS_READY else ({}, [])
+                            if native:
+                                visible = native.visible
+                            else:
+                                visible, _ = eyes.scan(current_pose, {}) if W.OBJECTS_READY else ({}, [])
                             client.resident_tools = RT.Snapshot.capture(
                                 state, needs, mind.memory, trail=trail, seen=visible, notebook=notebook,
                                 world=W.NAME, tick=tick_no, history=history, archive_full=archive_full)
@@ -1182,7 +1225,8 @@ def main(argv):
         # --- Abschluss (stop): erst Handoff, dann Reflexion — seriell (GPU: parallel wäre langsamer) ---
         if deferred is not None:
             since_handoff = deferred.batch(since_handoff)
-        if not args.background and len(since_handoff) > 0:
+        editing = native and native.command() == "edit"
+        if not editing and not args.background and len(since_handoff) > 0:
             cm.fallback_handoff(since_handoff, tick, (state.x, state.y))   # Not-Handoff schreiben, gleich ggf. überschreiben
             try:
                 mt, _ = CM.build_memory_input(mind, cm, tick, since_handoff, boredom, pos=(state.x, state.y))
@@ -1195,7 +1239,7 @@ def main(argv):
                 evt({"evt": "handoff", "tick": tick, "final": True, "consolidate": cstats, "llm": applied})
             except Exception as e:  # noqa: BLE001
                 evt({"evt": "handoff_fehler", "error": f"{type(e).__name__}: {e}"[:200]})
-        if not args.background and len(recent_ticks) > 0:
+        if not editing and not args.background and len(recent_ticks) > 0:
             try:
                 final_client = trace.bind(brain, tick, "reflection", final=True)
                 res_ref = final_client.reflect(build_reflection_input(mind, tick, boredom, recent_ticks))

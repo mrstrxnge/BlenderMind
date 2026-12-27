@@ -83,6 +83,26 @@ struct ContentView: View {
     }
 
     var body: some View {
+        if engine.nativeMode {
+            VStack(alignment: .leading, spacing: 22) {
+                Text("BlenderMind   /   Native").font(.largeTitle.bold())
+                Text("Vorschau · Eine Szene für Spiel und Bau · Eigenes Profil je Karte")
+                Picker("Modell", selection: $engine.modelId) {
+                    ForEach(engine.models) { model in Text(model.label).tag(model.id) }
+                }.disabled(engine.running)
+                Button("Native .blend öffnen …") { engine.chooseNative() }
+                    .buttonStyle(.borderedProminent).disabled(engine.running || engine.models.isEmpty)
+                Text(engine.status)
+                Text("Enter  Chat     Leertaste  Pause     B  Baumodus     WASD + Maus  Beobachten")
+                Text("Vor dem Beenden die gewünschte Version im Baumodus sichern und Blender schließen.")
+                    .foregroundStyle(.secondary)
+            }.padding(40)
+        } else {
+            legacy
+        }
+    }
+
+    private var legacy: some View {
         HStack(spacing: 0) {
             rail
             VStack(spacing: 0) {
@@ -226,6 +246,8 @@ struct ContentView: View {
                         }
                     }.padding(1)
                 }
+                Button("Native .blend · Vorschau") { engine.enterNative() }
+                    .disabled(engine.running)
                 Button("Kartenordner öffnen") {
                     let dir = engine.supportDir.appendingPathComponent("maps")
                     try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

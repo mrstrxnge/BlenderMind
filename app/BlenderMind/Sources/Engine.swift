@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import AppKit
 import Combine
 import Foundation
@@ -76,6 +77,7 @@ private struct WorldFile: Codable {
 final class Engine: ObservableObject {
     static let shared = Engine()
 
+    @Published private(set) var nativeMode = CommandLine.arguments.contains("--native")
     @Published var running = false
     @Published var paused = false
     @Published var status = "Bereit."
@@ -157,6 +159,7 @@ final class Engine: ObservableObject {
 
     init() {
         loadConfig()
+        if nativeMode { return }
         rebuildStaleMaps()
         loadMaps()
         loadActiveMap()
@@ -515,8 +518,76 @@ final class Engine: ObservableObject {
 
     // MARK: - Start / Stopp
 
+    // Opt-in launcher. No legacy world, profile, timers, PID registry or converter.
+    func enterNative() {
+        guard !running, !reloadingMap else { return }
+        mapWatchTimer?.invalidate()
+        game.exitLookMode()
+        nativeMode = true
+    }
+
+    func chooseNative() {
+        guard nativeMode, !running, let model = models.first(where: { $0.id == modelId }) else { return }
+        let panel = NSOpenPanel()
+        guard let blendType = UTType(filenameExtension: "blend") else { return }
+        panel.allowedContentTypes = [blendType]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.message = "Vertrauenswürdige .blend wählen. Separates Profil je Dateipfad."
+        guard panel.runModal() == .OK, let source = panel.url, !running else { return }
+        let root = supportDir.appendingPathComponent("native-v1", isDirectory: true)
+        let dir = root.appendingPathComponent("launch-" + UUID().uuidString, isDirectory: true)
+        do {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true,
+                                   attributes: [.posixPermissions: 0o700])
+        } catch { status = error.localizedDescription; return }
+        shuttingDown = false
+        let port = freePort()
+        startServer(model: model, port: port, dir: dir) { [weak self] ready in
+            guard let self else { return }
+            guard ready else {
+                self.closeNative("Server nicht verfügbar.")
+                return
+            }
+            let child = Process()
+            child.executableURL = self.blenderURL()
+            child.arguments = ["--factory-startup", "-Y", "--python-exit-code", "1",
+                               "-P", self.resourceURL("agent/native.py").path, "--",
+                               "--map", source.path, "--root", root.path,
+                               "--model-label", model.id, "--server", "http://127.0.0.1:\(port)"]
+            var env = ProcessInfo.processInfo.environment
+            env["BLENDER_USER_RESOURCES"] = dir.appendingPathComponent("blender").path
+            child.environment = env
+            let output = dir.appendingPathComponent("native.log")
+            self.fm.createFile(atPath: output.path, contents: nil)
+            let log = try? FileHandle(forWritingTo: output)
+            child.standardOutput = log
+            child.standardError = log
+            child.terminationHandler = { [weak self] proc in
+                DispatchQueue.main.async {
+                    guard let self, self.blender === proc else { return }
+                    self.blender = nil
+                    self.closeNative(proc.terminationStatus == 0 ? "Blender beendet." : "Startfehler: " + output.path)
+                }
+            }
+            do {
+                try child.run()
+                self.blender = child
+                self.status = "Blender geöffnet · B zum Bauen · zum Wechseln Blender schließen"
+            } catch { self.closeNative(error.localizedDescription) }
+        }
+    }
+
+    private func closeNative(_ message: String) {
+        shuttingDown = true
+        terminateSync(server)
+        server = nil
+        running = false
+        status = message
+    }
+
     func start() {
-        guard !running else { return }
+        guard !running, !nativeMode else { return }
         guard let model = models.first(where: { $0.id == modelId }) else {
             status = "Kein Modell gefunden. Modelldateien in Resources/models/ fehlen."
             return
@@ -588,14 +659,21 @@ final class Engine: ObservableObject {
         server = p
         running = true
         status = "Modell lädt …"
-        startTimers()
-        writePids()
+        if !nativeMode {
+            startTimers()
+            writePids()
+        }
         waitForServer(process: p, port: port, attempts: 240, done: done)
     }
 
     /// Server-Watchdog: unerwarteter Abgang → gleicher Port, bis 3× in Folge.
     private func serverExited(_ proc: Process) {
         guard server === proc, running, !shuttingDown, !switchingModel else { return }
+        if nativeMode {
+            status = "Modell-Server beendet. Blender bleibt zum Sichern geöffnet."
+            if blender == nil { closeNative("Modell-Server konnte nicht starten.") }
+            return
+        }
         if serverRestarts < 3, let model = models.first(where: { $0.id == modelId }), let dir = runDir {
             serverRestarts += 1
             status = "Modell-Server abgestürzt — Neustart \(serverRestarts)/3 …"
@@ -710,6 +788,10 @@ final class Engine: ObservableObject {
 
     func stop() {
         guard running else { return }
+        if nativeMode {
+            closeNative("Modell beendet.")
+            return
+        }
         expectedBlenderRestart = false
         shuttingDown = true
         writeControl("stop")
