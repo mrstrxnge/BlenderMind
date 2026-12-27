@@ -6,6 +6,7 @@ import time
 
 from . import memorypolicy as MP
 from . import provenance as PV
+from . import similarity as SIM
 
 SEED_SAAT = ["neugierig", "vorsichtig", "gesellig"]
 SEED_SELBSTBILD = "Ich bin ein neugieriger kleiner Bewohner, der gern neue Ecken erkundet."
@@ -448,23 +449,57 @@ class MindStore:
         return mem[-n:] if n else []
 
     def memory_entries(self, kw=None, k=2):
-        """Wie retrieve(): Einträge (nicht formatierte Zeilen) für Kontext & Audit."""
+        """Wie retrieve(): Einträge (nicht formatierte Zeilen) für Kontext & Audit.
+
+        Die Auswahl enthält keine nahen Textduplikate (gleiche Aussage mit anderer Zahl/Formulierung);
+        das reduziert das Memory-Memory-Rauschen im Kontext, ohne Einträge zu löschen."""
         # nur aktive Repräsentationen (superseded Quellen bleiben im Archiv/Bestand, aber nicht im Kontext)
         mem = [m for m in self.memory if m.get("art") != "gespraech" and not m.get("superseded_by")]
-        recent = mem[-3:]
-        older = mem[:-3]
-        relevant = []
-        if kw and k > 0 and older:
+        selected, selected_texts, selected_ids = [], [], set()
+
+        def take(m):
+            text = str(m.get("text", ""))
+            # exact and near duplicates (similarity thresholds like ContextAudit)
+            for old in selected_texts:
+                if (" ".join(text.lower().split()) == " ".join(old.lower().split())):
+                    return False
+                rep = SIM.compare_prepared(SIM.Claim(text), SIM.Claim(old), jaccard_min=0.65,
+                                           trigram_min=0.8, similar_min_jaccard=0.5, similar_only=True)
+                if rep is not None:
+                    return False
+            selected.append(m)
+            selected_texts.append(text)
+            selected_ids.add(id(m))
+            return True
+
+        # jüngste 3 eindeutige (maximal die letzten 12 Kandidaten prüfen, begrenzte Arbeit)
+        recent_count = 0
+        for m in reversed(mem[-12:]):
+            if recent_count >= 3:
+                break
+            if take(m):
+                recent_count += 1
+        if kw and k > 0:
             wanted = set(kw)
+            older = mem[:-3]
             scored = []
             for idx, m in enumerate(older):
+                if id(m) in selected_ids:
+                    continue
                 toks = set(keywords(m.get("text", "")))
                 score = len(toks & wanted)
                 if score > 0:
                     scored.append((-score, -idx, m))   # höhere Überlappung, bei Gleichstand neuer zuerst
             scored.sort(key=lambda t: (t[0], t[1]))
-            relevant = [m for _, _, m in scored[:k]]
-        return relevant + list(recent)
+            added = 0
+            for _, _, m in scored:
+                if added >= k:
+                    break
+                if take(m):
+                    added += 1
+        order = {id(m): i for i, m in enumerate(mem)}
+        selected.sort(key=lambda m: order.get(id(m), 0))
+        return selected
 
     def retrieve(self, kw=None, k=2):
         """Letzte 3 Gedächtnis-Einträge + bis zu k ältere mit Stichwort-Treffer (chronologisch)."""

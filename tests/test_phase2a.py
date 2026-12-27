@@ -95,7 +95,7 @@ class BrainDiagTests(unittest.TestCase):
         d = dec["llm_diag"]
         self.assertIsNone(d["error_class"])
         self.assertEqual(d["finish_reason"], "stop")
-        self.assertEqual(d["max_tokens"], 1000)
+        self.assertEqual(d["max_tokens"], 1400)
         self.assertEqual(d["prompt_tokens"], 2600)
         self.assertEqual(d["completion_tokens"], 321)
         self.assertEqual(d["attempt"], 1)
@@ -114,7 +114,7 @@ class BrainDiagTests(unittest.TestCase):
         self.assertEqual(len(FakeHandler.requests), 2)
         p2 = FakeHandler.requests[1]
         self.assertIn("NUR mit gültigem JSON", p2["messages"][1]["content"][0]["text"])
-        self.assertEqual(p2["max_tokens"], 1000)   # kein Truncation-Befund → Budget unverändert
+        self.assertEqual(p2["max_tokens"], 1400)   # kein Truncation-Befund → Budget unverändert
 
     def test_output_truncated_retry_gets_more_budget_then_raises(self):
         FakeHandler.script = [(200, _resp('{"denken": "Ich bin', finish_reason="length",
@@ -131,7 +131,32 @@ class BrainDiagTests(unittest.TestCase):
         self.assertEqual(d["content_head"], '{"denken": "Ich bin')
         self.assertEqual(len(FakeHandler.requests), 2)
         self.assertEqual(FakeHandler.requests[1]["max_tokens"], 1600)
+        self.assertIn("kürzer", FakeHandler.requests[1]["messages"][1]["content"][0]["text"].lower())
         self.assertIn("output_truncated", str(cm.exception))
+
+    def test_chat_turn_grounds_speaker_roles(self):
+        good = json.dumps({"denken": "ok", "sagen": "Hallo.", "aktion": "warten", "richtung_grad": 0,
+                           "dauer_s": 1.0, "motiv": "", "plan": [], "notiz": "", "merk": ""})
+        FakeHandler.script = [(200, _resp(good))]
+        self.brain.chat_turn = True
+        self.brain.decide(self.png, "Wahrgenommene Worte: „Ich bin Lukas.“")
+        sysmsg = FakeHandler.requests[0]["messages"][0]["content"]
+        self.assertIn("anderen Person", sysmsg)
+        self.assertIn("nicht deine eigenen", sysmsg)
+
+    def test_memory_update_respects_slot_and_shrinks_on_truncation(self):
+        ok = json.dumps({"stand": "ok"})
+        FakeHandler.script = [
+            (200, _resp('{"stand":"x', finish_reason="length",
+                        usage={"prompt_tokens": 3200, "completion_tokens": 896, "total_tokens": 4096})),
+            (200, _resp(ok, usage={"prompt_tokens": 3200, "completion_tokens": 10, "total_tokens": 3210})),
+        ]
+        out = self.brain.memory_update("Text")
+        self.assertEqual(out["stand"], "ok")
+        second = FakeHandler.requests[1]
+        self.assertLessEqual(second["max_tokens"], 4096 - 3200 - 64)
+        self.assertGreaterEqual(second["max_tokens"], 256)
+        self.assertIn("knapp", second["messages"][1]["content"].lower())
 
     def test_invalid_json_both_attempts(self):
         FakeHandler.script = [(200, _resp('{"denken": "ab')), (200, _resp('{"denken": "ab'))]

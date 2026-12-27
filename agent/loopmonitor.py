@@ -13,6 +13,7 @@ Unterscheidet:
 Lilys Offenheit bleibt unangetastet: es gibt keine Wortverbote, keine Blacklists, keine Eingriffe.
 """
 from . import similarity as SIM
+import re
 
 LOOP_TYPES = ("opening_loop", "echo_loop", "theme_fixation")
 OTHER_TYPES = ("theme_focus", "legit_repeat", "normal")
@@ -27,6 +28,17 @@ def _cfg_sim(policy):
         "echo_window": int(s.get("echo_window", 3)),
         "theme_window": int(s.get("theme_window", 5)), "theme_min": int(s.get("theme_min_count", 3)),
     }
+
+
+def _sentence_folds(text):
+    """Substantielle Sätze (≥5 Content-Tokens) normalisiert für Cross-Stream-Echo."""
+    out = []
+    for part in re.split(r"[.!?;]+", str(text or "")):
+        if len(SIM.content_tokens(part)) >= 5:
+            folded = SIM.fold(part)
+            if folded:
+                out.append(folded)
+    return out
 
 
 class LoopMonitor:
@@ -88,14 +100,32 @@ class LoopMonitor:
             return []
         cfg = self.cfg
         prior = self._stream_answers(stream)
-        window = prior[-max(1, cfg["echo_window"]):]
 
-        # --- Echo: Ähnlichkeit zu früheren Antworten desselben Streams
+        # --- Echo-Kandidaten: Chat bleibt unter sich (Anlass-Paare); Selbstaussagen und freie
+        # Rede vergleichen zusätzlich mit den letzten Antworten der anderen Streams, damit ein
+        # Satz, der aus dem Chat in die freie Rede wandert, nicht unsichtbar bleibt.
+        if stream == "chat":
+            candidates = prior[-max(1, cfg["echo_window"]):]
+        else:
+            candidates = []
+            for sname in sorted({a["stream"] for a in self.answers}):
+                same = self._stream_answers(sname)
+                candidates.extend(same[-max(1, cfg["echo_window"]):])
+
+        # --- Echo: Ähnlichkeit zu früheren Antworten (plus wiederholter vollständiger Satz)
         best = {"jaccard": 0.0, "trigram": 0.0, "echo": False}
-        for a in window:
+        for a in candidates:
             s = SIM.echo_similarity(text, a["text"], jaccard_min=cfg["echo_j"], trigram_min=cfg["echo_t"])
             if (s["echo"], s["jaccard"] + s["trigram"]) > (best["echo"], best["jaccard"] + best["trigram"]):
                 best = s
+        sentence_echo = False
+        cur_sentences = _sentence_folds(text)
+        if cur_sentences:
+            for a in candidates:
+                other_folded = SIM.fold(a["text"])
+                if any(sent in other_folded for sent in cur_sentences):
+                    sentence_echo = True
+                    break
 
         # --- Anlass-Ähnlichkeit (nur Chat)
         prompt_j = None
@@ -108,7 +138,7 @@ class LoopMonitor:
 
         types = []
         # echo_loop nur bei anderem Anlass; gleicher Anlass → legit_repeat
-        if best["echo"]:
+        if best["echo"] or sentence_echo:
             if stream == "chat" and prompt_similar:
                 types.append("legit_repeat")
             else:
@@ -160,7 +190,7 @@ class LoopMonitor:
                "length": len(text), "opener": opener, "types": types, "classification": classification,
                "is_loop": classification in LOOP_TYPES,
                "scores": {"echo_jaccard": best["jaccard"], "echo_trigram": best["trigram"],
-                          "prompt_jaccard": prompt_j},
+                          "sentence_echo": sentence_echo, "prompt_jaccard": prompt_j},
                "theme_tokens": theme_tokens[:5], "has_prompt": prompt is not None}
         self.records.append(rec)
         if len(self.records) > 1000:

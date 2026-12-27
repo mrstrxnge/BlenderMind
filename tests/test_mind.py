@@ -98,6 +98,15 @@ class MindStoreTests(unittest.TestCase):
         # ohne Treffer: nur die letzten 3
         self.assertEqual(len(s.retrieve(["xyzzy"], k=2)), 3)
 
+    def test_retrieval_skips_near_duplicates(self):
+        s = self.store
+        s.add_memory("erkenntnis", "Zelt ist ein Hindernis, das ich umgehen muss.", 1, wichtig=True)
+        s.add_memory("erkenntnis", "Zelt rechts ist ein Hindernis, das ich umgehen muss.", 2, wichtig=True)
+        s.add_memory("erkenntnis", "Die Windmühle steht im Osten.", 3, wichtig=True)
+        texts = [e["text"] for e in s.memory_entries(k=0)]
+        self.assertIn("Die Windmühle steht im Osten.", texts)
+        self.assertEqual(sum("Zelt" in t for t in texts), 1)
+
     def test_merge_reflection_caps(self):
         s = self.store
         s.add_memory("erlebnis", "x" * 10, 1)

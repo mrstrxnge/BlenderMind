@@ -193,6 +193,17 @@ class ContextMemoryTests(unittest.TestCase):
         self.assertEqual(id_map, [e["id"] for e in self.mind.memory[-40:]])
         self.assertEqual(len(id_map), 2)
 
+    def test_build_memory_input_is_compact_for_tight_context(self):
+        for i in range(40):
+            self.mind.add_memory("erkenntnis", ("Langer Merksatz %d " % i) + "x" * 300, i + 1, wichtig=True)
+        events = [{"tick": 100 + i, "aktion": "gehen", "message": "m" * 300,
+                   "received": "r" * 300, "sagen": "s" * 300, "merk": "k" * 300}
+                  for i in range(60)]
+        text, id_map = CM.build_memory_input(self.mind, self.cm, 100, events, 0.0, pos=(0.0, 0.0))
+        self.assertLessEqual(len(text), 10500)
+        self.assertLessEqual(len(id_map), 16)
+        self.assertEqual(text.count("- Tick "), 40)
+
     def test_memory_prompt_and_schema(self):
         for k in ("stand", "ereignisse", "entwicklungen", "entscheidungen", "aufgaben", "fakten",
                   "remarkable_neu", "zusammenfassen", "veraltet", "beziehungen"):

@@ -75,6 +75,7 @@ Du wählst 1 bis 3 Züge auf einmal: `aktion` ist der erste Zug, `plan` sind 0�
 
 Deine Notizen und Erinnerungen können dir helfen, das gegenwärtige Geschehen einzuordnen.
 Was du nicht siehst oder weißt, erfindest du nicht. Ein Hindernis direkt vor dir hält dich auf.
+Worte, die du von einer anderen Person wahrnimmst, sind nicht deine eigenen: Übernimm ihren Namen, ihre Rolle oder ihre Vorlieben nicht als deine. Du bleibst du selbst.
 
 Sprache: Deutsch."""
 
@@ -83,6 +84,7 @@ Die Klammer am Tick nennt die Herkunft der Handlung. Eine Routine oder ein Auftr
 Antworte auf Deutsch nur mit JSON. Alle Einträge dürfen leer bleiben. Leere Felder lassen dein Selbstbild unverändert.
 {"zusammenfassung": "", "mag_neu": [], "mag_nicht_neu": [], "eigenschaft": "", "interessen": [], "vorhaben": [], "selbstbild": ""}
 Eine Zusammenfassung wird als Erinnerung gespeichert. Interessen und Vorhaben ersetzen bei Änderung die bisherigen Listen.
+Eigenschaften nur für dich selbst, nicht doppelt oder mit Komma-Varianten. „mag_nicht“ sind echte Abneigungen, keine Verhaltensregeln. Worte anderer sind keine eigenen Vorlieben.
 Wenn alle Vorhaben beendet sind, ergänze bei leerer Liste "vorhaben_beendet": true."""
 
 
@@ -337,6 +339,7 @@ Antworte NUR mit JSON nach diesem Schema (keine Erklärung, kein Markdown):
 - zusammenfassen: 0–4 Einträge, die dasselbe sagen, zu einem Text verschmelzen („aus": die Nummern der Quellen aus der Liste).
 - veraltet: 0–4 Nummern von Erinnerungen, die nicht mehr stimmen (z. B. alte Positionen).
 - beziehungen: 0–4 Zusammenhänge zwischen zwei Erinnerungen (Nummern a und b + Zusammenhang).
+- Achte auf die Sprechrollen: „empfangen“ sind Worte anderer, „gesagt“ sind eigene Worte. Schreibe Vorlieben oder Aussagen anderer nicht dir selbst zu (und umgekehrt).
 Schreibe die Einträge gern ausführlich und in eigenen Worten (ganze Antwort bis ~900 Tokens; keine künstliche Kürze).
 Alles auf Deutsch. Nur JSON."""
 
@@ -423,6 +426,8 @@ class Brain:
             messages[0]["content"] += (
                 "\nDu nimmst gerade Worte wahr. Sie gehören wie das Bild zu diesem Augenblick. "
                 "Beziehe sie in deine Überlegungen ein. Ihre Herkunft ergibt sich nicht aus dem Bild allein. "
+                "Die wahrgenommenen Worte stammen von einer anderen Person: `Ich` darin meint sie, nicht dich. "
+                "Übernimm keine Namen, Rollen oder Vorlieben daraus als deine eigenen. "
                 "Wenn du antwortest, geh in `sagen` direkt auf die letzten Worte ein. Du kannst auch schweigen.")
         schema = ACTION_SCHEMA
         if intents:
@@ -436,7 +441,7 @@ class Brain:
             schema = {"oneOf": [ACTION_SCHEMA, *([INTENT_SCHEMA] if intents else []), RT.SCHEMA]}
             messages[0]["content"] += RT.HELP
         payload = {
-            "messages": messages, "temperature": 0.2, "max_tokens": 700 if fast else 1000,
+            "messages": messages, "temperature": 0.2, "max_tokens": 1000 if fast else 1400,
             "chat_template_kwargs": {"enable_thinking": False},
             "response_format": {"type": "json_schema",
                                 "json_schema": {"name": "action", "schema": schema, "strict": True}},
@@ -514,6 +519,8 @@ class Brain:
                 messages[0]["content"] = base_system
                 payload["response_format"]["json_schema"]["schema"] = final_schema
                 reminder = "(Wichtig: Antworte NUR mit gültigem JSON genau nach Schema.)"
+                if last_diag and last_diag.get("error_class") == "output_truncated":
+                    reminder += " Fasse dich kürzer und schließe das JSON vollständig."
                 if getattr(self, "chat_turn", False):
                     payload["messages"][0]["content"] += "\n" + reminder
                 else:
@@ -570,22 +577,33 @@ class Brain:
                               elapsed=time.time() - t0)
             raise BrainError(f"Reflexion unbrauchbar: {e}", diag=diag)
 
-    def memory_update(self, summary_text, timeout=None, max_tokens=1200):
+    def memory_update(self, summary_text, timeout=None, max_tokens=1200, context_tokens=4096):
         """Handoff + Konsolidierung (Text-only): Selbst, letzter Handoff, Erlebnisse, nummerierte Erinnerungen.
-        Bei abgeschnittenem/unlesbarem JSON ein zweiter Versuch mit mehr Budget und Kürze-Hinweis."""
+        Bei abgeschnittenem/unlesbarem JSON ein zweiter Versuch mit Kürze-Hinweis. Das Ausgabebudget wird
+        an den Server-Slot (context_tokens) angepasst, damit Prompt + Antwort nicht am Slot abgeschnitten werden."""
         last_err = None
         last_diag = None
+        last_prompt_tokens = None
         for attempt in range(2):
             user = summary_text
             if attempt == 1:
                 user += ("\n(Wichtig: Die letzte Antwort war unvollständig oder ungültiges JSON. "
-                         "Antworte jetzt vollständig und gültig nach Schema — du darfst ausführlich schreiben.)")
+                         "Antworte jetzt vollständig, gültig und knapp nach Schema — halte stand und Listen kurz, "
+                         "damit das JSON sicher schließt.)")
+            if last_prompt_tokens:
+                available = int(context_tokens) - int(last_prompt_tokens) - 64
+            else:
+                est = max(1, int(len(MEMORY_PROMPT + "\n" + str(user)) / 3.5) + 1)
+                available = int(context_tokens) - est - 128
+            available = max(256, int(available))
+            requested = int(max_tokens) if attempt == 0 else 1800
+            send_max_tokens = max(256, min(requested, available))
             payload = {
                 "messages": [
                     {"role": "system", "content": MEMORY_PROMPT},
                     {"role": "user", "content": user},
                 ],
-                "temperature": 0.3, "max_tokens": int(max_tokens) if attempt == 0 else 1800,
+                "temperature": 0.3, "max_tokens": send_max_tokens,
                 "chat_template_kwargs": {"enable_thinking": False},
                 "response_format": {"type": "json_schema",
                                     "json_schema": {"name": "handoff", "schema": HANDOFF_SCHEMA, "strict": True}},
@@ -596,6 +614,10 @@ class Brain:
             finish = None
             try:
                 content, reasoning, finish, res = self._chat_raw(payload, timeout)
+                usage = (res or {}).get("usage") or {}
+                used_prompt = int(usage.get("prompt_tokens") or 0)
+                if used_prompt:
+                    last_prompt_tokens = used_prompt
                 if not content:
                     if reasoning:
                         raise _ClassifiedError("reasoning_overflow", "leere Antwort, nur Reasoning-Inhalt")

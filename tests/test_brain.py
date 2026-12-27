@@ -106,6 +106,11 @@ class SchemaTests(unittest.TestCase):
                      "gern ausführlich", "Creek Village", "gehe_nach", "Arbeite an der Aufgabe"):
             self.assertNotIn(gone, p)
 
+    def test_prompts_ground_speaker_and_profile_roles(self):
+        self.assertIn("nicht deine eigenen", B.LIFE_SYSTEM_PROMPT)
+        self.assertIn("eigene Worte", B.MEMORY_PROMPT)
+        self.assertIn("keine eigenen Vorlieben", B.REFLECTION_PROMPT)
+
     def test_reflection_schema_keys(self):
         for k in ("zusammenfassung", "mag_neu", "mag_nicht_neu", "eigenschaft", "interessen", "vorhaben", "selbstbild"):
             self.assertIn(k, B.REFLECTION_SCHEMA["required"])

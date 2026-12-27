@@ -403,36 +403,39 @@ class ContextMemory:
         return {"merged": merged, "stale": stale, "relations": relations}
 
 
-def build_memory_input(mind, cm, tick, since_handoff, boredom, max_items=25, pos=None):
-    """Text für den Memory-Agent (Handoff + Konsolidierung). Rückgabe: (text, id_map)."""
+def build_memory_input(mind, cm, tick, since_handoff, boredom, max_items=16, pos=None):
+    """Text für den Memory-Agent (Handoff + Konsolidierung). Rückgabe: (text, id_map).
+
+    Kompakt genug für den 4096-Token-Slot (2 Slots bei -c 8192): 40 Erlebnis-Zeilen (130 Zeichen),
+    16 Erinnerungen (100 Zeichen) und 5 unverlierbare Erinnerungen."""
     lines = mind.format_self_lines()
     if cm.handoff:
         lines.append(f"Letzter Handoff (Tick {cm.handoff.get('tick')}): {cm.handoff.get('stand', '')}")
         if cm.handoff.get("aufgaben"):
             lines.append("Damals laufende Aufgaben: " + " · ".join(cm.handoff["aufgaben"][:3]))
     lines.append("Erlebnisse seit dem letzten Handoff:")
-    ev = list(since_handoff or [])[-45:]
+    ev = list(since_handoff or [])[-40:]
     for t in ev:
         s = f"- Tick {t['tick']} ({experience_label(t)}): {t['aktion']} → {t['message']}"
         if t.get("received"):
-            s += f" | empfangen: {t['received'][:80]}"
+            s += f" | empfangen: {t['received'][:60]}"
         if t.get("sagen"):
-            s += f" | gesagt: {t['sagen'][:80]}"
+            s += f" | gesagt: {t['sagen'][:60]}"
         if t.get("merk"):
-            s += f" | gemerkt: {t['merk'][:80]}"
-        lines.append(s[:260])
+            s += f" | gemerkt: {t['merk'][:60]}"
+        lines.append(s[:130])
     if not ev:
         lines.append("- (noch keine)")
     if cm.remarkable:
         lines.append("Unverlierbare Erinnerungen (bisher):")
-        for e in cm.remarkable[-8:]:
-            lines.append(f"- {e.get('text', '')[:160]}")
+        for e in cm.remarkable[-5:]:
+            lines.append(f"- {e.get('text', '')[:140]}")
     items = [e for e in mind.memory if not e.get("superseded_by")][-max_items:]   # nur aktive Repräsentationen
     id_map = []
     lines.append("Erinnerungen (nummeriert, aus dem Langzeitgedächtnis):")
     for i, e in enumerate(items):
         id_map.append(e.get("id"))
-        lines.append(f"{i + 1}. [{e.get('art', '?')} · Tick {e.get('tick', '?')}] {str(e.get('text', ''))[:140]}")
+        lines.append(f"{i + 1}. [{e.get('art', '?')} · Tick {e.get('tick', '?')}] {str(e.get('text', ''))[:100]}")
     if not items:
         lines.append("(noch keine)")
     pos_txt = f", Position (x={float(pos[0]):.1f}, y={float(pos[1]):.1f})" if pos else ""

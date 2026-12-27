@@ -223,6 +223,10 @@ class ProvenanceTests(unittest.TestCase):
         self.assertEqual(c["origins"].get("world"), 1)
 
 
+def answer_sentence():
+    return "Ich merke, dass ich mich umschauen muss, bevor jemand mich anspricht."
+
+
 class LoopMonitorTests(unittest.TestCase):
     def setUp(self):
         self.policy = POL.load_policy(preset="baseline")
@@ -296,6 +300,24 @@ class LoopMonitorTests(unittest.TestCase):
         self.assertIn("geheimnis", r["theme_tokens"])
         self.assertTrue(r["is_loop"])
         self.assertIn(r["classification"], ("echo_loop", "opening_loop"))
+
+    def test_echo_from_chat_into_free_speech(self):
+        mon = LM.LoopMonitor(policy=self.policy)
+        answer = "Ich merke, dass ich mich umschauen muss, bevor jemand mich anspricht."
+        mon.on_chat(1060, "warum meinst du, erzähl bitte mehr und ausführlich",
+                    answer + " Die Worte kommen von jemandem, der mich beobachtet.")
+        r = mon.on_free_speech(1063, answer)
+        self.assertEqual(r[0]["classification"], "echo_loop")
+        self.assertTrue(r[0]["is_loop"])
+
+    def test_repeated_sentence_in_chat_is_echo(self):
+        mon = LM.LoopMonitor(policy=self.policy)
+        mon.on_chat(1054, "okay spannend, erzähl mir mehr davon",
+                    "Ja, es ist spannend, hier zu sein. " + answer_sentence())
+        r = mon.on_chat(1060, "warum meinst du, erzähl bitte mehr und ausführlich",
+                        answer_sentence() + " Die Worte kommen von jemandem, der mich beobachtet. Ich werde vorsichtig sein.")
+        self.assertEqual(r[0]["classification"], "echo_loop")
+        self.assertIn("echo_loop", r[0]["types"])
 
     def test_short_or_disabled(self):
         mon = LM.LoopMonitor(policy=self.policy)
