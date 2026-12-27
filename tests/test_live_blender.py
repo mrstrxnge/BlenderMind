@@ -12,9 +12,10 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BLENDER = os.environ.get("BM_BLENDER") or shutil.which("blender") or "/Applications/Blender.app/Contents/MacOS/Blender"
-WORLD = os.path.join(ROOT, "world", "world.blend")
+WORLD_DIR = os.environ.get("BM_WORLD_DIR") or os.path.join(ROOT, "world")
+WORLD = os.path.join(WORLD_DIR, "world.blend")
 LIVE = os.path.join(ROOT, "agent", "live.py")
-with open(os.path.join(ROOT, "world", "city.json"), encoding="utf-8") as _f:
+with open(os.path.join(WORLD_DIR, "city.json"), encoding="utf-8") as _f:
     CITY = json.load(_f)
 SPAWN = CITY["spawn"]
 MAP_NAME = CITY["name"]

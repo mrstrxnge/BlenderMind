@@ -13,9 +13,9 @@
 
 ## Deferred long tests
 
-These remain open until the machine is available. Short smoke tests can proceed independently.
+These remain open until the machine is available. The [400-step synthetic Live check](RESIDENT_AGENCY.md#live-endurance-with-simulated-inference) covers the tool protocol and restart boundaries. It does not measure model behavior or Mac memory pressure.
 
-- [ ] **Single-resident endurance** — 10,000 headless steps. Compare replay with and without snapshots. Record collisions, false arrivals, duplicate learning, memory growth, median and p95 step time. Below 10 ms per step is a target.
+- [x] **Single-resident endurance (synthetic Linux Lab)** — 10,000 headless steps, replay comparison, collision/arrival/duplicate indicators, journal size and median/p95 are documented in [CORE_PERFORMANCE.md](CORE_PERFORMANCE.md#model-free-single-resident-endurance-on-a-synthetic-world). Mean 2.169 ms per step; zero collisions and false-arrival indicators. Repeat on the production map and Mac before generalizing.
 - [ ] **Live memory comparison** — 800 ticks per model. Compare baseline and dedupe with fresh and copied historical profiles, two paired seeds per profile, 100 ticks per run. Hold the world, starting pose, messages and sampling settings constant. Use the [Phase 2 protocol](COGNITIVE_HOMEOSTASIS_PHASE2.md). Compare inference errors per request, accepted and rejected merges, legitimate repetition, lost evidence and latency.
 - [ ] **Extended Mac session** — observe memory pressure and swap with Blender running. Switch models during inference, save and reload the map, then stop and restart. Check for stale replies, state loss and orphan processes.
 - [ ] Evaluate the learning rate, age decay and retry intervals in long runs before tuning defaults. Keep the Live action interface separate until equivalent interaction evidence is available.

@@ -130,8 +130,13 @@ guides). `docs/TODO.md` listet offene Punkte (Mac-Abnahme Foundation-UI mit echt
 - Freie Nachrichten erscheinen als „Wahrgenommene Worte“. Die letzte eigene Absicht und spontane Äußerung
   können bei einer Unterbrechung für höchstens drei Schritte den Bezug liefern. Reflexion und Handoff
   unterscheiden empfangene Worte und eigene Aussagen. Ein leerer Gesprächszug bleibt zulässig.
-- [Interne Werkzeuge](RESIDENT_AGENCY.md#local-queries) · position, koerper, erinnere. Eine Abfrage pro
+- [Interne Werkzeuge](RESIDENT_AGENCY.md#local-queries) · position, koerper, erinnere, orte, route, notizen, untersuche, erfahrungen. Eine Abfrage pro
   Entscheidung, rein lesend. Über `--no-resident-tools` abschaltbar. Kein Betriebssystemzugriff.
+- `orte` und `route` nutzen abgeschlossene Live-Bewegungen in `life.sqlite`. Keine Rekonstruktion aus
+  alten Ticks. Wegnummern gelten pro Profil, Welt und Kartenverzeichnis. Ein Rückweg kann heute blockiert sein.
+  Tests mit temporären Profilen über `python3 -m unittest tests.test_paths tests.test_resident_tools tests.test_autonomy.LoopTests`.
+- `notizen archiv` durchsucht die letzten 32 explizit geschriebenen Fassungen, `notizen @T` liest Tick T.
+  `erfahrungen #A #B` vergleicht belegte IDs. `untersuche T:N` gilt nur für Rang N im Entscheidungstick T.
 - Für Erstkontakt ein temporäres leeres Profil benutzen. Frühere Erinnerungen bleiben unverändert.
   Sichtkontakt, Sprecherzuordnung und Werkzeugnutzung mit realem Modell auf dem Mac prüfen.
 - **Aktueller Live-Stand im Quellcode** · [Architektur und Abnahme](RESIDENT_AGENCY.md).

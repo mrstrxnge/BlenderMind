@@ -7,12 +7,59 @@ from . import episodic, motivation
 from .journal import Journal
 
 
+NOTE_LIMIT = 4096
+PATH_BYTES = 65536
+
+
 class Mind:
     def __init__(self, path, world, name="local"):
         self.log = Journal(path,world,name)
 
     def call(self, kind, **data):
         s = self.log.state
+        if kind in ("note_history", "append_note"):
+            db = self.log.db
+            key = (self.log.key, data["pack"])
+            with db:
+                db.execute("""CREATE TABLE IF NOT EXISTS live_notes(
+                    stream TEXT, pack TEXT, tick INTEGER, note TEXT,
+                    PRIMARY KEY(stream,pack,tick))""")
+                if kind == "append_note":
+                    note = data["note"]
+                    if isinstance(note, str) and note.strip() and len(note) <= 1500:
+                        # Keep all existing versions. Bound additional writes per stream and map.
+                        added = db.execute("""INSERT OR IGNORE INTO live_notes
+                            SELECT ?,?,?,? WHERE NOT EXISTS (
+                                SELECT 1 FROM live_notes WHERE stream=? AND pack=? LIMIT 1 OFFSET ?)""",
+                                           (*key, data["tick"], note, *key, NOTE_LIMIT - 1))
+                        if not added.rowcount and not db.execute(
+                                "SELECT 1 FROM live_notes WHERE stream=? AND pack=? AND tick=?",
+                                (*key, data["tick"])).fetchone():
+                            return "full"
+                    return
+                return db.execute("""SELECT tick,note FROM live_notes WHERE stream=? AND pack=? AND length(CAST(note AS BLOB))<=6000
+                                     ORDER BY tick DESC LIMIT 32""", key).fetchall()
+        if kind in ("load_paths", "save_paths"):
+            # Separate from the predictive reducer, whose step is emitted at start.
+            db = self.log.db
+            key = (self.log.key, data["pack"])
+            with db:
+                db.execute("""CREATE TABLE IF NOT EXISTS live_paths(
+                    stream TEXT, pack TEXT, payload TEXT, PRIMARY KEY(stream,pack))""")
+                if kind == "load_paths":
+                    row = db.execute("""SELECT CASE WHEN length(CAST(payload AS BLOB)) <= ?
+                                        THEN payload ELSE '{}' END FROM live_paths
+                                        WHERE stream=? AND pack=?""", (PATH_BYTES, *key)).fetchone()
+                    try:
+                        if not row:
+                            return None
+                        saved = json.loads(row[0])
+                        return saved if isinstance(saved, dict) else {}
+                    except (ValueError, TypeError, RecursionError):
+                        return {}
+                db.execute("INSERT OR REPLACE INTO live_paths VALUES (?,?,?)",
+                           (*key, json.dumps(data["paths"], allow_nan=False)))
+                return
         if kind == "recall":
             return episodic.recall(s,data.get("query",""),data.get("xy"))
         if kind == "places":

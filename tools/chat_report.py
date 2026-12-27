@@ -23,6 +23,9 @@ def main():
         print(json.dumps(r, ensure_ascii=False, indent=2))
         return
     print("Run", args.run.name, "· Summary", r["phase"], "·", r["counts"].get("ticks", 0), "Ticks")
+    print("Werkzeuge", dict(r["tools"]), "· Steuerung", dict(r["controls"]))
+    print("Zuordnung und Budget", {k: r["counts"][k] for k in
+          ("paired", "pairing_errors", "budget_errors", "orphan_calls", "expired", "superseded")})
     print("Chat", dict(r["status"]), "· Prüfhilfen", dict(r["review"]))
     print("Wortüberschneidung allein bewertet keine Antwort. Altlogs zeigen nur rekonstruierbare Züge.")
     for m in r["messages"]:

@@ -20,7 +20,7 @@ A compact JSON buffer reduces the synthetic file from 74,890 to 64,891 bytes at 
 
 Run `python3 -m agent.lab /tmp/new-run.db --ticks 300` with a fresh path for each run. Compare the SQLite result of `SELECT payload FROM events ORDER BY id` across revisions as well as each run's own replay check. Exclude timestamps outside the payload. This measures the headless lab controller, not the full app.
 
-Three runs per revision yielded 5.615, 5.240 and 6.135 ms per step before, and 3.707, 3.011 and 2.887 ms after. All 900 paired event payloads matched exactly. Each run recorded 44 arrivals, 7 revisits, 136 visited cells and zero collisions. The 10,000-step endurance and real Mac measurements remain open.
+Three runs per revision yielded 5.615, 5.240 and 6.135 ms per step before, and 3.707, 3.011 and 2.887 ms after. All 900 paired event payloads matched exactly. Each run recorded 44 arrivals, 7 revisits, 136 visited cells and zero collisions. A subsequent 10,000-step synthetic Lab endurance check is documented below. Real Mac measurements remain open.
 
 A discarded optimization skipped predecessor updates on closed A* nodes. It changed an equal-length route, which later affected decisions. The regression case is in `tests/test_core_performance.py`.
 
@@ -40,3 +40,52 @@ Batch-local comparison features trade temporary memory for speed. The duplicate 
 Run summaries retain numeric series for exact quantiles and stream log text. The main improvement for long prompt logs is peak memory. Timing differences for the summary alone are small enough to vary between runs.
 
 Run `python3 -m unittest tests.test_memory_performance` for the threshold, fallback, ordering and streaming regression checks.
+
+
+## Model-free single-resident endurance on a synthetic world
+
+The existing `agent.lab` runner can report median/p95 per-step latency, both replay modes,
+completed-target and duplicate-tick indicators, the count of arrivals outside the navigation
+arrival tolerance, snapped target offsets, and journal/state size. This uses the existing
+Lab controller, not the Live model or Blender renderer. The arrival check compares the actual
+pose to the snapped grid target using the same tolerance as `geh_zu`. Counting repeated exact
+completed targets (excluding revisits by the reducer) does not by itself establish faulty learning.
+
+Reproduce in a new temporary directory from the repository root; the synthetic city is separate
+from all real maps and profiles. No model or Blender runtime is necessary.
+
+```sh
+set -eu
+work="$(mktemp -d)"
+mkdir "$work/yard"
+cat > "$work/yard/city.json" <<'JSON'
+{"name":"Synthetic Lab Yard","bounds":[-12,12,-12,12],"spawn":[0,0,0],"ground_z":0,"blockers":[[-2,2,2,2.5],[4,-4,4.5,4]]}
+JSON
+BM_WORLD_DIR="$work/yard" PYTHONHASHSEED=0 python3 -m agent.lab "$work/smoke.sqlite" --ticks 100 --seconds 3
+BM_WORLD_DIR="$work/yard" PYTHONHASHSEED=0 python3 -m agent.lab "$work/endurance.sqlite" --ticks 10000 --seconds 3
+BM_WORLD_DIR="$work/yard" PYTHONHASHSEED=0 python3 -m agent.lab "$work/traced.sqlite" --ticks 10000 --seconds 3 --trace-memory
+```
+
+Cloud sample (Linux, Python 3.12, December 27, 2026; normal timings without allocation tracing):
+
+| Steps | Median ms | p95 ms | SQLite bytes | Reducer state JSON bytes | Snapshot/full replay |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 100 | 0.718 | 2.919 | 73,728 | 5,488 | Equal |
+| 10,000 | 1.485 | 5.811 | 9,191,424 | 49,708 | Equal |
+
+At 10,000 steps: 100 snapshots, 3,214 arrivals (including 2,986 revisits), 228 uniquely
+completed targets, 564 visited cells, zero duplicate-tick rejections, zero repeated exact
+completed targets, zero collisions, and zero arrivals outside the checked snapped-target tolerance.
+Snapshot replay took 6.232 ms; full replay took 1,276.286 ms; both matched the live reducer state.
+The measured normal mean was 2.169 ms per step, including journal writes and diagnostics, below the
+10 ms target on this map and computer. The journal still grows with recorded events; the finite test
+cannot establish bounded lifetime memory. Normal timings exclude the final replay; allocation tracing
+is a separate run and distorts timings. The optional traced heap covers Python allocations during
+the loop (including diagnostic timing samples), not process RSS, native SQLite or GPU memory. The separate traced
+10,000-step run reported a 789,799-byte increase in traced heap and 847,863-byte traced peak before
+final replay. Its 10,000 ordered event payloads matched the untraced run exactly (database
+timestamps excluded).
+
+Existing tests plus `python3 -m unittest tests.test_lab_endurance` check the CLI report on temporary
+worlds. A real production-world Mac endurance check and the real-model Live memory comparison
+remain separate and unverified.

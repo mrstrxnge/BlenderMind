@@ -227,6 +227,20 @@ class LoopMonitorTests(unittest.TestCase):
     def setUp(self):
         self.policy = POL.load_policy(preset="baseline")
 
+    def test_live_windows_preserve_per_stream_results(self):
+        full = LM.LoopMonitor(policy=self.policy)
+        bounded = LM.LoopMonitor(policy=self.policy, window_only=True)
+        for i in range(60):
+            for method, args in (("on_chat", (i, f"Frage {i%3}", f"Antwort Nummer {i%7}")),
+                                 ("on_free_speech", (i, f"Wasser am Steg {i%5}")),
+                                 ("on_self_statement", (i, f"Eigener Eindruck {i%2}"))):
+                if method == "on_chat" and i % 4:
+                    continue
+                self.assertEqual(getattr(full, method)(*args), getattr(bounded, method)(*args))
+        self.assertLessEqual(len(bounded.answers), 3 * bounded.window)
+        self.assertEqual(len(bounded.prompts), 2)
+        self.assertEqual(bounded.stats, full.stats)
+
     def test_lila_self_statement_opening_loop(self):
         mon = LM.LoopMonitor(policy=self.policy)
         texts = [

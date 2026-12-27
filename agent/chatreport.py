@@ -63,15 +63,30 @@ def analyze(directory, *, show_text=False, tick=None, find=None):
     watch, watch_counts = [], Counter()
     model_stats = {}
     seen = set()
+    requests, published, replies = {}, Counter(), Counter()
+    per_message = Counter()
+    tools, usage, controls = Counter(), Counter(), Counter()
     for e in _rows(root / "diagnostics.jsonl", bad):
         kind, mid = e.get("event"), e.get("message_id")
         if kind in ("start", "stop", "profile", "stopping", "model_change", "health_fail"):
             phases.append(e)
+        rid = e.get("request_id")
+        if kind == "request" and rid and e.get("operation") in ("chat", "action"):
+            requests[rid] = (mid, e.get("tick"), e["operation"])
+        if kind == "published":
+            per_message[mid] += 1
+            published[(mid, rid, e.get("tick"))] += 1
+        if kind in ("expired", "superseded"):
+            counts[kind] += 1
         if kind == "tool":
+            tools[e.get("tool") or "unknown"] += 1
+            usage[(rid, "tool")] += 1
             counts["tools"] += 1
             signals.append(e)
         if kind == "attempt":
             counts["attempts"] += 1
+            if e.get("operation") in ("chat", "action"):
+                usage[(rid, "attempt")] += 1
             if e.get("error_class"):
                 counts["attempt_errors"] += 1
             if e.get("error_class") or e.get("operation") == "handoff" or e.get("tick") == tick:
@@ -92,6 +107,8 @@ def analyze(directory, *, show_text=False, tick=None, find=None):
                 m.update(tick=e.get("tick"), status=kind, latency_ms=e["ms"]-m["received_ms"],
                          model=e.get("model"), other_matches=e.get("other_matches", {}))
     for e in _rows(root / "live_log.jsonl", bad):
+        if e.get("evt") in ("pause", "resume", "stop"):
+            controls[e["evt"]] += 1
         if e.get("evt") == "chat_in":
             counts["inbound_including_commands"] += int(e.get("n") or 0)
         if e.get("evt") in ("handoff_fehler","reflexion_fehler","runsummary_fehler","health_fail","handoff"):
@@ -126,6 +143,8 @@ def analyze(directory, *, show_text=False, tick=None, find=None):
         if mind.get("sleep"):
             counts["sleep_ticks"] += 1
         mid = row.get("message_id")
+        if chat and (mid or row.get("request_id")):
+            replies[(mid, row.get("request_id"), n)] += 1
         gate = gates.get(n, {})
         if chat or mid or gate:
             questions = re.findall(r"^(?:Beobachter sagt|Wahrgenommene Worte): „(.*?)“$", state, re.M)
@@ -187,6 +206,16 @@ def analyze(directory, *, show_text=False, tick=None, find=None):
                 word = start[0]
                 starts[word] += 1
                 samples.setdefault(word, n)
+    # Cross-check the trace against executed rows, without copying question or answer text.
+    for mid, rid, n in published.keys() | replies.keys():
+        key = (mid, rid, n)
+        valid = (mid and messages.get(mid, {}).get("route") == "chat"
+                 and requests.get(rid) == (mid, n, "chat")
+                 and per_message[mid] == published[key] == replies[key] == 1)
+        counts["paired" if valid else "pairing_errors"] += 1
+    counts["budget_errors"] = sum(n > (1 if kind == "tool" else 2)
+                                  for (_, kind), n in usage.items())
+    counts["orphan_calls"] = sum(n for (rid, _), n in usage.items() if rid not in requests)
     for m in messages.values():
         if m["status"] == "published" and m["id"] not in seen:
             m["review"] = ["missing_tick"]
@@ -196,7 +225,7 @@ def analyze(directory, *, show_text=False, tick=None, find=None):
         phase = summary.get("phase", "legacy")
     except (OSError, ValueError, AttributeError):
         phase = "missing_or_unreadable"
-    return dict(schema=1, phase=phase, counts=counts, source=source, models=model_stats, malformed=bad,
+    return dict(schema=1, phase=phase, counts=counts, tools=tools, controls=controls, source=source, models=model_stats, malformed=bad,
                 status=Counter(m["status"] for m in messages.values()), review=flags,
                 distinct_speech=len(speech), repeats=[dict(count=v, first=first[k], last=last[k])
                                                        for k,v in speech.most_common(8) if v > 1],

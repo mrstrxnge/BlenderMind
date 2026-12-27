@@ -25,7 +25,7 @@ if ROOT not in sys.path:
 
 from agent.decisionaudit import experience_label, live_trace
 from agent import chatdebug as CD
-from agent import resident_tools as RT
+from agent import resident_tools as RT, paths
 from agent import decision, perception, executive, planning, motivation
 from agent import autonomy as AU  # noqa: E402
 from agent import act as A        # noqa: E402
@@ -149,9 +149,9 @@ def _decide_worker(brain, frame, state_text, q, fast=False, intents=False, deadl
         if deadline and time.time() > deadline:
             q.put({"expired": True})
             return
-        q.put({"state_text": state_text, **dec})
+        q.put({"state_text": state_text, "deadline": deadline, **dec})
     except Exception as e:  # noqa: BLE001
-        q.put({"state_text": state_text, "error": f"{type(e).__name__}: {e}", "diag": getattr(e, "diag", None)})
+        q.put({"state_text": state_text, "deadline": deadline, "error": f"{type(e).__name__}: {e}", "diag": getattr(e, "diag", None)})
 
 
 def _reflect_worker(brain, text, q):
@@ -287,7 +287,7 @@ def main(argv):
                            model=args.model_label,
                            cross_session_filter=bool((policy.get("chat_gate") or {}).get("cross_session_filter", False)))
         # Phase 1: passive Telemetrie (ändern weder Prompt noch Verhalten)
-        loopmon = LM.LoopMonitor(policy=policy, seed_chat=mind.chat)
+        loopmon = LM.LoopMonitor(policy=policy, seed_chat=mind.chat, window_only=True)
         loop_log = open(os.path.join(run_dir, "loop_events.jsonl"), "a", encoding="utf-8")
         gate_log = open(os.path.join(run_dir, "chat_gate.jsonl"), "a", encoding="utf-8")
         audit_log = open(os.path.join(run_dir, "context_audit.jsonl"), "a", encoding="utf-8")
@@ -354,6 +354,11 @@ def main(argv):
             tick = saved["last_tick"]
             state.x, state.y, state.yaw = saved["pose"]
             needs = P.Needs(saved["last_needs"])
+        pack = os.path.realpath(W._WORLD_DIR)
+        trail = None if args.no_resident_tools else paths.Trail(engine.call("load_paths", pack=pack))
+        notes_enabled = not (args.no_resident_tools or args.fake_brain or args.background)
+        history = engine.call("note_history", pack=pack) if notes_enabled else []
+        archive_full = False
         scheduler = executive.Scheduler()
         if args.offline_rest:
             elapsed = engine.call("offline", now=time.time())
@@ -388,9 +393,10 @@ def main(argv):
         evt({"evt": "start", "tick": tick, "x": round(state.x, 2), "y": round(state.y, 2), "yaw": round(state.yaw, 1),
              "boredom": boredom, "model": args.model_label})
 
-        def save_world_now():
-            write_atomic(mind.world_path if False else os.path.join(mind.dir, "world.json"), {
-                "tick": tick, "x": round(state.x, 3), "y": round(state.y, 3), "yaw": round(state.yaw, 1),
+        def save_world_now(at):
+            x, y, yaw = playback.checkpoint_pose(at)
+            write_atomic(mind.world_path, {
+                "tick": tick, "x": x, "y": y, "yaw": yaw,
                 "boredom": boredom, "t": round(time.time(), 1),
             })
             mind.world = {"tick": tick, "boredom": boredom}
@@ -529,6 +535,7 @@ def main(argv):
             if cmd == "pause" and not paused:
                 paused = True
                 pause_started = now
+                save_world_now(now)
                 write_live(now)
                 evt({"evt": "pause"})
             elif cmd == "resume" and paused:
@@ -592,11 +599,22 @@ def main(argv):
                 evt({"evt": "chat_in", "n": len(new_msgs)})
 
             if pending_stop:
+                # Final handoff can take seconds. Freeze before doing any shutdown work.
+                stopped_at = pause_started if paused else now
+                save_world_now(stopped_at)
+                if trail and trail.finish(playback, stopped_at, cancelled) and trail.writable:
+                    engine.call("save_paths", pack=pack, paths=trail.dump())
+                playback.freeze(stopped_at)
+                write_live(stopped_at)
                 break
 
             if paused:
                 time.sleep(0.05)
                 continue
+
+            if trail and trail.finish(playback, now, cancelled) and trail.writable:
+                save_world_now(now)  # Persist exact arrival before publishing its edges.
+                engine.call("save_paths", pack=pack, paths=trail.dump())
 
             # --- Ergebnis vom Entscheidungs-Worker ---
             try:
@@ -604,6 +622,8 @@ def main(argv):
                 inflight = False
                 request_id, message_id = active_request, active_message
                 active_request = active_message = None
+                if item.get("deadline") and now > item["deadline"]:
+                    item["expired"] = True
                 if stale_decision or item.get("expired"):
                     trace.emit("expired" if item.get("expired") else "superseded", tick + 1,
                                request_id=request_id, message_id=message_id)
@@ -647,6 +667,8 @@ def main(argv):
                 prev_cells = set(world.visited_cells)
                 coords_before = (state.x, state.y, state.yaw)
                 res = playback.start(action, now)
+                if trail:
+                    trail.begin(playback)
                 active_from, active_until = now, playback.end_t
                 if akt == "warten":
                     active_until = now + action["dauer_s"]
@@ -745,6 +767,9 @@ def main(argv):
                 last_result = {"message": msg}
                 act_hist.append((akt, int(action["richtung_grad"])))
                 pos_hist.append((state.x, state.y))
+                # Keep exactly the largest windows used by rut_score and _hint.
+                del act_hist[:-4]
+                del pos_hist[:-6]
                 last_collided = bool(res.get("collided"))
                 entry = {"tick": tick, "t": round(now, 2), "x": round(coords_before[0], 3), "y": round(coords_before[1], 3),
                          "yaw": round(coords_before[2], 1), "state_text": item.get("state_text", ""),
@@ -787,7 +812,15 @@ def main(argv):
                              target=auto_log.get("auto_goal_xy"), intent=auto_log.get("auto_intent"), check=check, needs=needs.to_dict(),
                              seen=seen, missing=missing, messages=list(pending_messages),
                              cancel=cancelled, new=new_cell, raw=raw, scores=scores)
+                # Journal step records the logical endpoint. Checkpoint the visible
+                # pose first so a newer journal tick cannot restore an unfinished move.
+                save_world_now(now)
                 summary = engine.call("sense", event=event)
+                if notes_enabled and source == "modell" and not llm_fehler and action["notiz"].strip():
+                    archive_full = engine.call("append_note", pack=pack, tick=tick, note=action["notiz"]) == "full"
+                    if archive_full:
+                        evt({"evt": "notizarchiv_voll", "tick": tick})
+                    history = engine.call("note_history", pack=pack)
                 pending_messages.clear()
                 cancelled = False
                 elapsed = 0.
@@ -796,7 +829,6 @@ def main(argv):
                 entry.update(mind=summary, scores=scores)
                 scores = {}
                 logger.log_tick(entry)
-                save_world_now()
                 evt({"evt": "tick", "tick": tick, "aktion": akt, "render_ms": entry["render_ms"],
                      "decide_s": lat, "boredom": boredom, "collided": bool(res.get("collided"))})
 
@@ -830,6 +862,8 @@ def main(argv):
                 ritem = refl_q.get_nowait()
                 refl_inflight = False
                 if ritem.get("error"):
+                    # Failed requests retry with only the latest 15 experiences.
+                    del recent_ticks[:-max(15, args.reflect_every)]
                     _rd = ritem.get("diag") or {}
                     evt({"evt": "reflexion_fehler", "error": ritem["error"][:200],
                          "art": _rd.get("error_class") or B.classify_error_text(ritem["error"]),
@@ -1060,7 +1094,11 @@ def main(argv):
                                             state_chars=len(state_text), current_last=bool(gate_lines and state_text.endswith(gate_lines[0])),
                                             channel_chars={k: sum(map(len, v)) for k,v in active_channels.items()})
                         if not args.no_resident_tools and not args.fake_brain:
-                            client.resident_tools = RT.Snapshot.capture(state, needs, mind.memory)
+                            current_pose = [state.x, state.y, state.yaw]
+                            visible, _ = eyes.scan(current_pose, {}) if W.OBJECTS_READY else ({}, [])
+                            client.resident_tools = RT.Snapshot.capture(
+                                state, needs, mind.memory, trail=trail, seen=visible, notebook=notebook,
+                                world=W.NAME, tick=tick_no, history=history, archive_full=archive_full)
                         active_request = client.request_id
                         # keine vorformulierte Gefühls-/Fokus-Ansage mehr im Zustandstext
                         sim_line = ""
@@ -1094,16 +1132,19 @@ def main(argv):
                                         audits_by_tick.pop(_old, None)
                             except Exception as _e:  # noqa: BLE001
                                 evt({"evt": "context_audit_fehler", "error": f"{type(_e).__name__}: {_e}"[:160]})
+                        deadline = time.time() + 55.
+                        client.decision_cancelled = lambda end=deadline: (
+                            stale_decision or pending_stop or time.time() > end)
                         scheduler.submit(100 if chat_open else 85, _decide_worker,
                                          client, frame, state_text, result_q, stufe == "fast",
-                                         args.intents and not chat_open, time.time()+55.)
+                                         args.intents and not chat_open, deadline)
 
             # --- Anzeige/Live-Zustand ---
             if now - last_live_write >= 0.1:
                 write_live(now)
                 last_live_write = now
             if now - last_world_write >= 0.25:
-                save_world_now()
+                save_world_now(now)
                 last_world_write = now
 
             if now - last_cadence >= 1.0:
@@ -1144,7 +1185,6 @@ def main(argv):
                 evt({"evt": "reflexion", "changes": ["final"]})
             except Exception as e:  # noqa: BLE001
                 evt({"evt": "reflexion_fehler", "error": f"{type(e).__name__}: {e}"[:200]})
-        save_world_now()
         write_live(time.time())
         meta.update({"ticks": tick, "ticks_dieser_lauf": ticks_run, "gestoppt": True, "error": None,
                      "dauer_s": round(time.time() - started, 1), "boredom": boredom,

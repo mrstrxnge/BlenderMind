@@ -102,6 +102,18 @@ class Playback:
             body[side+"z"] = W.height_at(fx,fy)+lift
         return body
 
+    def checkpoint_pose(self, now):
+        """Use exactly the displayed curve until the exact logical endpoint is reached."""
+        if self.done(now):
+            return self.state.x, self.state.y, self.state.yaw
+        return self.visual_pose(now)
+
+    def freeze(self, now):
+        self.state.x, self.state.y, self.state.yaw = self.checkpoint_pose(now)
+        self.active = False
+        self.segs = None
+        self.end_t = now
+
     def visual_pose(self, now):
         # Reparameterise along the checked polyline, never cut corners.
         if self.segs and self.duration and self.t0 < now < self.end_t:

@@ -30,11 +30,14 @@ def _cfg_sim(policy):
 
 
 class LoopMonitor:
-    def __init__(self, policy=None, seed_chat=None):
+    def __init__(self, policy=None, seed_chat=None, *, window_only=False):
         self.policy = policy or {}
         self.enabled = bool(((policy or {}).get("loop_monitor") or {}).get("enabled", True))
         self.streams = tuple(((policy or {}).get("loop_monitor") or {}).get("streams", ["chat", "self_statement", "free_speech"]))
         self.cfg = _cfg_sim(policy)
+        # Live writes the full record stream separately. Offline reports keep all openers.
+        self.window = (max(1, self.cfg["echo_window"], self.cfg["opener_min"] - 1,
+                           self.cfg["theme_window"] - 1) if window_only else None)
         self.answers = []      # [{"tick","stream","text","tokens","opener","prompt"}]
         self.prompts = []      # [{"tick","stream","text"}] nur Chat-Anlässe
         self.records = []
@@ -63,8 +66,14 @@ class LoopMonitor:
         toks = SIM.content_tokens(text)
         self.answers.append({"tick": int(tick), "stream": stream, "text": text, "tokens": toks,
                              "opener": " ".join(toks[:self.cfg["opener_n"]]), "prompt": prompt})
+        if self.window:
+            same = [i for i, row in enumerate(self.answers) if row["stream"] == stream]
+            if len(same) > self.window:
+                del self.answers[same[0]]
         if prompt is not None:
             self.prompts.append({"tick": int(tick), "stream": stream, "text": prompt})
+            if self.window:
+                del self.prompts[:-2]
 
     def _stream_answers(self, stream):
         return [a for a in self.answers if a["stream"] == stream]
@@ -125,7 +134,7 @@ class LoopMonitor:
                 types.append("opening_loop")
 
         # --- Themenfixierung: Token in ≥ theme_min der letzten theme_window Aussagen
-        tw = prior[-(max(1, cfg["theme_window"]) - 1):]
+        tw = prior[-(cfg["theme_window"] - 1):] if cfg["theme_window"] > 1 else []
         theme_tokens = []
         if len(tw) >= cfg["theme_min"] - 1 and toks:
             counts = {}

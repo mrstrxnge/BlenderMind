@@ -177,7 +177,8 @@ class EvidenceTests(unittest.TestCase):
 
 class LoopTests(unittest.TestCase):
     """Echte Hauptschleife mit virtueller Uhr, ohne GPU und Netzwerk."""
-    def simulate(self, ticks, inputs=None, actions=None, flags=(), controls=None, delay_memory=False):
+    def simulate(self, ticks, inputs=None, actions=None, flags=(), controls=None, delay_memory=False, server=None, profile=None,
+                 run_dir=None):
         import json
         import tempfile
         from pathlib import Path
@@ -216,9 +217,12 @@ class LoopTests(unittest.TestCase):
         clock = Clock()
         messages = iter(inputs or [])
         control = iter(controls or [])
-        with tempfile.TemporaryDirectory() as root:
+        from contextlib import nullcontext
+        with (nullcontext(profile) if profile else tempfile.TemporaryDirectory()) as root:
             d = Path(root)
-            (d / "self.json").write_text(json.dumps({"beduerfnisse": {"neugier": 1.0}}))
+            run = Path(run_dir or root)
+            if not (d / "self.json").exists():
+                (d / "self.json").write_text(json.dumps({"beduerfnisse": {"neugier": 1.0}}))
             fake = d / "fake.json"
             fake.write_text(json.dumps({"actions": actions or [{"aktion": "warten"}]}))
             with (patch.object(live, 'S'), patch.object(live, 'time', clock),
@@ -226,11 +230,364 @@ class LoopTests(unittest.TestCase):
                   patch.object(live.O, 'render_pov', lambda path: Path(path).touch()),
                   patch.object(live.M.MindStore, 'read_chat_in', lambda m: next(messages, [])),
                   patch.object(live, 'read_control', lambda path: next(control, None))):
-                code = live.main(["--fake-brain", str(fake), "--mind-dir", root, "--run-dir", root,
+                backend = ["--server", server] if server else ["--fake-brain", str(fake)]
+                code = live.main([*backend, "--mind-dir", root, "--run-dir", str(run),
                                   "--test-ticks", str(ticks), "--min-tick-s", "0", *flags])
-            self.assertEqual(code, 0, (d / "meta.json").read_text())
+            self.assertEqual(code, 0, (run / "meta.json").read_text())
             self.chat = (d / "chat.jsonl").read_text() if (d / "chat.jsonl").exists() else ""
-            return [json.loads(line) for line in (d / "log.jsonl").read_text().splitlines()]
+            return [json.loads(line) for line in (run / "log.jsonl").read_text().splitlines()]
+
+    def test_live_tool_endurance(self):
+        """Four 100-tick virtual sessions, then isolated world/profile probes."""
+        import json
+        import random
+        import re
+        import tempfile
+        import gc
+        import tracemalloc
+        from statistics import median, quantiles
+        from collections import Counter
+        from pathlib import Path
+        from unittest.mock import patch
+        from agent import brain, decision, live, paths
+        from agent.journal import Journal
+
+        commands = ("orte", "untersuche 1", "untersuche 1:1", "notizen archiv",
+                    "notizen @1", "erfahrungen", "route 999999", "route ?", "position", None)
+        calls = Counter()
+        times = []
+        results = {}
+        windows = [0, 0]
+        reflection_sizes = []
+        build = live.build_reflection_input
+
+        def reflect_input(mind, tick, boredom, steps):
+            reflection_sizes.append(len(steps))
+            return build(mind, tick, boredom, steps)
+
+        def reflect(*args, **kwargs):
+            if not probe and batch == 2:
+                raise RuntimeError("synthetic reflection outage")
+            return {}
+
+        original = live.P.rut_score
+
+        def measure(actions, positions):
+            windows[0] = max(windows[0], len(actions))
+            windows[1] = max(windows[1], len(positions))
+            return original(actions, positions)
+
+        def post(client, path, payload, timeout=None):
+            text = payload["messages"][1]["content"][0]["text"]
+            tick = int(re.search(r"Tick (\d+) · Position", text)[1])
+            calls[client.request_id] += 1
+            if "werkzeug" in str(payload["response_format"]):
+                times.append(time.perf_counter())
+                cmd = commands[(tick - 1) % len(commands)]
+                if cmd:
+                    return reply({"werkzeug": cmd})
+            if text.startswith("Werkzeugdaten"):
+                results[tick] = json.loads(text.splitlines()[0].split(": ", 1)[1])
+            if tick % 100 == 49:
+                return reply({"werkzeug": "position"})  # rejected second lookup
+            if probe:
+                return reply({"aktion": "warten"})
+            return reply(dict(aktion="drehen" if tick % 11 == 0 else "gehen",
+                              richtung_grad=rng.randrange(-175, 176), dauer_s=.35,
+                              notiz=f"Probe {tick}" if tick % 2 else ""))
+
+        def reply(obj):
+            return {"choices": [{"message": {"content": json.dumps(obj)}}]}
+
+        def controls():
+            yield from [None]*3 + ["pause"] + [None]*5 + ["resume"]
+            while len(times) < 100:
+                yield None
+            yield None  # Apply the 100th result, then interrupt its animation.
+            yield "stop"
+
+        def session(profile, count, **kwargs):
+            return self.simulate(count, profile=str(profile), server="http://local.invalid",
+                                 flags=["--no-autopilot"], **kwargs)
+
+        with (tempfile.TemporaryDirectory() as root, tempfile.TemporaryDirectory() as other,
+              patch.multiple(live.W, NAME="Testyard", SPAWN=(0, 0, 0), BOUNDS=(-12, 12, -12, 12),
+                             BLOCKERS=(), _HEIGHTMAP=None, _WORLD_DIR=root, OBJECTS_READY=True,
+                             OBJECTS=[dict(name="Pfosten", x=0, y=2, r=.1, h=1)]),
+              patch.object(live.P, "rut_score", measure),
+              patch.object(live, "build_reflection_input", reflect_input),
+              patch.object(live, "health_ok", lambda *args: True),
+              patch.object(brain.Brain, "_post", post),
+              patch.object(brain.Brain, "reflect", reflect),
+              patch.object(brain.Brain, "memory_update", lambda *args, **kw: {}),
+              patch.object(decision, "NOTE_LIMIT", 80)):
+            d = Path(root)
+            probe = False
+            saved = dict(x=0., y=0., yaw=0., tick=0)
+            (d / "world.json").write_text(json.dumps(saved))
+            evidence = set()
+            tools = Counter()
+            max_size = 0
+            for batch, seed in enumerate((17, 29, 17, 29), 1):
+                rng = random.Random(seed)
+                times.clear()
+                run = d / f"run{batch}"
+                rows = session(d, 101, controls=controls(), run_dir=run)
+                self.assertEqual(len(rows), 100)
+                durations = [(b-a)*1000 for a, b in zip(times, times[1:])]
+                for line in (run / "diagnostics.jsonl").read_text().splitlines():
+                    event = json.loads(line)
+                    if event["event"] == "tool":
+                        tools[event["request_id"]] += 1
+                        max_size = max(max_size, event["result_chars"])
+                self.assertIn('"pause"', (run / "live_log.jsonl").read_text())
+                self.assertIn('"resume"', (run / "live_log.jsonl").read_text())
+                self.assertEqual(rows[0]["x"], round(saved["x"], 3))
+                self.assertEqual(rows[0]["y"], round(saved["y"], 3))
+                self.assertEqual(sum(bool(r["llm_fehler"]) for r in rows), 1)
+                self.assertEqual(rows[48]["action"]["aktion"], "warten")
+                log = Journal.reader(d / "life.sqlite", "Testyard")
+                try:
+                    self.assertEqual(log.replay(), log.replay(use_snapshots=False))
+                    events = [json.loads(r[0]) for r in log.db.execute(
+                        "SELECT payload FROM events WHERE stream=? AND tick>? ORDER BY tick",
+                        (log.key, saved["tick"]))]
+                    self.assertEqual(len(events), 100)
+                    # The last walk is stopped before completion on each shutdown.
+                    before = (saved["x"], saved["y"])
+                    for event in events[:-1]:
+                        after = tuple(event["pose"][:2])
+                        if event["action"] == "gehen" and before != after:
+                            evidence.add(frozenset((before, after)))
+                        before = after
+                    graph = paths.Trail(json.loads(log.db.execute("SELECT payload FROM live_paths").fetchone()[0]))
+                    self.assertLessEqual(len(graph.nodes), paths.LIMIT)
+                    self.assertLessEqual(len(graph.edges), 2 * paths.LIMIT)
+                    self.assertTrue(all(frozenset((graph.nodes[a], graph.nodes[b])) in evidence
+                                        for a, b in graph.edges))
+                    notes = log.db.execute("SELECT tick,note FROM live_notes ORDER BY tick").fetchall()
+                    self.assertEqual(notes, [(t, f"Probe {t}") for t in range(1, batch*100, 2)
+                                             if t % 100 != 49][:80])
+                finally:
+                    log.db.close()
+                saved = json.loads((d / "world.json").read_text())
+                self.assertEqual(saved["tick"], batch * 100)
+                self.assertNotEqual([saved["x"], saved["y"]], events[-1]["pose"][:2])
+                if tracemalloc.is_tracing():
+                    gc.collect()
+                print("LIVE_LOAD", batch, dict(median_ms=round(median(durations), 2),
+                      p95_ms=round(quantiles(durations, n=20)[18], 2), nodes=len(graph.nodes),
+                      edges=len(graph.edges), notes=len(notes), db_bytes=(d / "life.sqlite").stat().st_size,
+                      traced_bytes=tracemalloc.get_traced_memory() if tracemalloc.is_tracing() else None))
+            self.assertEqual(len(graph.nodes), paths.LIMIT)
+            self.assertEqual(windows, [4, 6])
+            self.assertEqual(max(reflection_sizes), 16)
+            self.assertEqual(len(calls), 400)
+            self.assertEqual(Counter(calls.values()), {1: 40, 2: 360})
+            self.assertEqual(results[5]["notiz"], "Probe 1")
+            self.assertIn("fehler", results[105])
+            self.assertIn("Archiv voll", results[204]["hinweis"])
+            self.assertTrue(all("fehler" in results[t] for t in range(3, 400, 10)))
+            self.assertTrue(all("fehler" in results[t] for t in range(7, 400, 10)))
+            self.assertTrue(all("fehler" in results[t] for t in range(8, 400, 10)))
+            self.assertTrue(all(len(r["fassungen"]) <= 5 for r in results.values() if "fassungen" in r))
+            self.assertTrue(all(r["name"] == "Pfosten" for r in results.values() if "name" in r))
+            self.assertEqual(Counter(tools.values()), {1: 360})
+            self.assertLess(max_size, 2000)
+            self.assertTrue(any("name" in r for r in results.values()))
+            self.assertTrue(any(r.get("erlebnisse") for r in results.values()))
+            for tick, data in results.items():
+                for hit in data.get("erlebnisse", []):
+                    self.assertLess(hit["tick"], tick)
+                    self.assertEqual(hit["beleg"], "cell_entered")
+            print("LIVE_BUDGET", sum(calls.values()), sum(tools.values()), max_size)
+            probe = True
+            for profile, name in ((other, "Testyard"), (root, "Second")):
+                results.clear()
+                with patch.object(live.W, "NAME", name):
+                    session(profile, 6)
+                observed = list(results.values())
+                self.assertEqual(observed[0]["wegpunkte"], [])
+                self.assertEqual(observed[3]["fassungen"], [])
+                self.assertEqual(observed[5]["erlebnisse"], [])
+
+    def test_stop_before_playback_completion(self):
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as root:
+            self.simulate(1, actions=[dict(aktion="gehen", dauer_s=2)],
+                          flags=["--no-autopilot"], profile=root)
+            db = sqlite3.connect(Path(root) / "life.sqlite")
+            try:
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM live_paths").fetchone(), (0,))
+            finally:
+                db.close()
+
+    def test_stop_paused_and_resumed_pose_survives_restart(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from agent import act, live as runtime
+
+        writes = []
+        atomic = runtime.write_atomic
+
+        def checkpoint(path, data):
+            if Path(path).name == "world.json" and data["tick"] == 1:
+                writes.append(data["x"])
+            atomic(path, data)
+
+        def straight(state, world, action):
+            if action["aktion"] == "gehen":
+                state.x += 2
+                return dict(moved_m=2., collided=False, message="fixture")
+            return original(state, world, action)
+
+        original = act.apply_action
+        # Playback starts on loop 2 and pauses on loop 6 (0.1 s each).
+        for resume, expected in [(False, .4), (True, .6)]:
+            with self.subTest(resume=resume), tempfile.TemporaryDirectory() as root:
+                d = Path(root)
+                controls = [None] * 5 + ["pause"] + [None] * 35
+                if resume:
+                    controls += ["resume", None]
+                controls.append("stop")
+                writes.clear()
+                with (patch.object(act, "apply_action", straight),
+                      patch.object(runtime, "write_atomic", checkpoint)):
+                    rows = self.simulate(2, actions=[dict(aktion="gehen", dauer_s=2)],
+                                         controls=controls, flags=["--no-autopilot"], profile=root)
+                self.assertEqual(len(rows), 1)
+                saved = json.loads((d / "world.json").read_text())
+                live = json.loads((d / "live.json").read_text())
+                final = json.loads((d / "meta.json").read_text())["final"]
+                self.assertAlmostEqual(saved["x"] - rows[0]["x"], expected, places=3)
+                self.assertGreaterEqual(len(writes), 3)
+                self.assertAlmostEqual(writes[0], rows[0]["x"], places=3)
+                self.assertEqual(max(writes), saved["x"])
+                self.assertEqual(live["aktion_bis"], 0)
+                for key in ("x", "y", "yaw"):
+                    self.assertEqual(live[key], final[key])
+                    self.assertEqual(live[key], round(saved[key], 1 if key == "yaw" else 3))
+                restarted = self.simulate(1, flags=["--no-autopilot"], profile=root)
+                self.assertEqual(restarted[-1]["x"], live["x"])
+
+    def test_paused_tool_response_expires_before_note_write(self):
+        import json
+        import sqlite3
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from agent import brain, live
+
+        replies = iter([{"werkzeug": "position"}, {"aktion": "gehen", "notiz": "veraltet"},
+                        {"aktion": "warten", "notiz": "frisch"}])
+
+        def post(path, payload, timeout=None):
+            return {"choices": [{"message": {"content": json.dumps(next(replies))}}]}
+
+        with (tempfile.TemporaryDirectory() as root,
+              patch.object(live, "health_ok", return_value=True),
+              patch.object(brain.Brain, "_post", side_effect=post),
+              patch.object(brain.Brain, "reflect", return_value={}),
+              patch.object(brain.Brain, "memory_update", return_value={})):
+            rows = self.simulate(1, controls=[None, "pause"] + [None] * 560 + ["resume"],
+                                 flags=["--no-autopilot"], server="http://local.invalid", profile=root)
+            self.assertEqual(rows[0]["action"]["aktion"], "warten")
+            db = sqlite3.connect(Path(root) / "life.sqlite")
+            try:
+                self.assertEqual(db.execute("SELECT note FROM live_notes").fetchall(), [("frisch",)])
+            finally:
+                db.close()
+
+    def test_report_cli_pairs_live_tool_reply(self):
+        import json
+        import subprocess
+        import sys
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch
+        from agent import brain, live, chatreport
+
+        outputs = iter([{"werkzeug": "position"}, {"aktion": "warten", "sagen": "PrivatAntwort"}])
+
+        def post(path, payload, timeout=None):
+            return {"model": "Synthetic4B", "choices": [{"message": {"content": json.dumps(next(outputs))}}]}
+
+        with (tempfile.TemporaryDirectory() as root,
+              patch.object(live, "health_ok", return_value=True),
+              patch.object(brain.Brain, "_post", side_effect=post),
+              patch.object(brain.Brain, "reflect", return_value={}),
+              patch.object(brain.Brain, "memory_update", return_value={})):
+            self.simulate(1, inputs=[["PrivatFrage?"]], flags=["--no-autopilot"],
+                          server="http://local.invalid", profile=root)
+            cli = Path(__file__).resolve().parents[1] / "tools" / "chat_report.py"
+            out = subprocess.check_output([sys.executable, str(cli), root, "--json"], text=True)
+            self.assertNotIn("Privat", out)
+            report = json.loads(out)
+            self.assertEqual(report["tools"], {"position": 1})
+            self.assertEqual(report["controls"]["stop"], 1)
+            self.assertEqual(report["counts"]["paired"], 1)
+            self.assertEqual(report["counts"]["budget_errors"], 0)
+            self.assertEqual(report["models"]["Synthetic4B"]["response_label"], 1)
+            diag = Path(root) / "diagnostics.jsonl"
+            events = [json.loads(line) for line in diag.read_text().splitlines()]
+            next(e for e in events if e["event"] == "published")["request_id"] = "wrong"
+            events.append(next(e for e in events if e["event"] == "tool"))
+            diag.write_text("".join(json.dumps(e) + "\n" for e in events))
+            counts = chatreport.analyze(root)["counts"]
+            self.assertEqual(counts["paired"], 0)
+            self.assertGreater(counts["pairing_errors"], 0)
+            self.assertEqual(counts["budget_errors"], 1)
+
+    def test_optional_queries_in_live_loop(self):
+        import json
+        from unittest.mock import patch
+        from agent import brain, live
+
+        commands = iter(["orte", "route 1", "notizen", "untersuche 4:1", "erfahrungen #41 #42"])
+        def scan(pose, known):
+            # An independent scan for every snapshot, even on a stationary turn.
+            if known is not None and not known:
+                return {"stone": dict(name="Frischer Stein", x=0, y=1, source="geometry",
+                                     distance=1, bearing=0, confidence=.8)}, []
+            return {}, []
+        results = []
+
+        def post(path, payload, timeout=None):
+            if "werkzeug" in str(payload["response_format"]):
+                output = {"werkzeug": next(commands)}
+            else:
+                results.append(payload["messages"][1]["content"][0]["text"].splitlines()[0])
+                output = {"aktion": "gehen" if len(results) == 1 else "warten",
+                          "dauer_s": .5, "notiz": {1: "Vorgänger", 2: "Testzeile"}.get(len(results), "")}
+            return {"choices": [{"message": {"content": json.dumps(output)}}]}
+
+        with (patch.object(live, "health_ok", return_value=True),
+              patch.object(live.W, "OBJECTS_READY", True),
+              patch.object(live.perception.Eyes, "scan", side_effect=scan),
+              patch.object(brain.Brain, "_post", side_effect=post),
+              patch.object(brain.Brain, "reflect", return_value={}),
+              patch.object(brain.Brain, "memory_update", return_value={})):
+            import tempfile
+            with tempfile.TemporaryDirectory() as root:
+                from pathlib import Path
+                events = [dict(id=i, tick=i-40, world_id=live.W.NAME, art="erlebnis", text="Test",
+                               origin="world", epistemic_status="confirmed",
+                               evidence_refs=[dict(kind="cell_entered", tick=i-40)]) for i in (41, 42)]
+                (Path(root) / "memory.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+                self.simulate(5, flags=["--no-autopilot"], server="http://local.invalid", profile=root)
+                commands = iter(["route 1", "notizen @1", "untersuche 4:1"])
+                self.simulate(3, flags=["--no-autopilot"], server="http://local.invalid", profile=root)
+            commands = iter(["notizen @1"])
+            self.simulate(1, flags=["--no-autopilot"], server="http://local.invalid")
+        expected = ["wegpunkte", "rueckweg", "Testzeile", "Frischer Stein", "abstand_ticks",
+                    "rueckweg", "Vorgänger", "Andere Sichtaufnahme", "Fassung nicht"]
+        self.assertEqual(len(results), len(expected))
+        for marker, line in zip(expected, results):
+            self.assertIn(marker, line)
 
     def test_reflection_and_handoff_share_sources(self):
         from unittest.mock import patch
