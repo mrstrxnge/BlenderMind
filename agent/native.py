@@ -139,13 +139,15 @@ class Session:
 def background_frame(session, pose, path):
     """Only used by background smoke tests. Restore every setting touched."""
     from math import radians
+    from agent.native_actor import require_clear_view
+    require_clear_view()
     scene = session.scene
     r = scene.render
     data = bpy.data.cameras.new("Temporary test eye")
     eye = bpy.data.objects.new("Temporary test eye", data)
     scene.collection.objects.link(eye)
     x,y,yaw = pose
-    eye.location = (x,y,session.city["ground_z"]+1.6)
+    eye.location = (x,y,session.city["ground_z"]+maps.EYE_HEIGHT)
     eye.rotation_euler = (radians(82),0,-radians(yaw))
     data.angle = radians(100)
     settings = [(scene,'camera',eye), (r,'resolution_x',448), (r,'resolution_y',336),

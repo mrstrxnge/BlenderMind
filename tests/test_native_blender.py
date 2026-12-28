@@ -46,3 +46,6 @@ class NativeTests(unittest.TestCase):
 
     def test_in_place_edit_and_version(self):
         self.assertIn('ROUNDTRIP_OK', self.exercise('tests/native_roundtrip.py', 2))
+
+    def test_observer_actor_isolation(self):
+        self.assertIn("ACTOR_OK", self.exercise("tests/native_actor_fixture.py", 1))

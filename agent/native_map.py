@@ -4,6 +4,8 @@ from math import ceil, floor, degrees, isfinite
 import os
 
 STEP = .25
+# Eye center of the unrigged Lila model. This module is also imported without bpy.
+EYE_HEIGHT = .802
 
 
 def load(source):
@@ -35,6 +37,8 @@ def save_version(source, confirmed):
     """Exclusive sibling, same directory for relative paths. Never save over an existing file."""
     import bpy
     import uuid
+    from .native_actor import require_editor
+    require_editor()
     if not confirmed or bpy.context.mode != 'OBJECT' or bpy.data.filepath:
         raise ValueError("Only a confirmed, untitled document in Object Mode may be saved")
     # Blender writes to a fresh staging directory. A hard link publishes without replacing.
@@ -52,6 +56,8 @@ def save_version(source, confirmed):
 def project(scene, revision):
     import bpy
     from mathutils.bvhtree import BVHTree
+    from .native_actor import require_editor
+    require_editor()
     if scene != bpy.context.scene or bpy.context.mode != 'OBJECT' or bpy.data.filepath:
         raise ValueError("Original session and Object Mode required")
     bpy.context.view_layer.update()
@@ -138,7 +144,9 @@ def sight(scene, pose, ground_z):
     from mathutils import Vector
     from math import cos, sin, radians
     x, y, yaw = pose
-    origin = Vector((x, y, ground_z + 1.6))
+    from .native_actor import require_clear_view
+    require_clear_view()
+    origin = Vector((x, y, ground_z + EYE_HEIGHT))
     deps = bpy.context.evaluated_depsgraph_get()
     hits = {}
     for pitch in (-8, -22, 8):

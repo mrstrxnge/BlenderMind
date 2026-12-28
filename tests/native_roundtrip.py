@@ -23,8 +23,21 @@ player.leaving = False
 event.type = 'X'
 native_view.BM_OT_Play.modal(player, None, event)
 assert commands[-1] == "stop"
+assert not player.keys
+player.leaving = False
+for key in ('LEFTMOUSE','RET','ESC'):
+    event.type = key
+    native_view.BM_OT_Play.modal(player,None,event)
+assert not player.typing and not player.look and not player.leaving and messages == ['b']
+for key in ('LEFTMOUSE','W','WINDOW_DEACTIVATE'):
+    event.type = key
+    native_view.BM_OT_Play.modal(player,None,event)
+assert not player.keys and not player.look
+event.type = 'ESC'
+native_view.BM_OT_Play.modal(player,None,event)
+assert player.leaving and commands[-1] == "edit"
 pos = Vector((0,0,0))
-native_view.move(pos,player.keys,0,.1)
+native_view.move(pos,{"W"},0,.1)
 assert abs(pos.y-.4) < .001
 assert native_view.png(1,1,bytes(4)).startswith(b'\x89PNG')
 native_view._session = None
@@ -97,6 +110,14 @@ try:
         raise AssertionError("Unconfirmed save")
     version = native.maps.save_version(args.map, True)
     assert not bpy.data.filepath and version != args.map
+    # Copy is an export. Continue playing the edited untitled map in the same profile.
+    profile = session.mind
+    session.start()
+    assert session.mind == profile and session.status['y'] == saved['y']
+    assert not native.maps.valid_pose(session.city, (4,pose,0))
+    session.command("edit")
+    assert session.worker.wait(timeout=15) == 0
+    assert not (session.run / 'log.jsonl').read_text()
     other = native.Session(SimpleNamespace(**{**vars(args), "map": version}))
     assert other.home != session.home and not (other.mind/"world.json").exists()
     scene = other.scene

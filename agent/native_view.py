@@ -10,7 +10,7 @@ import blf
 import gpu
 from bpy_extras.view3d_utils import location_3d_to_region_2d
 from mathutils import Euler, Matrix, Vector
-from . import native_map
+from . import native_actor, native_map
 from .native_link import atomic
 
 _session = None
@@ -35,10 +35,11 @@ def rotation(yaw, pitch):
 
 
 def draw_eye(session, pose, target):
+    native_actor.require_clear_view()
     ctx = bpy.context
     w,h = 448,336
     x,y,yaw = pose
-    eye = Matrix.Translation((x,y,session.city['ground_z']+1.6)) @ rotation(yaw,-8).to_matrix().to_4x4()
+    eye = Matrix.Translation((x,y,session.city['ground_z']+native_map.EYE_HEIGHT)) @ rotation(yaw,-8).to_matrix().to_4x4()
     f = 1/math.tan(math.radians(50))
     near,far = .05,1000
     projection = Matrix(((f,0,0,0),(0,f*w/h,0,0),
@@ -111,12 +112,14 @@ class BM_OT_Play(bpy.types.Operator):
         self.yaw,self.pitch = 0.,-12.
         self.window = context.window
         self.full = False
-        self.handle = self.timer = None
+        self.handle = self.timer = self.actor = None
         self.space = context.space_data
         self.previous = (self.space.shading.type,self.space.overlay.show_overlays,
                          self.space.show_gizmo,self.space.region_3d.view_matrix.copy(),
                          self.space.region_3d.view_distance,self.space.region_3d.view_perspective)
         try:
+            self.actor = native_actor.Actor(s.scene)
+            self.actor.show(s.status, s.city["ground_z"])
             self.space.overlay.show_overlays = False
             self.space.show_gizmo = False
             self.space.shading.type = 'RENDERED'
@@ -134,7 +137,7 @@ class BM_OT_Play(bpy.types.Operator):
 
     def draw_hud(self):
         ctx = bpy.context
-        if self.rendering or ctx.space_data != self.space:
+        if _session is None or self.rendering or ctx.space_data != self.space:
             return
         s = _session
         if self.pending and not self.leaving:
@@ -163,8 +166,10 @@ class BM_OT_Play(bpy.types.Operator):
             label(24,94+22*i,speaker+"    "+line[:110],17,mint)
         label(24,62,("› "+self.text[-90:]+"▏") if self.typing else "Enter   Nachricht schreiben",17)
         label(24,26,"WASD  fliegen    Q/E  Höhe    Klick  Umsehen    Leertaste  Pause    B / Esc  Bauen    X  Beenden",14)
-        # A spatial marker only in the observer view. No camera, mesh or HUD in the map.
-        point = Vector((data["x"],data["y"],s.city["ground_z"]+1.6))
+        if not self.actor.warning:
+            return
+        label(24,h-152,self.actor.warning,16,(1,.65,.25,1))
+        point = Vector((data["x"],data["y"],s.city["ground_z"]+native_map.EYE_HEIGHT))
         screen = location_3d_to_region_2d(ctx.region, self.space.region_3d, point)
         delta = point-self.pos
         if screen and delta.length > .1 and not s.scene.ray_cast(
@@ -174,6 +179,8 @@ class BM_OT_Play(bpy.types.Operator):
     def cleanup(self, context):
         global _playing
         _playing = False
+        if self.actor:
+            self.actor.close()
         if self.handle:
             bpy.types.SpaceView3D.draw_handler_remove(self.handle, 'WINDOW')
             self.handle = None
@@ -198,6 +205,9 @@ class BM_OT_Play(bpy.types.Operator):
 
     def request_frame(self,session,pose,path):
         # Schedule rendering in a draw callback where a GPU context is current.
+        # RNA writes belong in the timer, not in POST_PIXEL. Detach before
+        # rendering and keep detached through the matching geometric samples.
+        self.actor.hide()
         self.request = session.request
         self.pending = pose,path
         return False
@@ -220,6 +230,8 @@ class BM_OT_Play(bpy.types.Operator):
                     s.times["last300_timer_p95_ms"] = round(sorted(self.samples)[math.ceil(.95*len(self.samples))-1],2)
                     atomic(s.run/"viewport.json",s.times)
                     return {'FINISHED'}
+                if self.pending is None and not self.leaving:
+                    self.actor.show(s.status, s.city["ground_z"])
                 move(self.pos,self.keys,self.yaw,dt)
                 view = self.space.region_3d
                 view.view_perspective = 'PERSP'
@@ -241,7 +253,7 @@ class BM_OT_Play(bpy.types.Operator):
             key = event.type
             if self.typing:
                 if event.value == 'PRESS':
-                    if key in ('RET','NUMPAD_ENTER','ESC'):
+                    if key in ('RET','NUMPAD_ENTER','ESC') and not event.is_repeat:
                         if key != 'ESC':
                             s.chat(self.text)
                         self.text,self.typing = "",False
@@ -256,6 +268,8 @@ class BM_OT_Play(bpy.types.Operator):
                 self.pitch = max(-85,min(85,self.pitch+.22*(event.mouse_y-event.mouse_prev_y)))
             elif event.value == 'PRESS' and not event.is_repeat:
                 if key in ('ESC','B','X'):
+                    self.look = False
+                    self.keys.clear()
                     self.leaving = True
                     s.command('stop' if key == 'X' else 'edit')
                 elif key == 'SPACE':
@@ -265,6 +279,7 @@ class BM_OT_Play(bpy.types.Operator):
                     self.look = not self.look
                 elif key in ('RET','NUMPAD_ENTER'):
                     self.keys.clear()
+                    self.look = False
                     self.typing = True
         return {'RUNNING_MODAL'}
 
@@ -311,6 +326,7 @@ def install(session):
         global _session
         if session.worker and session.worker.poll() is None:
             session.command("edit")
+        native_actor.before_load()
         _session = None
         bpy.types.VIEW3D_HT_header.remove(header)
 
