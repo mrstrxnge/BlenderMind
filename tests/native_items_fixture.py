@@ -16,7 +16,13 @@ bpy.ops.mesh.primitive_cube_add(size=.14, location=(0,.9,.07))
 box = bpy.context.object
 box.name = "Testbox"
 mat = bpy.data.materials.new("Orange")
+# Newer Blender builds may create node materials by default. Viewport
+# diffuse_color alone leaves the shader grey when nodes are already active.
+if not mat.use_nodes:
+    mat.use_nodes = True
 mat.diffuse_color = (1,.25,0,1)
+shader = next(n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+shader.inputs["Base Color"].default_value = mat.diffuse_color
 box.data.materials.append(mat)
 bpy.ops.object.light_add(type="AREA",location=(0,0,4))
 bpy.context.object.data.energy = 600
