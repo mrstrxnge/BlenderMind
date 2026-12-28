@@ -116,3 +116,25 @@ def circle_blocked(x, y, r, colliders):
             if math.hypot(x - cx, y - cy) < r + cr - 1e-9:
                 return True
     return False
+
+
+def swept_box_hit(x, y, tx, ty, radius, colliders):
+    """Sweep a circle against the native projection, including rounded box corners."""
+    dx, dy = tx-x, ty-y
+    length = math.hypot(dx, dy)
+    if not length:
+        return circle_blocked(x, y, radius, colliders)
+    dx, dy = dx/length, dy/length
+    r = radius-1e-9
+    candidates = (colliders.near((x+tx)/2, (y+ty)/2, length/2+radius)
+                  if isinstance(colliders, ColliderIndex) else colliders)
+    for kind, *coords in candidates:
+        if kind != 'box':
+            continue
+        left, right, bottom, top = coords
+        if (_ray_box(x,y,dx,dy,left-r,right+r,bottom,top,length) is not None or
+                _ray_box(x,y,dx,dy,left,right,bottom-r,top+r,length) is not None or
+                any(_ray_circle(x,y,dx,dy,u,v,r,length) is not None
+                    for u in (left,right) for v in (bottom,top))):
+            return True
+    return False

@@ -107,7 +107,11 @@ def apply_action(state, world, action):
             if step <= 1e-9:
                 break
             x2, y2 = x + dx / d * step, y + dy / d * step
-            if not W.in_bounds(x2, y2, 0.3) or G.circle_blocked(x2, y2, W.CHAR_RADIUS, colliders):
+            # The nearest grid cell can be on the other side of a gap. Playback
+            # travels the entire link from the real pose, not just the grid nodes.
+            if (not W.in_bounds(x2, y2, 0.3) or G.circle_blocked(x2, y2, W.CHAR_RADIUS, colliders)
+                    or (W.CITY.get("native_version") and
+                        G.swept_box_hit(x, y, x2, y2, W.CHAR_RADIUS, colliders))):
                 hit = True
                 break
             yaw = normalize_yaw(math.degrees(math.atan2(dx, dy)))

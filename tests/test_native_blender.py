@@ -49,3 +49,21 @@ class NativeTests(unittest.TestCase):
 
     def test_observer_actor_isolation(self):
         self.assertIn("ACTOR_OK", self.exercise("tests/native_actor_fixture.py", 1))
+
+    def test_scaled_terrain_live(self):
+        self.source = self.root/'terrain.blend'
+        output = self.run_script("tests/native_terrain_fixture.py", self.source)
+        self.assertIn("TERRAIN_OK", output)
+        print(next(line for line in output.splitlines() if line.startswith("TERRAIN_METRICS")))
+        self.digest = hashlib.sha256(self.source.read_bytes()).digest()
+        text = self.exercise("agent/native.py", .4)
+        self.assertIn("NATIVE_OK", text)
+        print(next(line for line in text.splitlines() if line.startswith("NATIVE_OK")))
+        saved, = self.root.glob("state/test/*/mind/world.json")
+        state = json.loads(saved.read_text())
+        self.assertAlmostEqual(state["unit_scale"], .01)
+        self.assertAlmostEqual(state["y"], -9.52)
+        self.assertAlmostEqual(state["floor_m"], -59.952, places=3)
+
+    def test_linked_assets_and_version(self):
+        self.assertIn("RESOURCES_OK", self.run_script("tests/native_resources_fixture.py", self.root))

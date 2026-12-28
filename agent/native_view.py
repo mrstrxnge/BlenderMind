@@ -39,9 +39,11 @@ def draw_eye(session, pose, target):
     ctx = bpy.context
     w,h = 448,336
     x,y,yaw = pose
-    eye = Matrix.Translation((x,y,session.city['ground_z']+native_map.EYE_HEIGHT)) @ rotation(yaw,-8).to_matrix().to_4x4()
+    scale = session.city["scale"]
+    z = native_map.ground(session.city,x,y) + native_map.EYE_HEIGHT
+    eye = Matrix.Translation((x/scale,y/scale,z/scale)) @ rotation(yaw,-8).to_matrix().to_4x4()
     f = 1/math.tan(math.radians(50))
-    near,far = .05,1000
+    near,far = .05/scale,1000/scale
     projection = Matrix(((f,0,0,0),(0,f*w/h,0,0),
                          (0,0,(far+near)/(near-far),2*far*near/(near-far)),(0,0,-1,0)))
     buffer = gpu.types.GPUOffScreen(w,h)
@@ -108,18 +110,22 @@ class BM_OT_Play(bpy.types.Operator):
         self.last = time.monotonic()
         self.last_observer = 0.
         self.samples = deque(maxlen=300)
-        self.pos = Vector((s.status['x'],s.status['y']-3,s.city['ground_z']+2))
+        self.scale = s.city["scale"]
+        z = native_map.ground(s.city,s.status['x'],s.status['y'])
+        self.pos = Vector((s.status['x'],s.status['y']-3,z+2))
         self.yaw,self.pitch = 0.,-12.
         self.window = context.window
         self.full = False
         self.handle = self.timer = self.actor = None
         self.space = context.space_data
+        self.clips = self.space.clip_start,self.space.clip_end
         self.previous = (self.space.shading.type,self.space.overlay.show_overlays,
                          self.space.show_gizmo,self.space.region_3d.view_matrix.copy(),
                          self.space.region_3d.view_distance,self.space.region_3d.view_perspective)
         try:
             self.actor = native_actor.Actor(s.scene)
-            self.actor.show(s.status, s.city["ground_z"])
+            self.actor.show(s.status, z, self.scale)
+            self.space.clip_start,self.space.clip_end = .05/self.scale,1000/self.scale
             self.space.overlay.show_overlays = False
             self.space.show_gizmo = False
             self.space.shading.type = 'RENDERED'
@@ -169,11 +175,12 @@ class BM_OT_Play(bpy.types.Operator):
         if not self.actor.warning:
             return
         label(24,h-152,self.actor.warning,16,(1,.65,.25,1))
-        point = Vector((data["x"],data["y"],s.city["ground_z"]+native_map.EYE_HEIGHT))
+        z = native_map.ground(s.city,data["x"],data["y"])
+        point = Vector((data["x"],data["y"],z+native_map.EYE_HEIGHT))/self.scale
         screen = location_3d_to_region_2d(ctx.region, self.space.region_3d, point)
-        delta = point-self.pos
+        delta = point-self.pos/self.scale
         if screen and delta.length > .1 and not s.scene.ray_cast(
-                ctx.evaluated_depsgraph_get(),self.pos,delta.normalized(),distance=delta.length)[0]:
+                ctx.evaluated_depsgraph_get(),self.pos/self.scale,delta.normalized(),distance=delta.length)[0]:
             label(screen.x-18,screen.y,"● Lila",18,mint)
 
     def cleanup(self, context):
@@ -190,6 +197,7 @@ class BM_OT_Play(bpy.types.Operator):
         if self.full and context.screen.show_fullscreen:
             bpy.ops.screen.screen_full_area(use_hide_panels=True)
         shading,overlay,gizmo,matrix,distance,perspective = self.previous
+        self.space.clip_start,self.space.clip_end = self.clips
         self.space.shading.type = shading
         self.space.overlay.show_overlays = overlay
         self.space.show_gizmo = gizmo
@@ -231,13 +239,14 @@ class BM_OT_Play(bpy.types.Operator):
                     atomic(s.run/"viewport.json",s.times)
                     return {'FINISHED'}
                 if self.pending is None and not self.leaving:
-                    self.actor.show(s.status, s.city["ground_z"])
+                    z = native_map.ground(s.city,s.status["x"],s.status["y"])
+                    self.actor.show(s.status,z,self.scale)
                 move(self.pos,self.keys,self.yaw,dt)
                 view = self.space.region_3d
                 view.view_perspective = 'PERSP'
                 view.view_distance = .1
                 view.view_rotation = rotation(self.yaw,self.pitch)
-                view.view_location = self.pos + view.view_rotation @ Vector((0,0,-.1))
+                view.view_location = self.pos/self.scale + view.view_rotation @ Vector((0,0,-.1))
                 if now-self.last_observer > .15:
                     atomic(s.run/"observer.json",dict(x=self.pos.x,y=self.pos.y,yaw=self.yaw,t=time.time()))
                     self.last_observer = now
@@ -302,7 +311,11 @@ class BM_OT_Version(bpy.types.Operator):
         if not getattr(self, "requested", False):
             return {'CANCELLED'}
         self.requested = False
-        path = native_map.save_version(_session.args.map, True)
+        try:
+            path = native_map.save_version(_session.args.map, True)
+        except (ValueError, RuntimeError, OSError) as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
         self.report({'INFO'}, path.name)
         return {'FINISHED'}
 

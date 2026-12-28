@@ -48,7 +48,7 @@ class Actor:
             self.warning = "Figur fehlt · Positionsmarke (" + type(exc).__name__ + ")"
             print("NATIVE_ACTOR_FALLBACK", repr(exc), flush=True)
 
-    def show(self, status, ground):
+    def show(self, status, ground, scale=1.):
         if self.instance is None:
             return
         body = status.get('body', {})
@@ -56,7 +56,8 @@ class Actor:
                 -body.get('sway', 0.), -radians(status['yaw']))
         if pose != self.pose:
             # Same live torso values as SceneKit, mapped from Y-up to Blender Z-up.
-            self.instance.location = pose[:3]
+            self.instance.location = tuple(v/scale for v in pose[:3])
+            self.instance.scale = (1/scale,)*3
             self.instance.rotation_euler = pose[3:]
             self.pose = pose
         if not self.linked:

@@ -95,6 +95,9 @@ def in_bounds(x, y, margin=0.3):
 
 def height_at(x, y):
     """Bodenhöhe (bilinear aus der Höhenkarte; sonst ground_z). Für Figur/Kamera in Blender + App."""
+    if CITY.get("native_version") == 1 and CITY.get("terrain"):
+        from .native_terrain import ground
+        return ground(CITY, x, y)
     hm = _HEIGHTMAP
     if not hm:
         return GROUND_Z

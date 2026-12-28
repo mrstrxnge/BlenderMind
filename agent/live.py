@@ -408,6 +408,7 @@ def main(argv):
             x, y, yaw = playback.checkpoint_pose(at)
             write_atomic(mind.world_path, {
                 "tick": tick, "x": x, "y": y, "yaw": yaw,
+                **({"unit_scale": W.CITY.get("scale", 1.), "floor_m": W.height_at(x,y)} if native else {}),
                 "boredom": boredom, "t": round(time.time(), 1),
             })
             mind.world = {"tick": tick, "boredom": boredom}

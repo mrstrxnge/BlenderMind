@@ -67,13 +67,24 @@ class Session:
             raise RuntimeError("Live is still running")
         start = time.monotonic()
         revision = uuid4().hex
+        maps.resources(self.args.map)
         city = maps.project(self.scene, revision)
         pose = city["spawn"]
-        saved = read(self.mind / "world.json")
+        checkpoint = self.mind / "world.json"
+        saved = read(checkpoint)
+        if checkpoint.exists() and not saved:
+            raise ValueError("Leerer Spielstand. Sicherung prüfen.")
         if saved:
-            pose = [saved[k] for k in ("x","y","yaw")]
+            if not isinstance(saved, dict) or saved.get("unit_scale", 1.) != city["scale"]:
+                raise ValueError("Geänderter Maßstab. Als separate Karte öffnen.")
+            pose = [saved.get(k) for k in ("x","y","yaw")]
         if not maps.valid_pose(city, pose):
             raise ValueError("Standort blockiert oder kein Boden. Karte korrigieren.")
+        height = maps.ground(city, *pose[:2])
+        if saved and "floor_m" in saved:
+            old = saved["floor_m"]
+            if type(old) not in (int,float) or not abs(old-height) <= .15:
+                raise ValueError("Boden unter der gespeicherten Position hat sich geändert.")
         self.city, self.revision = city, revision
         self.status = dict(zip(("x","y","yaw"),pose))
         self.run = self.home / revision
@@ -111,7 +122,8 @@ class Session:
 
     def ready(self, request):
         hits = [] if self.args.no_resident_tools else maps.sight(
-            self.scene, request["pose"], self.city["ground_z"])
+            self.scene, request["pose"], maps.ground(self.city, *request["pose"][:2]),
+            self.city["scale"])
         atomic(self.run / "ready.json", dict(request=request, hits=hits))
 
     def poll(self, render):
@@ -147,14 +159,16 @@ def background_frame(session, pose, path):
     eye = bpy.data.objects.new("Temporary test eye", data)
     scene.collection.objects.link(eye)
     x,y,yaw = pose
-    eye.location = (x,y,session.city["ground_z"]+maps.EYE_HEIGHT)
+    scale = session.city["scale"]
+    eye.location = (x/scale,y/scale,(maps.ground(session.city,x,y)+maps.EYE_HEIGHT)/scale)
+    data.clip_start, data.clip_end = .05/scale, 1000/scale
     eye.rotation_euler = (radians(82),0,-radians(yaw))
     data.angle = radians(100)
     settings = [(scene,'camera',eye), (r,'resolution_x',448), (r,'resolution_y',336),
                 (r,'resolution_percentage',100), (r,'use_compositing',False), (r,'use_sequencer',False),
                 (r,'use_border',False), (r,'use_multiview',False),
                 (r.image_settings,'file_format','PNG'), (r,'filepath',str(path))]
-    if scene.render.engine.startswith("BLENDER_EEVEE") and hasattr(scene, "eevee"):
+    if scene.render.engine.startswith("BLENDER_EEVEE") and hasattr(getattr(scene, "eevee", None), "taa_render_samples"):
         settings.append((scene.eevee,'taa_render_samples',1))
     previous = []
     try:

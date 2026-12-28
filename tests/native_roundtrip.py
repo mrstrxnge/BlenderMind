@@ -84,6 +84,27 @@ try:
     assert saved["tick"] == 0 and read(session.run/"meta.json")["ticks_dieser_lauf"] == 0
     assert not (session.run / 'log.jsonl').read_text()
     assert scene is bpy.context.scene and scene.camera is None and not bpy.data.cameras
+    # Never reinterpret a checkpoint in different units or silently drop it
+    # onto a different elevation after editing.
+    floor = scene.objects["Floor"]
+    floor.location.z = -2.
+    try:
+        session.start()
+    except ValueError as exc:
+        assert "Boden" in str(exc), exc
+    else:
+        raise AssertionError("Resumed on a different level")
+    floor.location.z = 0.
+    scene.unit_settings.system = 'METRIC'
+    scene.unit_settings.scale_length = 2.
+    try:
+        session.start()
+    except ValueError as exc:
+        assert "Maßstab" in str(exc), exc
+    else:
+        raise AssertionError("Reinterpreted old coordinates")
+    scene.unit_settings.scale_length = 1.
+    assert read(session.mind / "world.json") == saved
     wall.location.y = saved['y']
     try:
         session.start()

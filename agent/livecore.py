@@ -99,7 +99,10 @@ class Playback:
             fy = y - lateral*math.sin(a)+forward*math.cos(a)
             lift = .08*max(0.,-sign*math.sin(phase)) if walking else 0.
             body[side+"x"],body[side+"y"] = fx,fy
-            body[side+"z"] = W.height_at(fx,fy)+lift
+            # The native unrigged actor stands at its center. A decorative foot
+            # offset can extend outside the supported footprint near a drop.
+            floor = W.height_at(x,y) if W.CITY.get("native_version") else W.height_at(fx,fy)
+            body[side+"z"] = floor+lift
         return body
 
     def checkpoint_pose(self, now):
