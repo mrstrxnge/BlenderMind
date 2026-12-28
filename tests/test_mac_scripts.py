@@ -55,6 +55,50 @@ class MacScripts(unittest.TestCase):
         self.assertEqual(check(), 1)
         self.assertFalse((self.root / "unexpected").exists())
 
+    def test_revision_for_clean_dirty_detached_and_archive_builds(self):
+        script = (ROOT / "packaging/build_app.sh").read_text()
+        function = script[script.index("source_revision()"):script.index('echo "== 1/6')]
+        check = script[script.index('if [[ "$revision"'):script.index('/usr/libexec/PlistBuddy -c "Add')]
+        self.assertLess(script.index('Add :BMGitRevision'), script.index('codesign --force -s - "$APP"'))
+        def git(*args):
+            return subprocess.check_output(["git", "-C", self.root, *args], text=True).strip()
+        def stamp(during=":", path=self.root):
+            code = function + 'revision="$(source_revision || echo unknown)"\n' + during + '\n' + check + 'echo "$revision"'
+            return subprocess.check_output(["/bin/bash","-euc",code],cwd=path,
+                env=dict(os.environ,ROOT=str(path.resolve())),text=True,stderr=subprocess.PIPE).strip()
+        git("init", "-q")
+        project = self.root / "app/BlenderMind"
+        project.mkdir(parents=True)
+        src = self.root / "agent.py"
+        src.write_text("test")
+        git("add", "agent.py")
+        git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture")
+        git("checkout", "-q", "--detach")
+        sha = git("rev-parse", "HEAD")
+        # MacScripts places command stubs outside Git's tracked set.
+        (self.root / ".git/info/exclude").write_text("/*\n!/agent.py\n!/app/\n!/extra.py\n")
+        self.assertEqual(stamp(), sha)
+        self.assertEqual(stamp(path=project), "unknown")
+        with self.assertRaises(subprocess.CalledProcessError):
+            stamp("touch extra.py")
+        self.assertEqual(stamp(), sha+"-dirty")
+        (self.root / "extra.py").unlink()
+        self.assertEqual(stamp("touch app/BlenderMind/Info.plist"), sha)
+        (project / "Info.plist").unlink()
+        src.write_text("changed")
+        self.assertEqual(stamp(), sha+"-dirty")
+        git("add","agent.py")
+        self.assertEqual(stamp(), sha+"-dirty")
+
+    def test_launcher_version_source(self):
+        sources = ROOT / "app/BlenderMind/Sources"
+        swift = (sources / "Engine.swift").read_text()
+        for field in ("CFBundleShortVersionString", "CFBundleVersion", "BMGitRevision"):
+            self.assertIn('info["'+field+'"]', swift)
+        self.assertIn('Engine.isTestBundle ? "TEST" : "PRODUKTION"', swift)
+        self.assertIn('"--app-version", Engine.versionLabel', swift)
+        self.assertIn("Text(Engine.versionLabel)", (sources / "ContentView.swift").read_text())
+
     def test_failed_build_preserves_existing_work(self):
         (self.root / 'packaging').mkdir()
         (self.root / 'app/BlenderMind').mkdir(parents=True)

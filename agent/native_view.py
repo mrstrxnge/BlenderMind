@@ -280,10 +280,11 @@ class BM_OT_Play(bpy.types.Operator):
         mint = (.48,1,.78,1)
         mode = "Wechsel …" if self.leaving else "Pause" if self.paused else "Live"
         label(24,h-40,"BlenderMind    /    "+mode+"    ·    "+str(data.get("tick",0)),22,mint)
-        label(24,h-70,"   ".join(f"{k} {v:.0%}" for k,v in data.get("needs",{}).items()),14)
+        label(24,h-62,s.args.app_version,14,mint)
+        label(24,h-86,"   ".join(f"{k} {v:.0%}" for k,v in data.get("needs",{}).items()),14)
         if data.get("speech"):
-            label(24,h-124,"Lila    "+data["speech"][:110],17,mint)
-        label(24,h-98,"Gedanke    "+data.get("thought","")[:110])
+            label(24,h-138,"Lila    "+data["speech"][:110],17,mint)
+        label(24,h-112,"Gedanke    "+data.get("thought","")[:110])
         for i,(speaker,line) in enumerate(reversed(data.get("dialogue",[]))):
             label(24,94+22*i,speaker+"    "+line[:110],17,mint)
         label(24,62,("› "+self.text[-90:]+"▏") if self.typing else "Enter   Nachricht schreiben",17)
@@ -302,7 +303,7 @@ class BM_OT_Play(bpy.types.Operator):
                 label(edge-330,h-70,self.debug_error,14)
         if not self.actor.warning:
             return
-        label(24,h-152,self.actor.warning,16,(1,.65,.25,1))
+        label(24,h-166,self.actor.warning,16,(1,.65,.25,1))
         z = native_map.ground(s.city,data["x"],data["y"])
         point = Vector((data["x"],data["y"],z+native_map.EYE_HEIGHT))/self.scale
         screen = location_3d_to_region_2d(ctx.region, self.space.region_3d, point)
@@ -527,6 +528,7 @@ def header(self,context):
     if _session and not _playing and context.scene == _session.scene:
         self.layout.operator("wm.bm_native_play", icon='PLAY')
         self.layout.operator("wm.bm_native_version", text="Version speichern",icon='FILE_TICK')
+        self.layout.label(text=_session.args.app_version)
         if _notice:
             self.layout.label(text=_notice[:70])
 

@@ -66,3 +66,50 @@ Blender vor dem Launcher schließen. Die Paketprüfung startet und beendet keine
 Ein bestehender Build oder laufende Prozesse bleiben unangetastet. Für jeden Versuch ein neues Ausgabeziel verwenden.
 Der normale Build ohne Testschalter verwendet das native Profil des Kontos. Für die isolierte Abnahme ausschließlich die Test-App verwenden.
 Ein erfolgreicher Strukturtest belegt keine stabilen Bildanfragen. Den früheren SIGSEGV mit realen Live-Bildern gesondert prüfen.
+
+## Build erkennen und normal installieren
+
+Der Paketbau liest den Commit vor XcodeGen und schreibt ihn vor der Signatur als
+`BMGitRevision` in die Info.plist. Der Launcher zeigt Version und Build aus derselben
+Plist, zwölf Git-Stellen und das aus der Bundle-ID bestimmte Profil. Dieselbe Zeile
+steht auch ohne F3 im Spiel und im Kopf der 3D-Ansicht beim Bauen. In der Test-App
+muss an allen drei Stellen TEST stehen. B wechselt außerhalb des Chats zum Bauen.
+Eine alte App ohne Anzeige ist kein Nachweis für diesen Stand.
+
+`-dirty` bezeichnet lokale Änderungen einschließlich Index und nicht ignorierter
+neuer Dateien vor dem Build. Bei einem Quellarchiv ohne Git steht dort „Git unbekannt“.
+Direktes Xcode-Bauen ohne Paketierung liefert ebenfalls keine Revision. „Override“
+kennzeichnet externe Ressourcen oder Server per Umgebung. Der Stempel identifiziert
+den Quellstand, keine lokalen Modellgewichte oder externen Bibliotheken.
+Die Versionsnummern werden in `app/BlenderMind/project.yml` gepflegt.
+
+Für die normale App im frischen, auf den vereinbarten SHA geprüften Checkout mit
+vorhandenen Gewichten in `models/` ausführen. Das Zielverzeichnis muss neu sein.
+
+~~~sh
+set -eu
+unset BM_TEST_YARD BM_RESOURCES BM_LLAMA_SERVER
+test -z "$(git status --porcelain --untracked-files=normal)"
+sha="$(git rev-parse HEAD)"
+out="$(mktemp -d)/output"
+BM_DIST_DIR="$out" BM_TEST_PROFILE=0 bash packaging/build_app.sh 35-4b --dmg
+app="$out/BlenderMind.app"
+plist="$app/Contents/Info.plist"
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")" = com.mrstrxnge.blendermind
+test "$(/usr/libexec/PlistBuddy -c 'Print :BMGitRevision' "$plist")" = "$sha"
+codesign --verify --strict "$app"
+hdiutil verify "$out/BlenderMind-35-4b.dmg"
+bash tools/acceptance_app.sh "$app"
+python3 tools/check_packaging_paths.py "$app/Contents/Resources"
+echo "$app"
+~~~
+
+Kein `--install` verwenden, es entfernt das alte Bundle ohne Sicherung. Testpakete
+mit Kennung `.yardtest` nie als normale App installieren. Vor dem Austausch alle
+betroffenen Instanzen nach Sichern der Arbeit schließen. Bestehendes Bundle mit
+`ditto` in einen neuen dauerhaften Backup-Ordner kopieren und mit `diff -qr`
+vergleichen. Die neue App separat bereitstellen und Signatur sowie Kennung erneut
+prüfen. Erst dann am Ziel tauschen. Bei Fehler das gesicherte Bundle wiederherstellen.
+Keine Profile verschieben oder löschen. Die normale App explizit über
+`open /Applications/BlenderMind.app` starten und auf PRODUKTION und den erwarteten
+Kurzcommit prüfen. Ein Start an einem anderen Pfad ersetzt die installierte App nicht.

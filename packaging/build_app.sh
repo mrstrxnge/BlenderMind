@@ -33,7 +33,7 @@ case "$MODEL" in
   *) echo "Modell: 35-4b | 35-2b | lfm3-2b | 8b | 4b" >&2; exit 2 ;;
 esac
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
 APP_NAME="BlenderMind"
 DIST="$ROOT/dist"
 # Bauen/Signieren in $TMPDIR, nicht auf dem Desktop: dort setzt macOS FinderInfo-
@@ -49,6 +49,18 @@ GGML_LIB="/opt/homebrew/opt/ggml/lib"
 OPENSSL_LIB="/opt/homebrew/opt/openssl@4/lib"
 OMP_LIB="/opt/homebrew/opt/libomp/lib"
 
+# Capture the checkout before XcodeGen rewrites generated files. Never adopt
+# a surrounding repository's revision when building a source archive.
+source_revision() {
+  local top sha changes
+  top="$(git -C "$ROOT" rev-parse --show-toplevel 2>/dev/null)" || return 1
+  [[ "$top" == "$ROOT" ]] || return 1
+  sha="$(git -C "$ROOT" rev-parse --verify HEAD 2>/dev/null)" || return 1
+  changes="$(git -C "$ROOT" status --porcelain=v1 --untracked-files=normal --ignore-submodules=none -- "$@")" || return 1
+  if [[ -n "$changes" ]]; then sha="$sha-dirty"; fi
+  printf '%s' "$sha"
+}
+
 echo "== 1/6 Xcode-Build"
 DD="$WORK/dd"
 # xcodegen also writes into the checkout. Lock before touching any shared output.
@@ -58,6 +70,7 @@ if ! mkdir "$LOCK"; then
   exit 1
 fi
 trap 'rmdir "$LOCK"; rm -rf -- "$WORK"' EXIT
+revision="$(source_revision || echo unknown)"
 if [[ -n "${BM_DIST_DIR:-}" ]]; then
   [[ "$BM_DIST_DIR" == /* ]] || { echo "BM_DIST_DIR muss absolut sein." >&2; exit 2; }
   DIST="$BM_DIST_DIR"
@@ -120,6 +133,18 @@ done
 if [[ "$TEST_PROFILE" == 1 ]]; then
   /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.mrstrxnge.blendermind.yardtest' "$APP/Contents/Info.plist"
 fi
+
+# Only XcodeGen outputs may change during a clean build. A moving HEAD
+# or newly modified source invalidates the stamp, so don't sign that build.
+if [[ "$revision" != unknown ]]; then
+  current="$(source_revision . ':(exclude)app/BlenderMind/*.xcodeproj/**' ':(exclude)app/BlenderMind/Info.plist' || echo unknown)"
+  if [[ "${revision%-dirty}" != "${current%-dirty}" || ( "$revision" != *-dirty && "$current" == *-dirty ) ]]; then
+    echo "Quellstand während des Builds geändert. Bitte neu bauen." >&2
+    exit 1
+  fi
+fi
+/usr/libexec/PlistBuddy -c "Add :BMGitRevision string $revision" "$APP/Contents/Info.plist"
+echo "Git: $revision · BM_TEST_PROFILE=$TEST_PROFILE"
 
 echo "== 5/6 Signieren"
 codesign --force -s - "$APP"

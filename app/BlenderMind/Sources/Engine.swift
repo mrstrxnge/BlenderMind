@@ -26,6 +26,19 @@ final class Engine: ObservableObject {
 
     // Only the explicitly packaged synthetic test app uses a disposable profile.
     static let isTestBundle = Bundle.main.bundleIdentifier == "com.mrstrxnge.blendermind.yardtest"
+    static let versionLabel: String = {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let version = info["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info["CFBundleVersion"] as? String ?? "?"
+        let stamp = info["BMGitRevision"] as? String ?? "unknown"
+        let git = stamp == "unknown" ? "Git unbekannt" :
+            String(stamp.prefix(12)) + (stamp.hasSuffix("-dirty") ? "-dirty" : "")
+        let profile = Engine.isTestBundle ? "TEST" : "PRODUKTION"
+        let env = ProcessInfo.processInfo.environment
+        let external = ["BM_RESOURCES", "BM_LLAMA_SERVER"].contains { env[$0]?.isEmpty == false }
+        return "v\(version) (Build \(build)) · \(git) · \(profile)" + (external ? " · Override" : "")
+    }()
+
     let supportDir: URL = {
         if Engine.isTestBundle {
             let root = URL(fileURLWithPath: "/private/tmp", isDirectory: true)
@@ -173,6 +186,7 @@ final class Engine: ObservableObject {
             child.arguments = ["--factory-startup", "-Y", "--python-exit-code", "1",
                                "-P", self.resourceURL("agent/native.py").path, "--",
                                "--map", source.path, "--root", root.path,
+                               "--app-version", Engine.versionLabel,
                                "--model-label", model.id, "--server", "http://127.0.0.1:\(port)"]
             var env = ProcessInfo.processInfo.environment
             env["BLENDER_USER_RESOURCES"] = dir.appendingPathComponent("blender").path

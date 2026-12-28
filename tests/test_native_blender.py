@@ -29,7 +29,8 @@ class NativeTests(unittest.TestCase):
         fake = self.root / 'input.json'
         fake.write_text(json.dumps(dict(actions=[dict(aktion="gehen", dauer_s=duration)])))
         text = self.run_script(script, '--map', self.source, '--root', self.root/'state',
-                               '--fake-brain', fake, '--test-ticks', '1')
+                               '--fake-brain', fake, '--test-ticks', '1',
+                               '--app-version', 'v1.0 (Build 1) · 0123456789ab-dirty · TEST')
         self.assertEqual(hashlib.sha256(self.source.read_bytes()).digest(), self.digest)
         for pattern in ('*.usdz','*.glb','*.gltf','world.blend','live.blend'):
             self.assertFalse(list(self.root.rglob(pattern)))

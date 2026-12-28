@@ -51,6 +51,19 @@ from agent.native_link import read
 
 args = native.options(sys.argv[sys.argv.index('--')+1:])
 session = native.Session(args)
+assert args.app_version == 'v1.0 (Build 1) · 0123456789ab-dirty · TEST'
+native_view._session = session
+from unittest.mock import Mock
+layout = Mock()
+native_view.header(SimpleNamespace(layout=layout), bpy.context)
+layout.label.assert_any_call(text=args.app_version)
+hud = SimpleNamespace(space=None, pending=None, rendering=False, paused=False, leaving=False,
+                      typing=False, debug=False, debug_error="", actor=SimpleNamespace(warning=""))
+ctx = SimpleNamespace(space_data=None, region=SimpleNamespace(width=900,height=600))
+with patch.object(native_view,"bpy",context=ctx), patch.object(native_view,"label") as draw:
+    native_view.BM_OT_Play.draw_hud(hud)
+    assert sum(call.args[2] == args.app_version for call in draw.call_args_list) == 1
+native_view._session = None
 try:
     native.Session(args)
 except BlockingIOError:

@@ -23,6 +23,7 @@ def options(argv):
     parser = argparse.ArgumentParser()
     parser.add_argument("--map", required=True, type=Path)
     parser.add_argument("--root", required=True, type=Path)
+    parser.add_argument("--app-version", default="Direktstart · App-Version unbekannt")
     parser.add_argument("--model-label", default="unknown")
     parser.add_argument("--test-ticks", type=int, default=0)
     parser.add_argument("--no-autopilot", action="store_true")
@@ -31,6 +32,8 @@ def options(argv):
     group.add_argument("--server")
     group.add_argument("--fake-brain", type=Path)
     args = parser.parse_args(argv)
+    if not args.app_version.isprintable() or not 0 < len(args.app_version) <= 100:
+        parser.error("Invalid app version label")
     if args.server:
         url = urlsplit(args.server)
         if (url.scheme != 'http' or url.hostname != '127.0.0.1' or not url.port
