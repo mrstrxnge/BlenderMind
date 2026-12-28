@@ -169,7 +169,7 @@ def _decision_fields(pairs):
     return obj
 
 
-def validate_action(obj):
+def validate_action(obj, *, native=False):
     """Prüft/klemmt eine Modell-Aktion. Rückgabe (action, warnings)."""
     if not isinstance(obj, dict):
         raise ValueError("Aktion ist kein JSON-Objekt")
@@ -189,7 +189,7 @@ def validate_action(obj):
 
     warnings = []
     aktion = obj.get("aktion")
-    if aktion not in ALLOWED_ACTIONS:
+    if aktion not in ALLOWED_ACTIONS and not (native and aktion == "interagieren"):
         warnings.append(f"unbekannte Aktion {aktion!r} → warten")
         aktion = "warten"
 
@@ -433,16 +433,28 @@ class Brain:
                 "Beziehe sie in deine Überlegungen ein. Ihre Herkunft ergibt sich nicht aus dem Bild allein. "
                 "Das Ich der empfangenen Worte bezeichnet die sprechende Person, nicht dich. "
                 "Wenn du antwortest, geh in `sagen` direkt auf die letzten Worte ein. Du kannst auch schweigen.")
-        schema = ACTION_SCHEMA
+        native = getattr(self, "native_actions", False)
+        action_schema = ACTION_SCHEMA
+        if native:
+            import copy
+            action_schema = copy.deepcopy(ACTION_SCHEMA)
+            action_schema["properties"]["aktion"]["enum"].append("interagieren")
+            messages[0]["content"] = messages[0]["content"].replace(
+                '"gehen"|"drehen"|"warten"', '"gehen"|"drehen"|"warten"|"interagieren"'
+            ).replace("Augenhöhe 1,6 m","Augenhöhe 0,8 m")
+            messages[0]["content"] += (
+                "\ninteragieren: optionaler Versuch direkt vor dir im unteren Blickfeld. "
+                "Nur als aktuelle Aktion, nicht im Plan. Die Folge ergibt sich aus der Welt.")
+        schema = action_schema
         if intents:
-            schema = {"oneOf": [ACTION_SCHEMA, INTENT_SCHEMA]}
+            schema = {"oneOf": [action_schema, INTENT_SCHEMA]}
             messages[0]["content"] += (' Alternativ nur {"intent":"explore"} zum Erkunden'
                                        ' oder {"intent":"rest"} zum Ausruhen. Keine Koordinaten.')
         tools = getattr(self, "resident_tools", None)
         final_schema = schema
         base_system = messages[0]["content"]
         if tools:
-            schema = {"oneOf": [ACTION_SCHEMA, *([INTENT_SCHEMA] if intents else []), RT.SCHEMA]}
+            schema = {"oneOf": [action_schema, *([INTENT_SCHEMA] if intents else []), RT.SCHEMA]}
             messages[0]["content"] += RT.HELP
         payload = {
             "messages": messages, "temperature": 0.2, "max_tokens": 700 if fast else 1000,
@@ -506,16 +518,16 @@ class Brain:
                 if isinstance(obj, dict) and "intent" in obj:
                     if not intents or set(obj) != {"intent"} or obj["intent"] not in ("explore", "rest"):
                         raise _ClassifiedError("schema_violation", "Intent nicht zugelassen")
-                elif tools and isinstance(obj, dict):
+                elif isinstance(obj, dict) and (tools or obj.get("aktion") == "interagieren"):
                     # Keep defaults for omitted optional fields used by older clients.
-                    if (obj.get("aktion") not in ALLOWED_ACTIONS
+                    if (obj.get("aktion") not in action_schema["properties"]["aktion"]["enum"]
                             or obj.keys() - ACTION_SCHEMA["properties"].keys()
                             or type(obj.get("dauer_s", 1)) not in (float, int)
                             or type(obj.get("richtung_grad", 0)) is not int
                             or any(not isinstance(obj[k], str) for k in ("notiz", "merk", "sagen") if k in obj)):
                         raise _ClassifiedError("schema_violation", "Keine gültige Aktion")
                 try:
-                    action, warnings = validate_action(obj)
+                    action, warnings = validate_action(obj, native=native)
                 except Exception as ve:  # noqa: BLE001
                     raise _ClassifiedError("schema_violation", f"{type(ve).__name__}: {ve}")
                 usage = res.get("usage") or {}

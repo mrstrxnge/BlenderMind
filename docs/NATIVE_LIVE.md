@@ -4,6 +4,45 @@ Die Mac-App startet ausschließlich den nativen Blender-Spielmodus. Modell ausw�
 
 Die separate Foundation-Entwicklungsumgebung und historische Exportwerkzeuge im Checkout gehören nicht zum Spiel. Das Paket enthält die native Live-Logik, das Modell, Blender und den lokalen Server. [Bau und isolierte Abnahme](MAC_PACKAGING_ACCEPTANCE.md).
 
+## Bewegliche Gegenstände · erste Version
+
+1. Mit **B** in den Baumodus wechseln und das Ende des Workers abwarten. Im Objektmodus ein kleines, freistehendes Mesh auswählen. Mit **N** die Seitenleiste öffnen. Unter **BlenderMind → BlenderMind · Objekteigenschaften** die Schaltfläche **Beweglich** einschalten. Ein weiterer Klick entfernt die Markierung.
+2. Als einfaches Beispiel einen Würfel mit 14 cm Kantenlänge mittig 90 cm vor der Startposition platzieren. Bei Standardstart und flachem Boden auf Höhe 0 liegt sein Mittelpunkt in Metern bei (0, 0,90, 0,07). Kein Skript, kein Name und kein bestimmtes Material erforderlich. Die Markierung ausdrücklich über **Version speichern** in einer eigenen Karte sichern.
+3. **BlenderMind · Spielen** startet mit der aktuellen Bearbeitung. Bei ungültiger Geometrie bleibt der Editor offen. Die neu gespeicherte Datei beim nächsten Start separat auswählen. Ein anderer Dateipfad beginnt mit eigenem Profil.
+4. **F3** zeigt den Tragezustand und das letzte Ergebnis. **F4** zeigt die Sperrflächen. Lila kann die allgemeine Aktion `interagieren` selbst wählen. Eine ausbleibende Interaktion ist kein Fehler. Es gibt keinen Befehl zum Erzwingen, keine Belohnung, keine Objektliste und keine Information über die Markierung im Modellkontext.
+
+### Zulässige Gegenstände
+
+Die Funktion ist für einfache, geschlossene, undurchsichtige lokale Meshes auf statischen Karten mit ebener Bodenprojektion gedacht. Maximal 16 markierte Gegenstände pro Szene, jeweils mindestens 3 cm Ausdehnung pro Achse, maximal 16 cm hoch, höchstens 22 cm Diagonale in XY, 2.048 Punkte und 12.288 Flächenecken. Die Grenzen beziehen sich auf den transformierten Begrenzungskasten. Keine Eltern oder Kinder, Instanzen, Verknüpfungen, Rigid Bodies, gesperrten Positionen, Modifier, Shape Keys oder Objektanimationen. Platzierung und Unterstützung am Boden werden vor dem Spiel geprüft. Karten ohne Markierungen unterstützen weiterhin das bestehende Terrain.
+
+Die Schaltfläche erzeugt ausschließlich am gewählten Objekt die Eigenschaft `blendermind_movable_v1` mit eigener zufälliger ID. Umbenennen behält sie bei. Nach Duplizieren die Markierung an der Kopie aus- und wieder einschalten. Doppelte oder unbrauchbare IDs sperren den Start. Keine automatische Bearbeitung alter Karten.
+
+### Sicht und Wirkung
+
+Es zählt nur der erste geometrische Treffer eines festen Strahls im unteren mittleren Blickfeld des aktuellen Kamerabildes. Die Bodenposition des Gegenstands muss 0,75–1,12 m entfernt sein, der Strahl höchstens 1,35 m lang. Ein Hindernis, ein anderer erster Treffer, ein veraltetes Bild oder fehlender Platz verhindern die Änderung. Eine geometrische Sichtprüfung kann Shadertransparenz oder tatsächliche Erkennbarkeit bei Dunkelheit nicht beurteilen.
+
+Der Blender-Hauptthread prüft denselben Treffer bei der Ausführung erneut. Bildtoken, Pose, Worker-PID, Revision und Zeitfenster gehören zusammen. Eine Sichtprobe gilt höchstens 55 s, der Auftrag höchstens 3 s bis zur verbleibenden Entscheidungsfrist. Jede Probe ist einmal verwendbar. Pause und Wechsel verwerfen offene Proben. Bei ausbleibender Bestätigung stoppt der Worker, bevor er mit möglicherweise falschen Kollisionen weiterläuft. Die Aktion ist nur als aktueller Zug erlaubt, auch nach einer optionalen Abfrage. Sie ist kein weiterer Werkzeugaufruf und kein automatischer Planzug.
+
+Bei Erfolg bewegt sich das reale Mesh in eine feste Position vor der Figur und bleibt in der eigenen Kamera sichtbar. Genau ein Gegenstand kann mitgehen. Die erneute Interaktion versucht eine Ablage 90 cm vor der aktuellen Position. Beide Übergänge sind diskret und prüfen den Weg mit einem konservativen Kollisionsradius. Es gibt keine Greifanimation, Schwerkraft oder Wurfphysik. Beim Tragen gilt ein Freiraum von 65 cm Radius um Lila einschließlich Drehungen. Dadurch können enge Wege gesperrt sein. Ablage und Aufnahme aktualisieren den Kollisionsindex und verwerfen das Navigationsraster. Nur bestätigte Wirkungen werden als belegte Erlebnisse gespeichert. Fehlversuche berichten keine Änderung und verraten keine verborgenen Eigenschaften.
+
+### Karte und Spielstand
+
+Beim Verlassen des Spiels erhalten die Objekte ihre Editorpositionen zurück. Die bestätigte Kartenkopie enthält die Markierungen und die im Editor gewählten Positionen. Der Laufzeitstand wird mit Lilas Pose atomar in `mind/world.json` im kartenspezifischen Profil gespeichert. Beim nächsten Start gelten Positionen und Tragezustand nur für passende Kennungen und passende Geometrie-, Maßstabs- und Kollisionssignatur. Bei geändertem Layout startet die Objektgruppe an den Editorpositionen. Ein blockierter Standort oder ungültiger passender Spielstand führt zum Abbruch. Eine Versionskopie übernimmt keinen Spielstand. Bei hartem Abbruch gilt der letzte vollständige Checkpoint. Szene, Protokoll und Speicher bilden keine gemeinsame Datenbanktransaktion. Blender-eigene Wiederherstellungsdateien sind keine bestätigten Kartenkopien.
+
+### Reproduzierbarer Test
+
+```sh
+python3 -B -m unittest -v tests.test_native_items tests.test_native_bridge tests.test_resident_tools tests.test_native_blender
+```
+
+Die Abnahme mit simulierten Entscheidungen prüft unter anderem die Bildposition der farbigen Testbox in vier POV-Aufnahmen, die belegten Ergebnisse, Neustarts, einen erfolglosen Versuch, Verdeckung, Wiederholungen, gesperrte Ablage und die Trennung von Kartenkopie und Laufzeit. Für eine manuelle Probe im isolierten Mac-Testbuild kann nach der [Paketprüfung](MAC_PACKAGING_ACCEPTANCE.md) mit dem dort gesetzten app und work ein neues Beispiel erzeugt werden.
+
+```sh
+"$app/Contents/Resources/Blender.app/Contents/MacOS/Blender" -b --factory-startup -Y --python-exit-code 1 -P "$PWD/tests/native_items_fixture.py" -- "$work/Objekte.blend"
+```
+
+Die Testdatei muss neu sein. Sie enthält eine markierte Testbox. Nach dem Öffnen B drücken, die Markierung und eine Umbenennung testen und im Objektmodus weiterspielen. Sicht im Fenster, echte Modellwahl und Stabilität des Modellservers separat prüfen.
+
 ## F3 und F4 im Spiel
 
 Oben rechts **F3 Diagnose** anklicken oder F3 drücken. F4 schaltet innerhalb der Diagnose die Geometrie hinzu. Auf Mac-Tastaturen ggf. Fn dazunehmen. Beide Anzeigen beginnen ausgeschaltet. Beim Schreiben verarbeitet der Chat die Eingaben. B oder Esc beendet außerhalb der Eingabe die laufende Revision. Nach Rückkehr ins Spiel sind beide Anzeigen wieder aus.

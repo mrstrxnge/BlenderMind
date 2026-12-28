@@ -133,7 +133,7 @@ class FakeBrain:
 
     def decide(self, png_path, state_text, task_text="", fast=False, intents=False):
         raw = next(self._actions, {"aktion": "warten"})
-        action, warnings = B.validate_action(raw)
+        action, warnings = B.validate_action(raw, native=getattr(self,"native_actions",False))
         return {"raw": json.dumps(raw, ensure_ascii=False), "action": action, "warnings": warnings,
                 "intent_input": "intent" in raw,
                 "latency_s": 0.0, "prompt_tokens": 0, "out_tokens": 0, "tok_per_s": 0.0}
@@ -409,6 +409,7 @@ def main(argv):
             write_atomic(mind.world_path, {
                 "tick": tick, "x": x, "y": y, "yaw": yaw,
                 **({"unit_scale": W.CITY.get("scale", 1.), "floor_m": W.height_at(x,y)} if native else {}),
+                **({"native_items": W.CITY["item_state"]} if native and W.CITY.get("item_state") else {}),
                 "boredom": boredom, "t": round(time.time(), 1),
             })
             mind.world = {"tick": tick, "boredom": boredom}
@@ -560,6 +561,8 @@ def main(argv):
                 pending_stop = True
                 stale_decision = True
             if cmd == "pause" and not paused:
+                if native and inflight and active_request:
+                    stale_decision = True
                 paused = True
                 pause_started = now
                 save_world_now(now)
@@ -689,12 +692,23 @@ def main(argv):
                     tick += 1
                     ticks_run += 1
                 akt = action["aktion"]
-                plan_queue.extend(action.get("plan") or [])
 
                 # Aktion ausführen (Playback läuft ab jetzt in Echtzeit)
                 prev_cells = set(world.visited_cells)
                 coords_before = (state.x, state.y, state.yaw)
                 res = playback.start(action, now)
+                if native and akt == "interagieren":
+                    effect = native.interact(state, item.get("deadline",0))
+                    if effect is None:
+                        continue
+                    if effect != "none":
+                        world._reachable = None
+                    res.update(effect=effect, message={
+                        "none": "Keine Veränderung bemerkt.",
+                        "up": "Ein Gegenstand bewegt sich jetzt mit mir.",
+                        "down": "Der Gegenstand liegt jetzt vor mir."
+                    }[effect])
+                plan_queue.extend(action.get("plan") or [])
                 if (akt == "gehen" and res.get("collided") and res.get("moved_m") == 0
                         and item.get("source", "modell") in ("modell", "queue")):
                     # Drop only consecutive identical attempts against the same obstacle.
@@ -758,7 +772,10 @@ def main(argv):
                 current_action = akt
                 new_objs = []
 
-                interacted = False
+                interacted = False  # No reward for attempts or successful effects.
+                if native and akt == "interagieren" and res["effect"] != "none":
+                    mind.add_memory("erlebnis", msg, tick, origin="world", epistemic_status="confirmed",
+                                    evidence_refs=[{"kind":"interaction","tick":tick,"effect":res["effect"]}])
                 if new_cell:
                     cx, cy = sorted(new_cells)[0]
                     mind.add_memory("erlebnis", f"Neue Ecke bei (x={int(cx + 0.5)}, y={int(cy + 0.5)}) entdeckt.", tick,
@@ -1171,6 +1188,7 @@ def main(argv):
                             client.resident_tools = RT.Snapshot.capture(
                                 state, needs, mind.memory, trail=trail, seen=visible, notebook=notebook,
                                 world=W.NAME, tick=tick_no, history=history, archive_full=archive_full)
+                        client.native_actions = bool(native)
                         active_request = client.request_id
                         # keine vorformulierte Gefühls-/Fokus-Ansage mehr im Zustandstext
                         sim_line = ""

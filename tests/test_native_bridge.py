@@ -17,9 +17,15 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class NativeBridgeTests(unittest.TestCase):
     def test_late_result_during_build_transition(self):
-        bodies = []
+        self.late("gehen")
+
+    def test_late_interaction_cannot_reach_scene(self):
+        self.late("interagieren")
+
+    def late(self, action_name):
         received = threading.Event()
         release = threading.Event()
+        bodies = []
 
         class Mock(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -37,7 +43,7 @@ class NativeBridgeTests(unittest.TestCase):
                 bodies.append(self.rfile.read(int(self.headers["Content-Length"])))
                 received.set()
                 release.wait(10)
-                action = json.dumps(dict(aktion="gehen", dauer_s=1, sagen="stale"))
+                action = json.dumps(dict(aktion=action_name, dauer_s=1, sagen="stale"))
                 self.reply({"choices": [{"message": {"content": action}, "finish_reason": "stop"}]})
 
         with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1",0), Mock) as http:
@@ -73,6 +79,7 @@ class NativeBridgeTests(unittest.TestCase):
                 self.assertEqual(read(mind/"world.json")["y"],0)
                 self.assertEqual(read(run/"meta.json")["ticks_dieser_lauf"],0)
                 self.assertEqual(read(run/"live.json")["dialogue"],[])
+                self.assertFalse((run/"interaction.json").exists())
                 self.assertTrue(bodies)
                 self.assertNotIn(b"observer_debug", b"".join(bodies))
                 self.assertIn("observer_debug", read(run/"live.json"))

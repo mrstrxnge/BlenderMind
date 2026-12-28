@@ -15,7 +15,7 @@ import bpy
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from agent import native_map as maps
+from agent import native_map as maps, native_items
 from agent.native_link import atomic, read
 
 
@@ -25,6 +25,7 @@ def options(argv):
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--model-label", default="unknown")
     parser.add_argument("--test-ticks", type=int, default=0)
+    parser.add_argument("--no-autopilot", action="store_true")
     parser.add_argument("--no-resident-tools", action="store_true")
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--server")
@@ -78,6 +79,7 @@ class Session:
             if not isinstance(saved, dict) or saved.get("unit_scale", 1.) != city["scale"]:
                 raise ValueError("Geänderter Maßstab. Als separate Karte öffnen.")
             pose = [saved.get(k) for k in ("x","y","yaw")]
+        self.props = native_items.Items(self.scene,city,pose,saved.get("native_items"))
         if not maps.valid_pose(city, pose):
             raise ValueError("Standort blockiert oder kein Boden. Karte korrigieren.")
         height = maps.ground(city, *pose[:2])
@@ -101,17 +103,29 @@ class Session:
             cmd.extend(["--fake-brain", str(args.fake_brain.resolve())])
         else:
             cmd.extend(["--server", args.server])
+        if args.no_autopilot:
+            cmd.append("--no-autopilot")
         if args.no_resident_tools:
             cmd.append("--no-resident-tools")
         env = dict(os.environ, BM_WORLD_DIR=str(self.run), NO_PROXY="127.0.0.1", no_proxy="127.0.0.1")
-        with (self.run / "worker.log").open("xb") as log:
-            self.worker = subprocess.Popen(cmd, cwd=self.run, stdout=log, stderr=log,
-                                           env=env, pass_fds=(self.lock.fileno(),))
+        self.last_interaction = None
+        self.control = ""
+        try:
+            self.props.activate(pose)
+            with (self.run / "worker.log").open("xb") as log:
+                self.worker = subprocess.Popen(cmd, cwd=self.run, stdout=log, stderr=log,
+                                               env=env, pass_fds=(self.lock.fileno(),))
+        except Exception:
+            native_items.restore()
+            raise
         print("NATIVE_RUN", self.run, flush=True)
 
     def command(self, text):
         if text not in ("stop","edit","pause","resume"):
             raise ValueError(text)
+        self.control = text
+        if text != "resume":
+            self.props.sample = None
         tmp = self.run / 'control.tmp'
         tmp.write_text(text, encoding='utf8')
         os.replace(tmp, self.run / "CONTROL")
@@ -127,9 +141,28 @@ class Session:
             self.scene, request["pose"], maps.ground(self.city, *request["pose"][:2]),
             self.city["scale"], rays=rays)
         self.samples = (request, rays)
+        if self.control in ("", "resume"):
+            self.props.capture(request)
         atomic(self.run / "ready.json", dict(request=request, hits=hits))
 
-    def poll(self, render):
+    def handle_interaction(self, detach):
+        op = read(self.run / "interaction.json")
+        if not op or op == self.last_interaction:
+            return
+        self.last_interaction = op
+        result = "none"
+        if (self.control in ("", "resume") and op.get("pid") == self.worker.pid
+                and self.samples and op.get("frame") == self.samples[0]
+                and op["frame"]["revision"] == self.revision and self.worker.poll() is None):
+            if detach:
+                detach()
+            result = self.props.interact(op["frame"], op["until"])
+        reply = dict(op=op, result=result)
+        if result != "none":
+            reply.update(state=self.city["item_state"], boxes=self.city["blockers"][self.city["item_base"]:])
+        atomic(self.run / "interaction_result.json", reply)
+
+    def poll(self, render, detach=None):
         if self.worker is None:
             return None
         data = read(self.run / "live.json")
@@ -137,13 +170,20 @@ class Session:
             self.status = data
         code = self.worker.poll()
         if code is not None:
+            native_items.restore()
             return code
+        if self.props.held:
+            self.props.follow([self.status[k] for k in ("x","y","yaw")])
+        self.handle_interaction(detach)
         request = read(self.run / "request.json")
         if request and request != read(self.run / "ready.json").get("request"):
             if request.get("revision") != self.revision or not maps.valid_pose(self.city, request["pose"]):
                 raise ValueError("Invalid POV request")
             start = time.monotonic()
             self.request = request
+            if self.props.held:
+                self.props.follow(request["pose"])
+                bpy.context.view_layer.update()
             if render(self, request["pose"], self.run / "pov.png") is False:
                 return None
             self.times["last_pov_ms"] = round((time.monotonic() - start)*1000, 2)

@@ -78,7 +78,7 @@ NAME = CITY.get("name", "Creek Village")
 BOUNDS = tuple(CITY.get("bounds") or (-10.0, 10.0, -10.0, 10.0))
 GROUND_Z = float(CITY.get("ground_z", 0.0))
 _HEIGHTMAP = CITY.get("heightmap")
-CHAR_RADIUS = 0.22   # kleiner als halbe 0,5-m-Zelle → 1-m-Gassen bleiben begehbar
+CHAR_RADIUS = .65 if (CITY.get("item_state") or {}).get("held") else .22
 EYE_HEIGHT = 1.6
 SPEED = 1.2
 STEP_HZ = 30
@@ -87,8 +87,29 @@ MAX_DIST = 30.0
 BLOCKERS = tuple(tuple(float(v) for v in b) for b in CITY.get("blockers", []))
 
 
+def update_native_items(state, boxes, result):
+    """Replace just the dynamic tail, invalidate both navigation and collider caches."""
+    global BLOCKERS, CHAR_RADIUS, _NAV
+    prior = CITY["item_state"]
+    if (state.get("layout") != prior["layout"] or state["locations"].keys() != prior["locations"].keys()
+            or not 1 <= len(state["locations"]) <= 16
+            or bool(prior["held"]) != (result == "down")
+            or (result == "up" and state["held"] not in prior["locations"])
+            or (result == "down" and state["held"] is not None)
+            or len(boxes) != len(prior["locations"])-int(result=="up")
+            or any(len(b)!=4 or not all(type(v) in (int,float) and abs(v)<100000 for v in b)
+                   or b[0]>=b[2] or b[1]>=b[3] for b in boxes)):
+        raise ValueError("Invalid native collider update")
+    CITY["item_state"] = state
+    CITY["blockers"][CITY["item_base"]:] = boxes
+    BLOCKERS = BLOCKERS[:CITY["item_base"]] + tuple(map(tuple,boxes))
+    CHAR_RADIUS = .65 if state["held"] else .22
+    _NAV = None
+
+
 def in_bounds(x, y, margin=0.3):
     """Innerhalb der Kartenfläche (mit Randabstand margin)?"""
+    margin = max(margin, CHAR_RADIUS) if CITY.get("item_state") else margin
     x0, x1, y0, y1 = BOUNDS
     return (x0 + margin) <= x <= (x1 - margin) and (y0 + margin) <= y <= (y1 - margin)
 

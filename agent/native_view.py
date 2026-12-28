@@ -10,7 +10,7 @@ import blf
 import gpu
 from bpy_extras.view3d_utils import location_3d_to_region_2d
 from mathutils import Euler, Matrix, Vector
-from . import native_actor, native_map, native_debug
+from . import native_actor, native_map, native_debug, native_items
 from .native_link import atomic, read
 
 _session = None
@@ -167,6 +167,9 @@ def debug_view(player, ctx, session):
         ("Zurückgelegt",green),
         ("Geplant · Schrittende ◆ · Ziel ◎",amber),
     ]
+    if session.props.items or session.props.status:
+        carry = "unterwegs mit Objekt" if session.props.held else "frei"
+        rows.append((f"{carry} · {session.props.status}", blue))
     if info.get("goal"):
         gx,gy = info["goal"]
         rows.append((f"Zielwunsch {gx:.1f} / {gy:.1f} m",amber))
@@ -311,6 +314,7 @@ class BM_OT_Play(bpy.types.Operator):
     def cleanup(self, context):
         global _playing
         _playing = False
+        native_items.restore()
         if self.actor:
             self.actor.close()
         if self.handle:
@@ -356,7 +360,7 @@ class BM_OT_Play(bpy.types.Operator):
                 if self.error and not self.leaving:
                     self.leaving = True
                     s.command('edit')
-                code = s.worker.poll() if self.leaving else s.poll(self.request_frame)
+                code = s.worker.poll() if self.leaving else s.poll(self.request_frame, self.actor.hide)
                 if code is not None:
                     _notice = self.error or ("Live beendet" if code == 0 else "Live-Fehler · worker.log prüfen")
                     if self.debug and code == 0 and not self.error:
@@ -470,6 +474,55 @@ class BM_OT_Version(bpy.types.Operator):
         return {'FINISHED'}
 
 
+class BM_OT_Movable(bpy.types.Operator):
+    bl_idname = "object.bm_movable"
+    bl_label = "Beweglichkeit umschalten"
+    bl_options = {'REGISTER','UNDO'}
+
+    @classmethod
+    def poll(cls, context):
+        return bool(BM_OT_Version.poll(context) and context.active_object and
+                    context.active_object.select_get())
+
+    def execute(self, context):
+        try:
+            native_items.toggle(context.active_object, context.scene)
+        except ValueError as exc:
+            self.report({'ERROR'}, str(exc))
+            return {'CANCELLED'}
+        return {'FINISHED'}
+
+
+class BM_PT_Items(bpy.types.Panel):
+    bl_label = "BlenderMind · Objekteigenschaften"
+    bl_idname = "BM_PT_items"
+    bl_space_type = 'VIEW_3D'
+    bl_region_type = 'UI'
+    bl_category = "BlenderMind"
+
+    @classmethod
+    def poll(cls, context):
+        return BM_OT_Version.poll(context)
+
+    def draw(self, context):
+        ui = self.layout
+        obj = context.active_object
+        if not obj or not obj.select_get():
+            ui.label(text="Gegenstand auswählen")
+            return
+        ui.label(text=obj.name)
+        marked = native_items.KEY in obj
+        ui.operator("object.bm_movable", text="Beweglich", depress=marked,
+                    icon='CHECKBOX_HLT' if marked else 'CHECKBOX_DEHLT')
+        ui.label(text="Freies Mesh auf ebenem Boden")
+        ui.label(text="3–16 cm hoch, Diagonale ≤ 22 cm")
+        if marked:
+            try:
+                native_items.tagged(context.scene)
+            except ValueError:
+                ui.label(text="Kopie neu markieren",icon='ERROR')
+
+
 def header(self,context):
     if _session and not _playing and context.scene == _session.scene:
         self.layout.operator("wm.bm_native_play", icon='PLAY')
@@ -483,12 +536,15 @@ def install(session):
     _session = session
     bpy.utils.register_class(BM_OT_Play)
     bpy.utils.register_class(BM_OT_Version)
+    bpy.utils.register_class(BM_OT_Movable)
+    bpy.utils.register_class(BM_PT_Items)
     bpy.types.VIEW3D_HT_header.prepend(header)
 
     def before_load(_):
         global _session
         if session.worker and session.worker.poll() is None:
             session.command("edit")
+        native_items.restore()
         native_actor.before_load()
         _session = None
         bpy.types.VIEW3D_HT_header.remove(header)

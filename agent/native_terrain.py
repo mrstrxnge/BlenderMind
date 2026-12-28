@@ -27,7 +27,7 @@ def ground(city, x, y):
     return ((a*(1-u)+b*u)*(1-v) + (c*(1-u)+d*u)*v)/1000
 
 
-def geometry(deps, scale):
+def geometry(deps, scale, props=()):
     verts, floors, solids = [], [], []
     count = 0
     for instance in deps.object_instances:
@@ -35,6 +35,10 @@ def geometry(deps, scale):
         if not instance.show_self or obj.type not in {'MESH','CURVE','SURFACE','FONT','META'}:
             continue
         if not instance.is_instance and not obj.original.visible_get():
+            continue
+        if obj.original in props:
+            if instance.is_instance:
+                raise ValueError("Bewegliche Objekte dürfen nicht instanziert sein.")
             continue
         count += 1
         if count > 20_000:
@@ -92,9 +96,9 @@ def boxes(mask, x0, y0, step):
     return rects
 
 
-def project_surface(deps, scale):
+def project_surface(deps, scale, props=()):
     from mathutils.bvhtree import BVHTree
-    verts, floors, solids = geometry(deps, scale)
+    verts, floors, solids = geometry(deps, scale, props)
     low = [min(p[k] for p in verts) for k in range(3)]
     high = [max(p[k] for p in verts) for k in range(3)]
     step = .25 if max(high[k]-low[k] for k in (0,1)) <= 100 else .5

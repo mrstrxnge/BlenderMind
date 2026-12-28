@@ -51,6 +51,57 @@ class NativeTests(unittest.TestCase):
         self.assertAlmostEqual(json.loads((run.parent.parent/'mind/world.json').read_text())['y'], .48)
         self.assertEqual(list(self.root.rglob('*.blend')), [self.source])
 
+    def test_movable_live(self):
+        source = self.root/"objects.blend"
+        self.assertIn("ITEMS_OK",self.run_script("tests/native_items_fixture.py", source))
+        before = hashlib.sha256(source.read_bytes()).digest()
+        fake = self.root/"actions.json"
+        fake.write_text(json.dumps(dict(actions=[
+            dict(aktion="interagieren"),dict(aktion="gehen",dauer_s=.4),
+            dict(aktion="interagieren"),dict(aktion="warten")])))
+        text = self.run_script("agent/native.py","--map",source,"--root",self.root/"state",
+                               "--fake-brain",fake,"--no-autopilot","--test-ticks","4")
+        self.assertIn("NATIVE_OK", text)
+        log, = self.root.glob("state/test/*/*/log.jsonl")
+        rows = [json.loads(line) for line in log.read_text().splitlines()]
+        self.assertEqual([row["result"].get("effect") for row in rows],["up",None,"down",None])
+        self.assertIn("mit mir",rows[1]["state_text"])
+        self.assertIn("vor mir",rows[3]["state_text"])
+        for key in ("Renamed","blendermind_movable","item_state","observer_debug"):
+            self.assertNotIn(key,"".join(r["state_text"] for r in rows))
+        world = json.loads((log.parent.parent/"mind/world.json").read_text())
+        memories = (log.parent.parent/"mind/memory.jsonl").read_text().splitlines()
+        refs = [m for m in map(json.loads,memories) if any(
+            r.get("kind")=="interaction" for r in m.get("evidence_refs",[]))]
+        self.assertEqual([(m["epistemic_status"],m["tick"]) for m in refs],[("confirmed",1),("confirmed",3)])
+        # Read the four actual PNGs with Blender, using its built-in image API.
+        self.assertIn("PIXELS_OK", self.run_script("tests/native_item_pixels.py",log.parent/"frames"))
+        props = world["native_items"]
+        self.assertIsNone(props["held"])
+        self.assertAlmostEqual(next(iter(props["locations"].values()))[1],1.38,places=3)
+        # Restart from the saved drop, then once more while holding the prop.
+        fake.write_text(json.dumps(dict(actions=[dict(aktion="interagieren")])))
+        for holding in (True,False):
+            self.run_script("agent/native.py","--map",source,"--root",self.root/"state",
+                            "--fake-brain",fake,"--no-autopilot","--test-ticks","1")
+            snapshot = json.loads((log.parent.parent/"mind/world.json").read_text())
+            self.assertEqual(bool(snapshot["native_items"]["held"]),holding)
+            self.assertAlmostEqual(snapshot["y"],.48,places=3)
+        self.assertEqual(hashlib.sha256(source.read_bytes()).digest(),before)
+
+    def test_unmarked_native_attempt(self):
+        fake = self.root/"actions.json"
+        fake.write_text(json.dumps(dict(actions=[dict(aktion="interagieren")])))
+        self.run_script("agent/native.py","--map",self.source,"--root",self.root/"state",
+                        "--fake-brain",fake,"--test-ticks","1")
+        log, = self.root.glob("state/test/*/*/log.jsonl")
+        self.assertEqual(json.loads(log.read_text())["result"]["effect"],"none")
+        memory = log.parent.parent/"mind/memory.jsonl"
+        if memory.exists():
+            self.assertNotIn('"interaction"',memory.read_text())
+        self.assertNotIn("native_items",json.loads((memory.parent/"world.json").read_text()))
+        self.assertEqual(hashlib.sha256(self.source.read_bytes()).digest(),self.digest)
+
     def test_in_place_edit_and_version(self):
         self.assertIn('ROUNDTRIP_OK', self.exercise('tests/native_roundtrip.py', 2))
 

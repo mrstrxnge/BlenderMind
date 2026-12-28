@@ -37,7 +37,9 @@ def _walk(state, world, richtung_grad, dauer_s):
     collided = False
     for _ in range(n):
         nx, ny = state.x + dx * step, state.y + dy * step
-        if not W.in_bounds(nx, ny, 0.35) or G.circle_blocked(nx, ny, W.CHAR_RADIUS, colliders):
+        if (not W.in_bounds(nx, ny, 0.35) or G.circle_blocked(nx, ny, W.CHAR_RADIUS, colliders)
+                or (W.CITY.get("item_state") and
+                    G.swept_box_hit(state.x,state.y,nx,ny,W.CHAR_RADIUS,colliders))):
             collided = True
             break
         state.x, state.y = nx, ny

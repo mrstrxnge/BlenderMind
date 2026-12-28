@@ -42,7 +42,7 @@ class MacScripts(unittest.TestCase):
         res = app / "Contents/Resources"
         for name in ("../MacOS/BlenderMind", "Blender.app/Contents/MacOS/Blender", "llama/bin/llama-server",
                      "models/manifest.json", "agent/native.py", "agent/native_view.py",
-                     "agent/native_debug.py", "agent/live.py", "agent/lila_model.py"):
+                     "agent/native_debug.py", "agent/native_items.py", "agent/live.py", "agent/lila_model.py"):
             f = res / name
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text("fixture")

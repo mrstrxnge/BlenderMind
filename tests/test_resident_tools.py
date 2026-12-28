@@ -35,6 +35,20 @@ class PerceptionTests(unittest.TestCase):
         with patch.object(self.model, "_post", side_effect=post):
             return self.model.decide(self.image, "Wahrgenommene Worte: „Wo ist das?“")
 
+    def test_interaction_only_as_current_native_action(self):
+        self.model.native_actions = True
+        row = self.ask([{"werkzeug":"position"},{"aktion":"interagieren","plan":["interagieren"]}])
+        self.assertEqual(row["action"]["aktion"],"interagieren")
+        self.assertFalse(row["action"]["plan"])
+        for data in self.payloads:
+            self.assertIn("interagieren", str(data["response_format"]))
+            for key in ("beweglich","aufheben","ablegen","blendermind_movable","item_state"):
+                self.assertNotIn(key, str(data))
+        row = self.ask([{"aktion":"interagieren","ziel":"hidden"},{"aktion":"warten"}])
+        self.assertEqual(row["action"]["aktion"],"warten")
+        self.assertNotIn("interagieren",str(brain.ACTION_SCHEMA))
+        self.assertEqual(brain.validate_action({"aktion":"interagieren"})[0]["aktion"],"warten")
+
     def test_private_lookup_then_response(self):
         row = self.ask([{"werkzeug": "erinnere Bach"}, {"aktion": "warten", "sagen": "Im Norden?"}])
         self.assertEqual(row["action"]["sagen"], "Im Norden?")

@@ -18,7 +18,7 @@ RES="$APP/Contents/Resources"
 for binary in "$APP/Contents/MacOS/BlenderMind" "$RES/Blender.app/Contents/MacOS/Blender" "$RES/llama/bin/llama-server"; do
   [[ -f "$binary" && -x "$binary" ]] || { echo "Fehlendes Programm: $binary"; exit 1; }
 done
-for file in models/manifest.json agent/native.py agent/native_view.py agent/native_debug.py agent/live.py agent/lila_model.py; do
+for file in models/manifest.json agent/native.py agent/native_view.py agent/native_debug.py agent/native_items.py agent/live.py agent/lila_model.py; do
   [[ -s "$RES/$file" ]] || { echo "Fehlt: $file"; exit 1; }
 done
 for legacy in world agent/blend_source.py agent/foundation.py; do

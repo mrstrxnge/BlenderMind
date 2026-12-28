@@ -63,6 +63,8 @@ def save_version(source, confirmed):
     import uuid
     from .native_actor import require_editor
     require_editor()
+    from .native_items import require_clean
+    require_clean()
     if not confirmed or bpy.context.mode != 'OBJECT' or bpy.data.filepath:
         raise ValueError("Only a confirmed, untitled document in Object Mode may be saved")
     resources(source)
@@ -102,7 +104,9 @@ def project(scene, revision):
     if not isfinite(scale) or not .0001 <= scale <= 1000:
         raise ValueError("Ungültiger Längenmaßstab.")
     scale = float(f"{scale:.7g}")
-    city = project_surface(deps, scale)
+    from .native_items import tagged, require_clean
+    require_clean()
+    city = project_surface(deps, scale, set(tagged(scene).values()))
     x,y,z = x*scale,y*scale,z*scale
     city.update(native_version=1, revision=revision, name="Blender", spawn=[x,y,yaw])
     if marker and valid_pose(city, city["spawn"]) and abs(ground(city,x,y)-z) > .15:
