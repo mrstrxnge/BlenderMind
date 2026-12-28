@@ -109,6 +109,29 @@ class NativeTests(unittest.TestCase):
     def test_observer_actor_isolation(self):
         self.assertIn("ACTOR_OK", self.exercise("tests/native_actor_fixture.py", 1))
 
+    def test_dense_terrain_live(self):
+        self.source = self.root/'dense.blend'
+        setup = self.run_script("tests/native_dense_fixture.py", self.source)
+        print(next(line for line in setup.splitlines() if line.startswith("DENSE_COUNTS")))
+        self.digest = hashlib.sha256(self.source.read_bytes()).digest()
+        import time
+        import sys
+        start = time.monotonic()
+        text = self.exercise("agent/native.py", .4)
+        self.assertIn("NATIVE_OK", text)
+        print(next(line for line in text.splitlines() if line.startswith("NATIVE_OK")))
+        # Run this test alone for a fresh high water mark, including fixture creation.
+        if sys.platform in ("linux", "darwin"):
+            import resource
+            peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
+            print("DENSE_LIVE_SECONDS", round(time.monotonic()-start, 3),
+                  "CHILDREN_MAX_RSS_MIB", round(peak/(1024**2 if sys.platform == "darwin" else 1024), 1))
+        run, = self.root.glob("state/test/*/*/meta.json")
+        state = json.loads((run.parent.parent/"mind/world.json").read_text())
+        self.assertAlmostEqual(state["y"], .48)
+        self.assertEqual((run.parent/"current.png").read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertNotIn("DenseFloor", (run.parent/"city.json").read_text())
+
     def test_scaled_terrain_live(self):
         self.source = self.root/'terrain.blend'
         output = self.run_script("tests/native_terrain_fixture.py", self.source)

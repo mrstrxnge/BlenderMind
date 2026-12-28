@@ -2,8 +2,10 @@
 from math import ceil, floor, isfinite
 
 MAX_SIDE = 420
-MAX_TRIANGLES = 500_000
+MAX_POINTS = 2_000_000
+MAX_TRIANGLES = 2_000_000
 MAX_COVERAGE = 3_000_000
+MAX_FLOOR_VISITS = 12_000_000
 MAX_BOXES = 30_000
 MIN_NORMAL_Z = .9  # grade below 49%
 
@@ -28,8 +30,19 @@ def ground(city, x, y):
 
 
 def geometry(deps, scale, props=()):
-    verts, floors, solids = [], [], []
-    count = 0
+    """Pack evaluated instances once. No per-vertex tuples or decimation."""
+    try:
+        import numpy as np
+    except ImportError as exc:
+        raise ValueError("Blenders Python fehlt NumPy für die Kartenprüfung.") from exc
+    # Two fixed 24 MB buffers. Floors grow from the front, other faces
+    # from the back. The unused slices are never passed to Blender.
+    verts = np.empty((MAX_POINTS, 3), dtype=np.float32)
+    faces = np.empty((MAX_TRIANGLES, 3), dtype=np.int32)
+    offset = floor_count = count = 0
+    end = MAX_TRIANGLES
+    floor_ranges, ranges = [], []
+    largest = (0, "")
     for instance in deps.object_instances:
         obj = instance.object
         if not instance.show_self or obj.type not in {'MESH','CURVE','SURFACE','FONT','META'}:
@@ -42,29 +55,106 @@ def geometry(deps, scale, props=()):
             continue
         count += 1
         if count > 20_000:
-            raise ValueError("Zu viele Geometrieinstanzen.")
+            raise ValueError(f"Zu viele Geometrieinstanzen bei {obj.name}: {count}/20000.")
         matrix = instance.matrix_world.copy()
-        normal = matrix.to_3x3().inverted_safe().transposed()
-        mesh = obj.to_mesh()
+        # The dependency graph already owns the evaluated mesh, including
+        # modifiers. Only non-mesh types need a temporary conversion.
+        temporary = obj.type != 'MESH'
+        mesh = obj.to_mesh() if temporary else obj.data
         try:
             if not mesh:
                 continue
-            if (len(verts)+len(mesh.vertices) > 500_000 or
-                    len(floors)+len(solids)+len(mesh.loop_triangles) > MAX_TRIANGLES):
-                raise ValueError("Geometriebudget überschritten (500.000 Punkte oder Dreiecke).")
-            offset = len(verts)
-            verts.extend(tuple((matrix @ v.co)*scale) for v in mesh.vertices)
-            for tri in mesh.loop_triangles:
-                face = tuple(offset+k for k in tri.vertices)
-                if (normal @ tri.normal).normalized().z >= MIN_NORMAL_Z:
-                    floors.append(face)
-                else:
-                    solids.append(face)
+            n = len(mesh.vertices)
+            # Blender triangulates each polygon with k corners into k-2 faces.
+            m = len(mesh.loops) - 2*len(mesh.polygons)
+            points = offset+n
+            triangles = floor_count + MAX_TRIANGLES-end + m
+            name = obj.name
+            if points > MAX_POINTS or triangles > MAX_TRIANGLES:
+                hint = f" Größter bisheriger Beitrag: {largest[1]}." if largest[0] > n+m else ""
+                raise ValueError(
+                    f"Geometriebudget bei {name}: {points}/{MAX_POINTS} Punkte, "
+                    f"{triangles}/{MAX_TRIANGLES} Dreiecke inkl. Instanzen."
+                    f"{hint} Unterteilung oder Instanzen in einer Kopie reduzieren.")
+            if n+m > largest[0]:
+                largest = (n+m,name)
+            if not n:
+                continue
+            xyz = verts[offset:points]
+            mesh.vertices.foreach_get("co", xyz.ravel())
+            linear = np.asarray(matrix.to_3x3(), dtype=np.float32)
+            xyz[:] = np.einsum('ij,kj->ki', linear, xyz)
+            xyz += np.asarray(matrix.translation, dtype=np.float32)
+            xyz *= scale
+            if not np.isfinite(xyz).all() or xyz.max() >= 100000 or xyz.min() <= -100000:
+                raise ValueError(f"Ungültige Geometrie bei {name}. Maßstab prüfen.")
+            if m:
+                tris = mesh.loop_triangles
+                if len(tris) != m:
+                    raise ValueError(f"Ungültige Dreiecke bei {name}.")
+                indices = np.empty((m,3), dtype=np.int32)
+                normals = np.empty((m,3), dtype=np.float32)
+                tris.foreach_get("vertices", indices.ravel())
+                tris.foreach_get("normal", normals.ravel())
+                indices += offset
+                normal = np.asarray(matrix.to_3x3().inverted_safe().transposed(), dtype=np.float32)
+                normals = np.einsum('ij,kj->ki', normal, normals)
+                lengths = np.linalg.norm(normals, axis=1)
+                up = (lengths > 0) & (normals[:,2] >= MIN_NORMAL_Z*lengths)
+                stop = floor_count + int(np.count_nonzero(up))
+                start = end - (m - (stop-floor_count))
+                if stop > floor_count:
+                    faces[floor_count:stop] = indices[up]
+                    floor_ranges.append((name,faces[floor_count:stop]))
+                if start < end:
+                    faces[start:end] = indices[~up]
+                    ranges.append((name,faces[start:end]))
+                floor_count,end = stop,start
+                del indices, normals, lengths, up
+            offset = points
         finally:
-            obj.to_mesh_clear()
-    if not floors or not all(isfinite(v) and abs(v) < 100000 for pt in verts for v in pt):
+            if temporary:
+                obj.to_mesh_clear()
+    if not floor_count:
         raise ValueError("Keine gültige Bodenfläche. Maße und Flächennormalen prüfen.")
-    return verts, floors, solids
+    return verts[:offset], faces[:floor_count], floor_ranges, ranges
+
+
+def check_floor_overlap(verts, floor_ranges, step):
+    """Bound dense stacks before building the BVH. Two sampling lattices
+    (corners and centers) and at most two downward casts per location.
+    Count candidate hits conservatively, never remove a floor or a ray.
+    """
+    import numpy as np
+    visits = 0
+    for name, faces in floor_ranges:
+        for first in range(0,len(faces),32768):
+            xy = verts[faces[first:first+32768],:2]
+            span = xy.max(axis=1).astype(np.float64) - xy.min(axis=1)
+            samples = np.floor(span/step).astype(np.int64)+1
+            visits += 4*int(np.prod(samples,axis=1).sum())
+            if visits > MAX_FLOOR_VISITS:
+                raise ValueError(f"Bodenbudget bei {name}: bis zu {visits}/{MAX_FLOOR_VISITS} "
+                                 "Strahltests. Überlagerte oder lange Bodenflächen prüfen.")
+
+
+def obstacle_ranges(verts, solids, x0, y0, step, w, h):
+    """Limit temporary arrays and charge coverage before iterating covered cells."""
+    import numpy as np
+    coverage = 0
+    for name, faces in solids:
+        for first in range(0,len(faces),32768):
+            corners = verts[faces[first:first+32768]]
+            low = corners.min(axis=1).astype(np.float64)
+            high = corners.max(axis=1).astype(np.float64)
+            lo = np.maximum(0, np.floor((low[:,:2]-(x0,y0))/step)).astype(np.int64)
+            hi = np.minimum((w-1,h-1), np.floor((high[:,:2]-(x0,y0))/step)).astype(np.int64)
+            coverage += int(np.prod(hi-lo+1,axis=1).sum())
+            if coverage > MAX_COVERAGE:
+                raise ValueError(f"Hindernisbudget bei {name}: {coverage}/{MAX_COVERAGE} Zellbesuche. "
+                                 "Überlappende Flächen in einer Kopie prüfen.")
+            # Convert only one bounded batch for the scalar grid loop.
+            yield from zip(lo.tolist(),hi.tolist(),(low[:,2]*1000).tolist(),(high[:,2]*1000).tolist())
 
 
 def boxes(mask, x0, y0, step):
@@ -98,14 +188,15 @@ def boxes(mask, x0, y0, step):
 
 def project_surface(deps, scale, props=()):
     from mathutils.bvhtree import BVHTree
-    verts, floors, solids = geometry(deps, scale, props)
-    low = [min(p[k] for p in verts) for k in range(3)]
-    high = [max(p[k] for p in verts) for k in range(3)]
+    verts, floors, floor_ranges, solids = geometry(deps, scale, props)
+    low = verts.min(axis=0).tolist()
+    high = verts.max(axis=0).tolist()
     step = .25 if max(high[k]-low[k] for k in (0,1)) <= 100 else .5
     x0, y0 = (floor(low[k]/step)*step for k in (0,1))
     w, h = (ceil((high[k]-base)/step) for k,base in enumerate((x0,y0)))
     if not (0 < w <= MAX_SIDE and 0 < h <= MAX_SIDE):
         raise ValueError(f"Karte zu groß ({w*step:g} × {h*step:g} m). Maximal 420 Rasterzellen je Achse.")
+    check_floor_overlap(verts, floor_ranges, step)
     tree = BVHTree.FromPolygons(verts, floors, all_triangles=True)
     top = high[2]+1
     down = (0,0,-1)
@@ -133,15 +224,8 @@ def project_surface(deps, scale, props=()):
 
     # Project steep and downward faces as conservative ranges, including thin,
     # vertical surfaces between rays. Bound work before visiting their cells.
-    coverage = 0
-    for face in solids:
-        xs,ys,zs = zip(*(verts[k] for k in face))
-        a,b = max(0,floor((min(xs)-x0)/step)), min(w-1,floor((max(xs)-x0)/step))
-        c,d = max(0,floor((min(ys)-y0)/step)), min(h-1,floor((max(ys)-y0)/step))
-        coverage += (b-a+1)*(d-c+1)
-        if coverage > MAX_COVERAGE:
-            raise ValueError("Zu viele überlappende Hindernisflächen.")
-        bottom, upper = min(zs)*1000, max(zs)*1000
+    del tree
+    for (a,c),(b,d),bottom,upper in obstacle_ranges(verts,solids,x0,y0,step,w,h):
         for j in range(c,d+1):
             for i in range(a,b+1):
                 if mask[j][i]:

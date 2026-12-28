@@ -6,7 +6,8 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from agent import native_map as maps, native_actor
+from unittest.mock import patch
+from agent import native_map as maps, native_actor, native_terrain
 
 out = Path(sys.argv[-1])
 assert not out.exists()
@@ -33,6 +34,8 @@ reject("zu groß")
 base.scale = (1/22,1/22,1)
 # A 2nd surface above the ground must not relocate the avatar.
 deck = plane(3,0,0,3)
+with patch.object(native_terrain, "MAX_FLOOR_VISITS", 100):
+    reject("Bodenbudget bei")
 city = maps.project(scene,"stacked")
 assert not maps.valid_pose(city, (0,0,0))
 assert maps.valid_pose(city, (-3,0,0))
@@ -41,7 +44,17 @@ bpy.data.objects.remove(deck,do_unlink=True)
 bpy.ops.mesh.primitive_cube_add(size=1,location=(0,.11,.7))
 wall = bpy.context.object
 wall.scale = (2,.01,1.4)
+wall.name = "ThinWall"
 assert not maps.valid_pose(maps.project(scene,"thin"), (0,.11,0))
+# Use small injected bounds to exercise cumulative limits and diagnostics
+# without allocating another high-poly map. Both objects fit individually.
+with patch.object(native_terrain, "MAX_POINTS", 10):
+    reject("12/10 Punkte, 14/2000000 Dreiecke")
+with patch.object(native_terrain, "MAX_TRIANGLES", 13):
+    reject("14/13 Dreiecke")
+with patch.object(native_terrain, "MAX_COVERAGE", 1):
+    reject("Hindernisbudget bei ThinWall")
+assert not maps.valid_pose(maps.project(scene,"retry"), (0,.11,0))
 wall.hide_viewport = True
 assert maps.valid_pose(maps.project(scene,"hidden"), (0,.11,0))
 bpy.data.objects.remove(wall,do_unlink=True)
