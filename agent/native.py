@@ -86,6 +86,7 @@ class Session:
             if type(old) not in (int,float) or not abs(old-height) <= .15:
                 raise ValueError("Boden unter der gespeicherten Position hat sich geändert.")
         self.city, self.revision = city, revision
+        self.samples = None
         self.status = dict(zip(("x","y","yaw"),pose))
         self.run = self.home / revision
         self.run.mkdir(mode=0o700)
@@ -121,9 +122,11 @@ class Session:
                 fh.write(json.dumps(dict(text=text.strip()[:2000]))+"\n")
 
     def ready(self, request):
+        rays = []
         hits = [] if self.args.no_resident_tools else maps.sight(
             self.scene, request["pose"], maps.ground(self.city, *request["pose"][:2]),
-            self.city["scale"])
+            self.city["scale"], rays=rays)
+        self.samples = (request, rays)
         atomic(self.run / "ready.json", dict(request=request, hits=hits))
 
     def poll(self, render):

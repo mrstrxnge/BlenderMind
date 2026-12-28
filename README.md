@@ -2,12 +2,11 @@
 
 BlenderMind is a macOS experiment in embodied AI. Follow one resident through a Blender world and talk to it using a local vision-language model.
 
-- **[Live](docs/LIFE.md)** lets you walk alongside the resident and switch models during a session.
-- **[Foundation](docs/FOUNDATION.md)** lets you open a Blender scene, watch the resident return to familiar places and ask about past experiences. A local controller handles movement.
+The Mac app uses [native Blender Live](docs/NATIVE_LIVE.md). Choose a local vision model and open a trusted .blend file. Press F3 to inspect movement, F4 for nearby collision footprints and measured rays, and B to edit the same scene. See [build and test instructions](docs/MAC_PACKAGING_ACCEPTANCE.md).
 
-The two modes use separate profiles. A new [Live resident](docs/RESIDENT_AGENCY.md) starts without preset personality traits.
+The [resident](docs/RESIDENT_AGENCY.md) starts without preset personality traits. [Foundation](docs/FOUNDATION.md) is a separate development harness with its own controller and profiles.
 
-## Try Foundation
+## Try the developer fixture
 
 On macOS 14 or later, install Blender, Python 3 and the Swift toolchain. From the repository root, run
 

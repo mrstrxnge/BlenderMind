@@ -15,8 +15,12 @@ for a in "$@"; do
   esac
 done
 
-if [[ -n "${BM_TEST_YARD:-}" && "$DO_INSTALL" == 1 ]]; then
-  echo "Test-Yard darf die installierte App nicht ersetzen." >&2
+TEST_PROFILE="${BM_TEST_PROFILE:-0}"
+# Compatibility with prior isolated builds. Do not read a world from this path.
+if [[ -n "${BM_TEST_YARD:-}" ]]; then TEST_PROFILE=1; fi
+[[ "$TEST_PROFILE" == 0 || "$TEST_PROFILE" == 1 ]] || exit 2
+if [[ "$TEST_PROFILE" == 1 && "$DO_INSTALL" == 1 ]]; then
+  echo "Testprofil darf die installierte App nicht ersetzen." >&2
   exit 2
 fi
 
@@ -108,23 +112,14 @@ echo "== 4/6 Modell + Agent-Dateien"
 mkdir -p "$RES/models"
 cp "$ROOT/models/$M_FILE" "$ROOT/models/$MM_FILE" "$RES/models/"
 printf '[{"id":"%s","label":"%s","model":"%s","mmproj":"%s"}]\n' "$MODEL" "$M_LABEL" "$M_FILE" "$MM_FILE" > "$RES/models/manifest.json"
-mkdir -p "$RES/world" "$RES/agent"
-
-cp "$ROOT"/agent/*.py "$RES/agent/"
-if [ -n "${BM_TEST_YARD:-}" ]; then
-  # Distinct preferences domain and disposable profiles even after Finder relaunch.
+mkdir -p "$RES/agent"
+for file in "$ROOT"/agent/*.py; do
+  case "${file##*/}" in blend_source.py|foundation*.py|resident.py|resident_scene.py|lab.py) continue ;; esac
+  cp "$file" "$RES/agent/"
+done
+if [[ "$TEST_PROFILE" == 1 ]]; then
   /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier com.mrstrxnge.blendermind.yardtest' "$APP/Contents/Info.plist"
-  cp "$BM_TEST_YARD/world.blend" "$BM_TEST_YARD/city.json" "$RES/world/"
-else
-cp "$ROOT/world/world.blend" "$RES/world/world.blend"
-cp "$ROOT/world/city.json" "$RES/world/city.json"
-cp "$ROOT/world/city.usdz" "$RES/world/city.usdz"
-cp "$ROOT/world/char_robot.usdz" "$RES/world/char_robot.usdz"
 fi
-cp "$ROOT"/world/*.py "$RES/world/"          # Builder-Skripte (Auto-Neubau bearbeiteter Karten)
-[ -z "${BM_TEST_YARD:-}" ] && [ -f "$ROOT/world/objekte.json" ] && cp "$ROOT/world/objekte.json" "$RES/world/objekte.json"   # Namen für "geh zu <Name>"
-mkdir -p "$RES/assets/chars"                 # Figuren für den Auto-Neubau (Worker + Ritter)
-cp "$ROOT/assets/chars/worker.fbx" "$ROOT/assets/chars/character-knight.glb" "$RES/assets/chars/"
 
 echo "== 5/6 Signieren"
 codesign --force -s - "$APP"
@@ -145,7 +140,7 @@ if [ "$DO_DMG" = "1" ]; then
   mkdir -p "$STAGE"
   ditto "$APP" "$STAGE/$APP_NAME.app"
   ln -s /Applications "$STAGE/Applications"
-  echo "Beenden der App (CMD+Q oder Fenster schliessen) beendet auch Welt und Modell-Server." > "$STAGE/LIESMICH.txt"
+  echo "Lokales Modell und eigene .blend wählen. F3 Diagnose, B Baumodus. Erst Blender schließen, dann den Launcher." > "$STAGE/LIESMICH.txt"
   # Same filesystem for atomic publication. Preserve the old image on failure.
   (
     image_dir="$(mktemp -d "$DIST/.image.XXXXXXXX")"

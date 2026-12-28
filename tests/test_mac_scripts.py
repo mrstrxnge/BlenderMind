@@ -30,11 +30,30 @@ class MacScripts(unittest.TestCase):
         for pattern in ('BlenderMind.app', 'llama-server', 'Blender.app/Contents/MacOS/Blender'):
             with self.subTest(pattern=pattern):
                 self.stub('pgrep', '[[ "$2" == *' + pattern + '* ]] && echo "123 busy"')
-                result = subprocess.run(['/bin/bash', ROOT / 'tools/acceptance_app.sh', '0'],
+                result = subprocess.run(['/bin/bash', ROOT / 'tools/acceptance_app.sh'],
                                         env=self.env, capture_output=True, timeout=5)
                 self.assertEqual(result.returncode, 1)
                 self.assertIn(b'Vorbedingung', result.stdout)
                 self.assertFalse((self.root / 'unexpected').exists())
+
+    def test_native_bundle_preflight(self):
+        self.stub("pgrep", "exit 1")
+        app = self.root / "BlenderMind.app"
+        res = app / "Contents/Resources"
+        for name in ("../MacOS/BlenderMind", "Blender.app/Contents/MacOS/Blender", "llama/bin/llama-server",
+                     "models/manifest.json", "agent/native.py", "agent/native_view.py",
+                     "agent/native_debug.py", "agent/live.py", "agent/lila_model.py"):
+            f = res / name
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("fixture")
+            f.chmod(0o700)
+        def check():
+            return subprocess.run(["/bin/bash", ROOT / "tools/acceptance_app.sh", app],
+                                  env=self.env, capture_output=True).returncode
+        self.assertEqual(check(), 0)
+        (res / "world").mkdir()
+        self.assertEqual(check(), 1)
+        self.assertFalse((self.root / "unexpected").exists())
 
     def test_failed_build_preserves_existing_work(self):
         (self.root / 'packaging').mkdir()
@@ -110,4 +129,4 @@ exit 42""")
         result = subprocess.run(["/bin/bash", ROOT / "packaging/build_app.sh", "35-4b", "--install"],
                                 env=dict(self.env, BM_TEST_YARD=str(self.root)), capture_output=True)
         self.assertEqual(result.returncode, 2)
-        self.assertIn(b"Test-Yard", result.stderr)
+        self.assertIn(b"Testprofil", result.stderr)

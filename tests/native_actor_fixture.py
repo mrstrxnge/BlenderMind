@@ -93,11 +93,19 @@ def observer(name):
 
 seen = observer("observer.png")
 s.request = dict(token="eye")
-player = SimpleNamespace(actor=actor)
+player = SimpleNamespace(actor=actor,debug=True,geometry=True,rendering=True)
+# A nested POST_PIXEL callback inside GPUOffScreen must not draw even one HUD primitive.
+native_view._session = s
+with patch.object(native_view,"label") as label, patch.object(native_view,"debug_view") as debug:
+    native_view.BM_OT_Play.draw_hud(player)
+    label.assert_not_called()
+    debug.assert_not_called()
+native_view._session = None
+rays = []
 assert native_view.BM_OT_Play.request_frame(player,s,(0,0,0),args.root/"eye.png") is False
 assert not actor.linked
 expect_blocked(native_map.save_version, args.map, True)
-assert native_map.sight(scene,(0,0,0),0) == original_hits
+assert native_map.sight(scene,(0,0,0),0,rays=rays) == original_hits and 0 < len(rays) <= 15
 empty = observer("empty.png")
 changed = sum(abs(a-b) > .02 for a,b in zip(seen,empty))
 assert changed > 500, changed

@@ -1,8 +1,32 @@
-# Native Karten und eine laufende Szene · Entwurf 1
+# BlenderMind · native Karten und Beobachterdiagnose
 
-Basis d3dd945. Ziel ist ein optionaler Blender-Spielmodus mit direktem Wechsel in die Bearbeitung. Der bisherige Modus bleibt bis zur Abnahme verfügbar. Der Plan ist keine Freigabe.
+Die Mac-App startet ausschließlich den nativen Blender-Spielmodus. Modell auswählen, **Karte öffnen …** drücken und eine vertrauenswürdige .blend auswählen. Für den Start ist kein Schalter erforderlich. Ein bisher verwendetes --native ändert nichts. Es gibt keinen eingebauten Kartenbestand, keine Umwandlung und keine SceneKit-Ansicht mehr. Bestehende Pakete und Profile werden weder gelöscht noch übernommen. Bei alten Paketen gegebenenfalls eine gesicherte Kopie der eigentlichen Quelle mit ihren Abhängigkeiten verwenden.
 
-## Ist-Zustand
+Die separate Foundation-Entwicklungsumgebung und historische Exportwerkzeuge im Checkout gehören nicht zum Spiel. Das Paket enthält die native Live-Logik, das Modell, Blender und den lokalen Server. [Bau und isolierte Abnahme](MAC_PACKAGING_ACCEPTANCE.md).
+
+## F3 und F4 im Spiel
+
+Oben rechts **F3 Diagnose** anklicken oder F3 drücken. F4 schaltet innerhalb der Diagnose die Geometrie hinzu. Auf Mac-Tastaturen ggf. Fn dazunehmen. Beide Anzeigen beginnen ausgeschaltet. Beim Schreiben verarbeitet der Chat die Eingaben. B oder Esc beendet außerhalb der Eingabe die laufende Revision. Nach Rückkehr ins Spiel sind beide Anzeigen wieder aus.
+
+| Anzeige | Bedeutung |
+|---|---|
+| Grün | Bereits abgespielte Strecke der aktuellen oder zuletzt beendeten Aktion. Die Trennung liegt auf der sichtbaren Pose einschließlich der zeitlichen Glättung. |
+| Gelb | Noch ausstehende, vom Controller akzeptierte Abschnitte dieses Schritts. ◆ bezeichnet das Schrittende, ◎ den tatsächlichen Zielwunsch, falls vorhanden und auf gemessenem Boden projizierbar. Ein entferntes Ziel ist keine Zusage eines vollständigen Wegs. |
+| Quelle | Modell, Modellabsicht mit lokaler Umsetzung, Plan, Kommando, Autopilot oder lokale Prüfung. Bei Modellfehlern ist das Ersatzwarten markiert. Die Anzeige deutet keine Motive. |
+| Rot | Geprüfte Begrenzung des aktuellen Schritts und letzter abgeschlossener blockierter Versuch mit Schritt und Endpose. F4 zeigt zusätzlich bis zu 32 nahe Sperrrechtecke, auf ±8 m beschnitten und auf die aktuelle Fußhöhe projiziert. Die Auswahl wird maximal zweimal pro Sekunde erneuert. |
+| Blau | Blickrichtung. Mit F4 zusätzlich höchstens 15 tatsächlich gemessene Trefferstrahlen aus der passenden Augenanfrage bei passender Pose. Die Strahlen zeigen geometrische Stichproben vor Gruppierung, keine Objekterkennung und kein Wissen des Modells. Ohne Werkzeugmessung entfallen sie. |
+| Status | Revisionskürzel, konfigurierte Modellkennung, letzter Healthcheck oder Testbetrieb, Entscheidungsstatus, mittlere Timerfrequenz und letzte Bildzeit. Die Timerfrequenz entspricht nicht der Renderbildrate. |
+
+Die Linien sind eine Bildschirmeinblendung ohne Tiefentest. Sie können auch hinter Wänden erscheinen. Bei reiner Richtung gibt es nur den tatsächlich berechneten Schritt. Warten, reines Drehen und Nullbewegung erzeugen keine Strecke. Bei mehr als 64 Segmenten entfällt die Linie vollständig. Pause friert die Aufteilung ein, Abbruch verwirft das Ziel. Live gibt nur begrenzte Diagnosedaten im aktuellen live.json an die Ansicht. Die Ansicht prüft Revision und Worker-PID. Trefferkoordinaten bleiben im Blender-Prozess. Die Schalter verändern weder die Anfrage an Live noch die Szene. Während der Offscreen-Aufnahme ist der HUD-Callback gesperrt.
+
+### Funktionsprüfung
+
+1. Im Testprofil eine synthetische Karte starten. Ohne Taste darf kein Pfad erscheinen. Während der Eingabe müssen F3 und F4 den Modus unverändert lassen. Chat mit Esc abbrechen.
+2. Bei einer freiwilligen Bewegung F3 aktivieren, den gelben und grünen Abschnitt an der Figur prüfen, pausieren und fortsetzen. Fehlt eine Bewegung, keinen Erfolg für diesen Fall vermerken. F4 mit und ohne Geometrietreffer überprüfen.
+3. Während eines Wegs B drücken, den Worker abwarten, ein Hindernis verschieben und wieder spielen. Neuer Revisionscode, keine alte Linie. Bei belegtem Standort muss der Editor offen bleiben. Eine bestätigte Kartenkopie erneut öffnen und auf zusätzliche Objekte prüfen.
+4. Ein identisches statisches Bild mit Diagnose aus und an im interaktiven Renderer vergleichen. Im privaten Testlauf Modellanfrage, Welt, Speicher und Kartenkopie auf Diagnosedaten kontrollieren. Timerabstände und GPU-Zeit getrennt messen.
+
+## Historischer Ausgangspunkt vor dem Umbau (d3dd945)
 
 * ContentView.library und Engine wählen Kartenpakete. Engine.rebuildStaleMaps und rebuildAndReloadMap verwenden build_flatmap.py. Die Bearbeitung der Quelle und die laufende Darstellung erfolgen getrennt. USDZ und city.json speisen GameScene. Lila läuft in Blender im Hintergrund auf world.blend. Ein weiteres Blender-Fenster kann eine Liveansicht zeigen. Geänderte Materialien, Sichtbarkeit und Geometrie können zwischen diesen Kopien auseinanderlaufen.
 * agent/live.py ist die laufende Simulation. Sie importiert worlddata mit statischen Modulwerten, benutzt act, Playback, Pilot, ChatGate, die Modellwarteschlange, freiwillige Tools, Notizen, Wege, Journal und MindStore. Sie liest CONTROL und observer.json, schreibt live.json und Logs. scene.py setzt benannte Figuren und Kamera voraus. observe.render_pov verändert Rendereinstellungen. Live.main hat eine blockierende Schleife, Healthchecks, Dateioperationen, Schlafzeiten und Abschlussinferenz. Diese Schleife direkt im Blender-Timer würde die Oberfläche blockieren.
@@ -22,7 +46,7 @@ Der erste Navigationsadapter unterstützt eine begrenzte begehbare Ebene in Mete
 2. **Eine Szene, reale Live-Logik.** Native Quelle ohne gespeicherten Zielpfad laden. Hauptthread erzeugt die fachlichen Ableitungen und liefert die Ich-Perspektive. Keine Kamera oder Figur in den Kartenbestand speichern. Erst nach validierter Revision den Live-Worker starten. Abnahme mit synthetischer Szene, Licht, Material, verdeckten Objekten, Modifier, verschobener Wand, PNG und FakeBrain über den echten Einstieg. Keine Aussagen über echte Modellpräferenzen ableiten.
 3. **Sicherer Wechsel.** Spiel → Stoppanforderung → bestätigtes Ende des alten Workers → Baumodus. Keine Geometrieänderung vor der Bestätigung. Ein noch laufender HTTP-Aufruf darf auslaufen, sein Ergebnis nicht als neue Aktion übernehmen. Kein alter Pfad, Plan oder Frame in der nächsten Revision. Beim Rückweg Objektmodus prüfen, neu auswerten, Pose validieren und denselben Profilpfad verwenden. Fehler halten die Bearbeitung offen. Eine Pause im Spiel darf die laufende Bewegung nur in unveränderter Geometrie fortsetzen. Ein Kartenwechsel erfolgt zunächst über vollständiges Beenden und eine frische Sitzung.
 4. **Viewport und Bedienung.** Vollbild mit eigenem HUD für Chat, Gedanken, Bedürfnisse, Status, Pause, Fortsetzen, Beobachter und Maus. Der Baumodus gibt die reguläre Bedienung zurück. Die Rückkehr darf nicht von einer erhaltenen Auswahl oder einem fragilen Objektnamen abhängen. Spielanzeige und Debug-Ausgaben gehören nicht ins POV. Nur explizites Speichern einer neuen nativen Version nach Bestätigung. Kein automatisches Zurückschreiben. Blender-eigene manuelle Befehle im Editor sind außerhalb der Kontrolle des Modus.
-5. **App und Rückfall.** Eigene Auswahl direkt für .blend ohne Aufruf des Konverters. Bestehende Ressourcen und Modellpfade verwenden. Kein gleichzeitiger Start von Legacy und nativem Controller auf demselben Profil. Kein stiller Fallback bei Fehlern. Bestehende Modelle und Profile nicht migrieren oder löschen.
+5. **App.** Eigene Auswahl direkt für .blend ohne Aufruf des Konverters. Bestehende Ressourcen und Modellpfade verwenden. Kein gleichzeitiger Start von Legacy und nativem Controller auf demselben Profil. Kein stiller Fallback bei Fehlern. Bestehende Modelle und Profile nicht migrieren oder löschen.
 6. **Messungen vor Freigabe.** Zeit pro Timer, Geometrieaufbau und Bild getrennt erfassen. Ziel: 95 % der Bedienzyklen unter 50 ms außerhalb von Lade-, Shader- und Editphasen. Unter künstlich langsamem Server weiter tippen, pausieren, bearbeiten und schließen. 20 Wechsel mit Pause in Bewegung und verspäteter Entscheidung, 2 Neustarts und Wechsel A/B/A. Keine Antwort der alten Revision, keine zusätzliche Welt, keine falsche Wegekante, keine Orphan-Prozesse. Bildvergleich mit Blender-Referenz bei gleicher Perspektive und Farbverwaltung, Material, Beleuchtung, verdeckten und verknüpften Objekten. Modifier anwenden, verschieben, Undo, ungültigen Boden und sichere Wiederaufnahme testen. Gespeicherte Kopie erneut ohne Runtime öffnen. Auf Mac Eingabefokus, Vollbild, Retina, Esc, Dateidialog, externe Abhängigkeiten und Swift-Start prüfen. Abschließend kontrollierter Qwen3.5-4B-Vergleich mit und ohne Tools, gleiche Szene und isolierte Profile, keine vorgeschriebene Toolwahl. Der bekannte SIGSEGV des Bundle-Servers bei echten Live-Bildern bleibt ein separater Releaseblocker.
 
 ## Risiken
@@ -35,7 +59,7 @@ GPU-Readback und Shaderkompilierung können den UI-Thread belasten. Rendered Vie
 
 ### Start und Steuerung
 
-In einer aus diesem Stand gebauten Test-App direkt mit `open -n "/Pfad/BlenderMind.app" --args --native` starten. Das überspringt die Legacy-Kartenvorbereitung. Vorhandenes Vision-Modell wählen, dann **Native .blend öffnen**. Der alternative Einstieg **Native .blend · Vorschau** im Kartenmenü ist erst nach der normalen Legacy-Initialisierung verfügbar. Der Build nimmt die neuen Module über `agent/*.py` auf. Der native Launcher verwendet den vorhandenen Serverstart und öffnet Blender als eigenes Fenster. Er installiert nichts. Ohne Modellpaar bleibt der Start gesperrt.
+Die App mit `open -n "/Pfad/BlenderMind.app"` starten. Ohne lokales Modellpaar bleibt der Start gesperrt. Fehlende Programme und Startfehler werden im Launcher angezeigt. Der Launcher bleibt geöffnet, während Blender läuft.
 
 Direkt aus dem Checkout mit einem eigenen, bereits laufenden lokalen Testserver, dessen Port und Alias bekannt sind, beispielsweise so starten.
 
@@ -83,14 +107,14 @@ Der [gemeinsame Modellgenerator](../agent/lila_model.py) baut die vorhandene Lil
 ### Nachweis und offene Freigaben
 
 ```sh
-python3 -B -m unittest -v tests.test_native_bridge tests.test_native_terrain tests.test_native_blender
+python3 -B -m unittest -v tests.test_native_debug tests.test_native_bridge tests.test_native_terrain tests.test_native_blender
 ```
 
-Der verspätete lokale HTTP-Mock wird erst nach einem passenden Bild freigegeben. Beim Wechsel wird seine Antwort weder als Schritt noch als Dialog übernommen. Blender 4.3.2 hat den neuen Einstieg mit echter Renderausgabe und synthetischer Entscheidung ausgeführt. Ein 0,4-s-Schritt endete bei y=0,48 m. Ein einzelner Cloud-Smoke maß 9,22 ms Projektion und etwa 6,6 s für das erste Headless-Bild einschließlich Initialisierung. Diese Werte sagen nichts über die interaktive Bildrate aus. Geprüft wurden außerdem Operatorregistrierung, simulierte Tasten, Pause in Bewegung, Abbruch, Revisionswechsel, gesperrter Standort, bearbeitete Wand, Modifier, Licht, Material, Sichtbarkeit, Kopie und Reload, unveränderte Quellbytes, Profilsperre und Trennung. Die Swift-Dateien bestanden die isolierte macOS-Typprüfung für arm64, macOS 14 und Swift-Sprachmodus 5.
+Der verspätete lokale HTTP-Mock wird erst nach einem passenden Bild freigegeben. Beim Wechsel wird seine Antwort weder als Schritt noch als Dialog übernommen. Blender 4.3.2 hat den neuen Einstieg mit echter Renderausgabe und synthetischer Entscheidung ausgeführt. Ein 0,4-s-Schritt endete bei y=0,48 m. Ein einzelner Cloud-Smoke maß 9,22 ms Projektion und etwa 6,6 s für das erste Headless-Bild einschließlich Initialisierung. Diese Werte sagen nichts über die interaktive Bildrate aus. Geprüft wurden außerdem Operatorregistrierung, simulierte Tasten, Pause in Bewegung, Abbruch, Revisionswechsel, gesperrter Standort, bearbeitete Wand, Modifier, Licht, Material, Sichtbarkeit, Kopie und Reload, unveränderte Quellbytes, Profilsperre und Trennung. Die früheren Swift-Dateien vor Entfernen von SceneKit bestanden die isolierte macOS-Typprüfung für arm64, macOS 14 und Swift-Sprachmodus 5.
 
 Der Figurentest rendert die synthetische Szene mit und ohne Instanz aus einer Beobachterkamera. Er verlangt einen sichtbaren Unterschied sowie pixelgleiche Ich-Bilder bei abgetrennter und vollständig entfernter Figur. Er vergleicht Sichttreffer und Kollisionen, simuliert einen Fehler nach Teilaufbau und öffnet eine bestätigte Kopie mit absichtlich gleichnamigen Kartendaten erneut. Das ist ein Headless-Rendervergleich. Der Test prüft keine GPUOffScreen-Ausgabe im interaktiven Fenster.
 
-**Noch offen** sind die interaktive GPU-Ausgabe einschließlich möglicher leerer erster Frames, Material- und Farbvergleich, UI-Fokus, tatsächliche Latenz, Undo, lange Wechselserien, Asset-Sonderfälle, der Start aus dem gebauten App-Bundle und die Modellabnahme. In der Cloud kam keine interaktive X-Anzeige zustande. Auf dem Mac wurde kein Fenster gestartet. Im Spiel schreibt der reguläre Wechsel `viewport.json` mit Projektionszeit, letzter POV-Zeit und p95 der letzten maximal 300 Timerabstände. Diese Werte und den Bildvergleich vor Ablösung des bisherigen Modus auf dem Mac prüfen. Der frühere Serverabsturz und reale freiwillige Werkzeugwahl sind durch FakeBrain oder HTTP-Mocks nicht geprüft.
+**Noch offen** sind die interaktive GPU-Ausgabe einschließlich möglicher leerer erster Frames, Material- und Farbvergleich, UI-Fokus, tatsächliche Latenz, Undo, lange Wechselserien, Asset-Sonderfälle, der Start aus dem gebauten App-Bundle und die Modellabnahme. In der Cloud kam keine interaktive X-Anzeige zustande. Auf dem Mac wurde kein Fenster gestartet. Im Spiel schreibt der reguläre Wechsel `viewport.json` mit Projektionszeit, letzter POV-Zeit und p95 der letzten maximal 300 Timerabstände. Diese Werte und den Bildvergleich vor Freigabe des neuen Launchers auf dem Mac prüfen. Der frühere Serverabsturz und reale freiwillige Werkzeugwahl sind durch FakeBrain oder HTTP-Mocks nicht geprüft.
 
 ## Kartenkompatibilität · zweite Ausbaustufe
 

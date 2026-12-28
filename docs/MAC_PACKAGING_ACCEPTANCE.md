@@ -11,8 +11,7 @@ python3 tools/check_packaging_paths.py
 python3 tools/check_packaging_paths.py /path/to/BlenderMind.app/Contents/Resources
 ```
 
-Die Engine prüft nach BM_LLAMA_SERVER zuerst llama/bin/llama-server, dann bin/llama-server
-und zuletzt Homebrew. Ein ausführbarer Server braucht weiterhin einen echten Bildtest.
+Ohne den expliziten Entwickler-Override BM_LLAMA_SERVER verwendet die Engine ausschließlich Resources/llama/bin/llama-server. Ein ausführbarer Server braucht weiterhin einen echten Bildtest.
 
 ## Sichere Standardabnahme: isolierter CLI-Test
 
@@ -43,25 +42,27 @@ aber noch nicht die Auswahl des Servers durch Swift. Logs mit privaten Chattexte
 
 ## Optionale GUI-Abnahme
 
-Für eine isolierte Test-DMG nur den frisch erzeugten synthetischen Yard aus RESIDENT_AGENCY.md verwenden.
-Pro Build einen separaten, sauberen Checkout auf dem geprüften Commit und einen frischen,
-absoluten Arbeitsordner verwenden. Im Checkout ausführen:
+Separater, sauberer Checkout und bereits vorhandene lokale Gewichte. Ohne --install arbeiten.
+BM_TEST_PROFILE=1 aktiviert eine eigene Bundle-ID und ein neues privates Verzeichnis pro Start.
+BM_TEST_YARD ist ein Kompatibilitätsschalter für diese Isolation. Es wird keine Welt daraus kopiert.
 
-```sh
-: "${work:?frischer absoluter Arbeitsordner mit synthetischem yard}"
-BM_DIST_DIR="$work/output" BM_TEST_YARD="$work/yard" bash packaging/build_app.sh 35-4b --dmg
-hdiutil verify "$work/output/BlenderMind-35-4b.dmg"
-```
+~~~sh
+set -eu
+work="$(mktemp -d)"
+out="$work/output"
+BM_DIST_DIR="$out" BM_TEST_PROFILE=1 bash packaging/build_app.sh 35-4b --dmg
+hdiutil verify "$out/BlenderMind-35-4b.dmg"
+app="$out/BlenderMind.app"
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = com.mrstrxnge.blendermind.yardtest
+bash tools/acceptance_app.sh "$app"
+python3 tools/check_packaging_paths.py "$app/Contents/Resources"
+"$app/Contents/Resources/Blender.app/Contents/MacOS/Blender" -b --factory-startup -Y --python-exit-code 1 -P "$PWD/tests/native_fixture.py" -- "$work/Test.blend"
+open -n "$app"
+~~~
 
-Das Ziel darf vorher nicht existieren. Auch nach einem Fehler ein neues Ziel wählen.
-Ohne BM_DIST_DIR ersetzt ein späterer Build wie bisher die gleichnamigen Ausgaben in dist.
-Die Sperre .bm-build.lock schützt auch xcodegen. Bei verwaister Sperre nach Absturz
-einen neuen Checkout verwenden. Kein --install.
-Vor Start die Bundle-ID com.mrstrxnge.blendermind.yardtest und Foundation Test Yard in
-Resources/world/city.json prüfen. Diese ID aktiviert pro Start ein neues privates
-/private/tmp/bm-yard-<UUID> ohne Übernahme alter Prozess-IDs. Keine BM_RESOURCES-,
-BM_LLAMA_SERVER-, BM_RELOAD_LOG-, BM_FPS_FILE- oder BM_SNAPSHOT-Overrides setzen.
-Das Fixture enthält keine USDZ-Grafik. Die reguläre App benötigt weiterhin einen separaten
-macOS-Testbenutzer. tools/acceptance_app.sh verweigert den Test bei erkannten laufenden App-,
-Blender- oder Serverprozessen. Es prüft die installierte App unter /Applications und
-fordert sie per Namen zum Beenden auf. Für diesen Test deshalb nicht verwenden.
+Im normalen Startfenster das gebündelte Modell und die neu erstellte Test.blend wählen.
+Keine Ressourcen- oder Server-Overrides setzen. [Bedienung und Testmatrix](NATIVE_LIVE.md).
+Blender vor dem Launcher schließen. Die Paketprüfung startet und beendet keine App.
+Ein bestehender Build oder laufende Prozesse bleiben unangetastet. Für jeden Versuch ein neues Ausgabeziel verwenden.
+Der normale Build ohne Testschalter verwendet das native Profil des Kontos. Für die isolierte Abnahme ausschließlich die Test-App verwenden.
+Ein erfolgreicher Strukturtest belegt keine stabilen Bildanfragen. Den früheren SIGSEGV mit realen Live-Bildern gesondert prüfen.

@@ -413,6 +413,9 @@ def main(argv):
             })
             mind.world = {"tick": tick, "boredom": boredom}
 
+        if native:
+            from agent.native_debug import Observer
+            observer_debug = Observer()
         native_thought = native_speech = ""
         def write_live(now):
             dx, dy, dyaw = playback.visual_pose(now)
@@ -422,6 +425,10 @@ def main(argv):
                 "aktion_bis": round(playback.end_t, 2) if playback.busy else 0,
                 **({"revision": native.revision, "needs": needs.to_dict(), "thought": native_thought,
                     "speech": native_speech,
+                    "observer_debug": observer_debug.snapshot(
+                        playback, now, inflight, "Test" if args.fake_brain else
+                        "offline" if server_dead_logged else "offen" if last_health < 0 else "OK",
+                        pending_stop),
                     "dialogue": [[m.get("von",""), m.get("text","")[:120]] for m in mind.chat[-2:]]}
                    if native else {}),
                 "mind": summary, "scores": last_scores,
@@ -699,16 +706,20 @@ def main(argv):
                     trail.begin(playback)
                 if native:
                     current_action = akt
+                    origin = "error" if llm_fehler else "intent" if intent else item.get("source", "modell")
+                    observer_debug.begin(playback, origin, tick + 1)
                     if playback.active:
                         completed = native.animate(playback, write_live, save_world_now)
                         # animate shifts playback by the time paused. Charge only active time.
                         last_needs_t += max(0., playback.t0 - now)
                         now = time.time()
                         if not completed:
+                            observer_debug.finish(playback, False)
                             active_from, active_until = playback.t0, playback.end_t
                             last_akt = akt
                             pending_stop = cancelled = True
                             continue
+                    observer_debug.finish(playback, True)
                     native_thought, native_speech = action["denken"], action["sagen"]
                     # A native pause/abort must not checkpoint an uncommitted tick.
                     tick += 1

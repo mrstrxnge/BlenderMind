@@ -5,7 +5,8 @@ import time
 import bpy
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from agent import native, native_view
+from agent import native, native_view, native_debug
+from unittest.mock import patch
 from types import SimpleNamespace
 from mathutils import Vector
 
@@ -14,12 +15,17 @@ for cls in (native_view.BM_OT_Play, native_view.BM_OT_Version):
     bpy.utils.register_class(cls)
 commands, messages = [], []
 native_view._session = SimpleNamespace(chat=messages.append, command=commands.append)
-player = SimpleNamespace(typing=False, text="", keys=set(), leaving=False, paused=False)
-for key, char in [('RET',''),('B','b'),('RET',''),('W',''),('SPACE',''),('SPACE',''),('B','')]:
+player = SimpleNamespace(debug=False, geometry=False, typing=False, text="", keys=set(), leaving=False, paused=False)
+for key, char in [('F3',''),('F4',''),('RET',''),('F3',''),('B','b'),('RET',''),('W',''),('SPACE',''),('SPACE',''),('B','')]:
     event = SimpleNamespace(type=key, value='PRESS', unicode=char, is_repeat=False)
     native_view.BM_OT_Play.modal(player, None, event)
 assert commands == ['pause','resume','edit'] and messages == ['b']
+assert player.debug and player.geometry
 player.leaving = False
+event.type = "LEFTMOUSE"
+event.mouse_region_x, event.mouse_region_y = 550, 570
+native_view.BM_OT_Play.modal(player, SimpleNamespace(region=SimpleNamespace(width=800,height=600)), event)
+assert not player.debug and not player.geometry and not player.look
 event.type = 'X'
 native_view.BM_OT_Play.modal(player, None, event)
 assert commands[-1] == "stop"
@@ -77,9 +83,34 @@ try:
     session.poll(native.background_frame)
     pose = session.status['y']
     assert 0 < pose < 3.6, pose
+    info = native_debug.checked(session.status, old, session.worker.pid)
+    assert info and info['source'] == 'Modell' and info['goal'] is None
+    assert abs(info["done"][-1][1]-pose) < .001 and info["planned"][0] == info["done"][-1]
+    assert info["planned"][-1][1] > pose
+    assert session.samples[1] and set(read(session.run/"ready.json")) == {"request", "hits"}
+    # Simulate the projection only. No actual GPU window in background Blender.
+    player.scale, player.geometry, player.next_boxes = 1., True, 0.
+    player.samples, player.space, player.pending = [.03], SimpleNamespace(region_3d=None), None
+    ctx = SimpleNamespace(region=SimpleNamespace(width=1280,height=720))
+    with patch.object(native_view,"strokes") as strokes, patch.object(native_view,"label"), patch.object(
+            native_view,"location_3d_to_region_2d",side_effect=lambda r,v,p: Vector(p[:2])):
+        native_view.debug_view(player,ctx,session)
+        assert len([g for g in strokes.call_args.args[0].values() if g]) == 4
+    assert not native_debug.checked(session.status, "other", session.worker.pid)
+    assert not native_debug.checked(session.status, old, session.worker.pid+1)
     session.command("edit")
     assert session.worker.wait(timeout=20) == 0
+    final = read(session.run / "live.json")["observer_debug"]
+    assert final["state"] == "abgebrochen" and not final["planned"] and not final["goal"]
+    player.debug = player.leaving = True
+    player.error, player.last, player.samples = "", time.monotonic(), []
+    player.cleanup = lambda ctx: None
+    native_view._session = session
+    assert native_view.BM_OT_Play.modal(player,None,SimpleNamespace(type="TIMER")) == {"FINISHED"}
+    assert "abgebrochen" in native_view._notice
+    native_view._session = None
     saved = read(session.mind / "world.json")
+    assert "observer_debug" not in saved
     assert abs(saved["y"]-pose) < .002
     assert saved["tick"] == 0 and read(session.run/"meta.json")["ticks_dieser_lauf"] == 0
     assert not (session.run / 'log.jsonl').read_text()
@@ -114,6 +145,7 @@ try:
         raise AssertionError("Blocked pose was silently relocated")
     wall.location.x = 4
     session.start()
+    assert session.samples is None and "observer_debug" not in session.status
     assert session.revision != old and session.status['y'] == saved['y']
     assert native.maps.valid_pose(session.city, (0,3,0))
     assert not native.maps.valid_pose(session.city, (4,pose,0))

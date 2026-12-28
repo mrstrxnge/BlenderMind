@@ -65,9 +65,11 @@ class PackagingPathContractTests(unittest.TestCase):
         build = (root / "packaging/build_app.sh").read_text()
         for source in (swift, build):
             self.assertIn("com.mrstrxnge.blendermind.yardtest", source)
-        self.assertIn("if !Self.isTestBundle { cleanupOrphans() }", swift)
+        self.assertNotIn("cleanupOrphans", swift)
         self.assertIn("UUID().uuidString", swift)
-        self.assertIn('cp "$BM_TEST_YARD/world.blend" "$BM_TEST_YARD/city.json"', build)
+        self.assertIn("BM_TEST_PROFILE", build)
+        for legacy in ("$RES/world", "$ROOT/world", ".usdz", "world.blend", "live.blend", "worker.fbx", ".glb"):
+            self.assertNotIn(legacy, build)
 
 
 

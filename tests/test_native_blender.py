@@ -36,7 +36,14 @@ class NativeTests(unittest.TestCase):
         return text
 
     def test_live_entry(self):
-        self.assertIn('NATIVE_OK', self.exercise('agent/native.py', .4))
+        # Exercise the real packaging file selection, without an app build, world or model.
+        script = (Path(ROOT)/"packaging/build_app.sh").read_text()
+        stage = script[script.index('mkdir -p "$RES/agent"'):script.index('if [[ "$TEST_PROFILE" == 1 ]]; then')]
+        res = self.root/"Resources"
+        subprocess.run(["/bin/bash", "-ec", stage], env=dict(ROOT=str(ROOT), RES=str(res)), check=True)
+        for name in ("world","assets","agent/foundation.py","agent/blend_source.py"):
+            self.assertFalse((res/name).exists())
+        self.assertIn('NATIVE_OK', self.exercise(res/'agent/native.py', .4))
         run, = self.root.glob('state/test/*/*/meta.json')
         self.assertTrue(json.loads(run.read_text())['gestoppt'])
         frame = (run.parent/'current.png').read_bytes()

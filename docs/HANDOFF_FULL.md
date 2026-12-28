@@ -1,5 +1,7 @@
 # BlenderMind — Vollständiges Handoff für einen neuen Chat (Stand 26.12.2026, 17:20)
 
+> Historischer Stand. Für die aktuelle App gelten [Native Live](NATIVE_LIVE.md) und die [Mac-Abnahme](MAC_PACKAGING_ACCEPTANCE.md). Alte Kartenpakete nicht neu bauen oder migrieren.
+
 Dieses Dokument beschreibt das gesamte Projekt, den aktuellen Stand, die Arbeitsweise mit Lukas und die
 wichtigsten Fallen. Es ergänzt `docs/HANDOFF.md` (historische Etappen) und ersetzt es als Startpunkt.
 

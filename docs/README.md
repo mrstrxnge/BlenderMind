@@ -1,11 +1,11 @@
 # BlenderMind documentation
 
-Use the [project overview](BESCHREIBUNG.md) to choose a mode. Run commands from the repository root. The current guides are in English. Older engineering records retain their original language.
+The Mac app opens [native Blender scenes](NATIVE_LIVE.md). Run commands from the repository root. The current guides are in English. Older engineering records retain their original language.
 
 | Goal | Start here |
 | --- | --- |
-| Run a test scene, load a .blend file or inspect the resident | [Foundation](FOUNDATION.md) |
-| Build the desktop app and switch models | [Live](LIFE.md) · [Model setup](MODELS.md) |
+| Run the separate developer harness | [Foundation](FOUNDATION.md) |
+| Build and test the native desktop app | [Live](LIFE.md) · [Model setup](MODELS.md) |
 | Understand decisions and storage | [Architecture](BESCHREIBUNG.md) · [Engineering brief](CHATGPT_BRIEF.md) |
 | Check implementation status | [Handoff](HANDOFF.md) · [Open work](TODO.md) |
 | Validate a change | [Acceptance](ACCEPTANCE.md) · [Session checklist](STANDBY.md) |

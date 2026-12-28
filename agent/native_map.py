@@ -122,7 +122,7 @@ def valid_pose(city, pose):
                 for l,u,r,v in city["blockers"]))
 
 
-def sight(scene, pose, ground_z, scale=1.):
+def sight(scene, pose, ground_z, scale=1., *, rays=None):
     """Sparse first hits inside the current eye frustum. No object metadata crosses the bridge."""
     import bpy
     from mathutils import Vector
@@ -143,6 +143,8 @@ def sight(scene, pose, ground_z, scale=1.):
                     not obj.visible_camera or not obj.visible_get()):
                 continue
             distance = round((location-origin).length*scale, 3)
+            if rays is not None and .05 <= distance <= 12:
+                rays.append((tuple(origin*scale), tuple(location*scale)))
             key = obj.as_pointer()
             if .05 <= distance <= 12 and (key not in hits or hits[key]['distance'] > distance):
                 hits[key] = dict(source='geometry', name='Oberfläche', distance=distance,

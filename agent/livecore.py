@@ -117,12 +117,15 @@ class Playback:
         self.segs = None
         self.end_t = now
 
-    def visual_pose(self, now):
+    def visual_time(self, now):
         # Reparameterise along the checked polyline, never cut corners.
         if self.segs and self.duration and self.t0 < now < self.end_t:
             t = (now-self.t0)/self.duration
             now = self.t0 + self.duration*t*t*(3-2*t)
-        return self.lookahead(now)
+        return now
+
+    def visual_pose(self, now):
+        return self.lookahead(self.visual_time(now))
 
     def lookahead(self, now):
         """Nur die sichtbare Blickrichtung verändern, nie Bahn oder CharState."""

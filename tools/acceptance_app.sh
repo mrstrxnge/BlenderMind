@@ -1,29 +1,11 @@
 #!/bin/bash
-# Abnahmetest der installierten App (Spec §11, Punkte 1–2):
-#   Start aus /Applications (startet automatisch) → erster Tick, quit → keine Prozesse übrig — 3×.
-# Aufruf: tools/acceptance_app.sh [max_sekunden_bis_erster_tick]
-set -u
-LIMIT="${1:-75}"
-APP="/Applications/BlenderMind.app"
-RUNS="$HOME/Library/Application Support/BlenderMind/runs"
-FAILS=0
-
+# Non-invasive native bundle check. No GUI launch or access to user profiles.
+set -eu
+APP="${1:-/Applications/BlenderMind.app}"
 leftover() {
   local pat="$1"
   pgrep -fl "$pat" 2>/dev/null | grep -v "acceptance_app" | grep -v "pgrep" || true
 }
-check_clean() {
-  local pat="$1" label="$2" out
-  out="$(leftover "$pat")"
-  if [ -n "$out" ]; then
-    echo "FAIL $label: Prozesse übrig:"
-    echo "$out" | cut -c1-140
-    FAILS=$((FAILS + 1))
-  else
-    echo "PASS $label: keine Prozesse übrig"
-  fi
-}
-
 # Vorbedingung: saubere Ausgangslage
 for pattern in "$APP" "llama-server" "Blender.app/Contents/MacOS/Blender"; do
   if [ -n "$(leftover "$pattern")" ]; then
@@ -32,40 +14,14 @@ for pattern in "$APP" "llama-server" "Blender.app/Contents/MacOS/Blender"; do
   fi
 done
 
-for i in 1 2 3; do
-  BEFORE=$(ls "$RUNS" 2>/dev/null | wc -l | tr -d ' ')
-  T0=$(date +%s)
-  open -g -a "$APP" --env BM_NO_FOREGROUND=1 --env BM_SKIP_MENU=1   # still + direkt starten (ohne Kartenmenü)
-  OK=0
-  NEW=""
-  for _ in $(seq 1 "$LIMIT"); do
-    sleep 1
-    NEW="$(ls -t "$RUNS" 2>/dev/null | head -1)"
-    NOW=$(ls "$RUNS" 2>/dev/null | wc -l | tr -d ' ')
-    if [ -n "$NEW" ] && [ "$NOW" -gt "$BEFORE" ] && [ -s "$RUNS/$NEW/log.jsonl" ]; then
-      if [ "$(wc -l < "$RUNS/$NEW/log.jsonl" | tr -d ' ')" -ge 1 ]; then OK=1; break; fi
-    fi
-  done
-  T1=$(date +%s)
-  DT=$((T1 - T0))
-  if [ "$OK" = 1 ] && [ "$DT" -le 60 ]; then
-    echo "PASS Lauf $i: erster Tick nach $DT s ($NEW)"
-  elif [ "$OK" = 1 ]; then
-    echo "WARN Lauf $i: erster Tick nach $DT s (> 60 s) ($NEW)"
-    FAILS=$((FAILS + 1))
-  else
-    echo "FAIL Lauf $i: kein erster Tick binnen $LIMIT s"
-    FAILS=$((FAILS + 1))
-  fi
-  # ein paar Sekunden laufen lassen, damit auch Modell/Blender aktiv sind
-  sleep 10
-  # Beenden wie ein Nutzer: ⌘Q / App quit (Blender reflektiert + speichert, max. 8 s)
-  osascript -e 'tell application "BlenderMind" to quit' >/dev/null 2>&1 || true
-  sleep 28
-  check_clean "$APP" "Lauf $i App beendet"
-  check_clean "Blender.app/Contents/MacOS/Blender" "Lauf $i Blender"
-  check_clean "llama-server" "Lauf $i llama-server"
+RES="$APP/Contents/Resources"
+for binary in "$APP/Contents/MacOS/BlenderMind" "$RES/Blender.app/Contents/MacOS/Blender" "$RES/llama/bin/llama-server"; do
+  [[ -f "$binary" && -x "$binary" ]] || { echo "Fehlendes Programm: $binary"; exit 1; }
 done
-
-echo "FAILS=$FAILS"
-[ "$FAILS" = 0 ]
+for file in models/manifest.json agent/native.py agent/native_view.py agent/native_debug.py agent/live.py agent/lila_model.py; do
+  [[ -s "$RES/$file" ]] || { echo "Fehlt: $file"; exit 1; }
+done
+for legacy in world agent/blend_source.py agent/foundation.py; do
+  [[ ! -e "$RES/$legacy" ]] || { echo "Alte Ressource: $legacy"; exit 1; }
+done
+echo "PASS Paketstruktur. Interaktiver Start separat gemäß docs/NATIVE_LIVE.md."

@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class NativeBridgeTests(unittest.TestCase):
     def test_late_result_during_build_transition(self):
+        bodies = []
         received = threading.Event()
         release = threading.Event()
 
@@ -33,7 +34,7 @@ class NativeBridgeTests(unittest.TestCase):
                 self.reply({"status": "ok"})
 
             def do_POST(self):
-                self.rfile.read(int(self.headers["Content-Length"]))
+                bodies.append(self.rfile.read(int(self.headers["Content-Length"])))
                 received.set()
                 release.wait(10)
                 action = json.dumps(dict(aktion="gehen", dauer_s=1, sagen="stale"))
@@ -72,6 +73,13 @@ class NativeBridgeTests(unittest.TestCase):
                 self.assertEqual(read(mind/"world.json")["y"],0)
                 self.assertEqual(read(run/"meta.json")["ticks_dieser_lauf"],0)
                 self.assertEqual(read(run/"live.json")["dialogue"],[])
+                self.assertTrue(bodies)
+                self.assertNotIn(b"observer_debug", b"".join(bodies))
+                self.assertIn("observer_debug", read(run/"live.json"))
+                for base in (mind,run):
+                    for path in base.glob("*.json*"):
+                        if path.name != "live.json":
+                            self.assertNotIn(b"observer_debug", path.read_bytes())
             finally:
                 release.set()
                 if worker.poll() is None:
