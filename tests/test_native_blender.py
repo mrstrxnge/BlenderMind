@@ -19,8 +19,13 @@ class NativeTests(unittest.TestCase):
         self.digest = hashlib.sha256(self.source.read_bytes()).digest()
 
     def run_script(self, script, *args):
+        # Force a writable-cache interpreter for the packaged entry even
+        # when the outer test runner or Blender defaults to disabling it.
+        setup = ["--python-expr", "import sys; sys.dont_write_bytecode=True"]
+        if Path(script).name == "native.py":
+            setup = ["--python-expr", "import sys; sys.dont_write_bytecode=False; sys.pycache_prefix=None"]
         proc = subprocess.run([BLENDER, '-b', '--factory-startup', '-Y', '-t', '2',
-                               '--python-exit-code', '1', '-P', str(Path(ROOT)/script), '--', *args],
+                               '--python-exit-code', '1', *setup, '-P', str(Path(ROOT)/script), '--', *args],
                               cwd=self.root, capture_output=True, text=True, timeout=150)
         self.assertEqual(proc.returncode, 0, proc.stdout[-1800:]+proc.stderr[-800:])
         return proc.stdout
@@ -44,7 +49,20 @@ class NativeTests(unittest.TestCase):
         subprocess.run(["/bin/bash", "-ec", stage], env=dict(ROOT=str(ROOT), RES=str(res)), check=True)
         for name in ("world","assets","agent/foundation.py","agent/blend_source.py"):
             self.assertFalse((res/name).exists())
+        def inventory():
+            return {str(p.relative_to(res)): hashlib.sha256(p.read_bytes()).digest() if p.is_file() else None
+                    for p in res.rglob("*")}
+        before = inventory()
+        # A standalone diagnostic bypasses native.py and imports the package first.
+        probe = self.root / "probe.py"
+        probe.write_text("import sys\nsys.path.insert(0,sys.argv[-1])\nfrom agent import native_map\n"
+                         "assert sys.dont_write_bytecode\nprint(native_map.__file__)\n")
+        self.assertIn(str(res/"agent/native_map.py"), self.run_script(probe, res))
+        self.assertEqual(inventory(), before)
         self.assertIn('NATIVE_OK', self.exercise(res/'agent/native.py', .4))
+        after = inventory()
+        self.assertEqual(set(after), set(before))
+        self.assertEqual(after, before)
         run, = self.root.glob('state/test/*/*/meta.json')
         self.assertTrue(json.loads(run.read_text())['gestoppt'])
         frame = (run.parent/'current.png').read_bytes()

@@ -18,6 +18,10 @@ import time
 import traceback
 import urllib.request
 
+# Native workers already run with -I -B. Also protect direct Blender -P runs.
+if __name__ == "__main__":
+    sys.dont_write_bytecode = True
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 if ROOT not in sys.path:

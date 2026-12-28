@@ -1,4 +1,9 @@
 """Run with Blender --factory-startup -Y -P agent/native.py -- --help."""
+import sys
+
+# Blender embeds Python. A cache beside any imported module breaks the signed bundle.
+sys.dont_write_bytecode = True
+
 import argparse
 import fcntl
 import hashlib
@@ -6,7 +11,6 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 import time
 from uuid import uuid4
 from urllib.parse import urlsplit

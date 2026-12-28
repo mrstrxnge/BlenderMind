@@ -113,3 +113,28 @@ prüfen. Erst dann am Ziel tauschen. Bei Fehler das gesicherte Bundle wiederhers
 Keine Profile verschieben oder löschen. Die normale App explizit über
 `open /Applications/BlenderMind.app` starten und auf PRODUKTION und den erwarteten
 Kurzcommit prüfen. Ein Start an einem anderen Pfad ersetzt die installierte App nicht.
+
+## Signatur nach Blender-Diagnosen
+
+Auch ein reiner Import kann im signierten Bundle `agent/__pycache__` anlegen.
+Der native Einstieg unterbindet Bytecode vor dem ersten Agent-Import, der separate
+Worker startet mit `-I -B`. Eigene Blender-Skripte, die den Einstieg umgehen,
+müssen **vor** dem ersten Import von `agent` selbst `sys.dont_write_bytecode = True`
+setzen oder die folgende Option vor `-P` bzw. vor dem Diagnoseausdruck verwenden.
+Das gilt auch für `agent.native_map`. Die Umgebungsvariable allein ist für
+eingebettetes Python unzuverlässig. Für separates Python `python3 -B` verwenden.
+
+~~~sh
+set -eu
+: "${app:?Pfad zum frisch signierten Testpaket}"
+res="$app/Contents/Resources"
+codesign --verify --strict "$app"
+"$res/Blender.app/Contents/MacOS/Blender" -b --factory-startup -Y --python-exit-code 1 \
+  --python-expr 'import sys; sys.dont_write_bytecode=True' \
+  --python-expr 'import sys; sys.path.insert(0,sys.argv[-1]); from agent import native_map; print(native_map.__file__)' -- "$res"
+codesign --verify --strict "$app"
+~~~
+
+Nach dem echten Start und Schließen erneut prüfen. Bei beschädigter Signatur eine
+frisch geprüfte Kopie aus dem unveränderten Image oder einen neuen Build verwenden.
+Keine Caches im signierten Paket nachträglich bearbeiten.
